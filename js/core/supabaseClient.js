@@ -2,7 +2,9 @@
 const SUPABASE_URL = 'https://kcbcvdinuhckrpotngbw.supabase.co';
 const SUPABASE_ANON_KEY = 'sb_publishable_kqCs9fGvxPvxOUfolarnPA_5N_d846O';
 
-window.supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+window.supabase = (window.supabase && typeof window.supabase.createClient === 'function')
+  ? window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY)
+  : null;
 
 /**
  * Helper: Initialize Supabase tables if they don't exist

@@ -32,26 +32,30 @@
   <link rel="stylesheet" href="css/pg-share.css?v=12.0">
   <link rel="stylesheet" href="css/admin-portal.css?v=12.0">
   <link rel="stylesheet" href="css/wellness-v12.css?v=12.0">
-  <link rel="stylesheet" href="css/pro-polish-v15.css?v=18.0">
+  <link rel="stylesheet" href="css/pro-polish-v15.css?v=18.1">
 </head>
 <body>
   <div class="app-container">
 
     <!-- ════════════════════ LOGIN SCREEN ════════════════════ -->
     <div id="login-screen" class="pa-screen">
-      <div class="pa-wrap" style="width: 100%; max-width: 460px;">
+      <div class="pa-wrap" style="width: 100%; max-width: 480px;">
 
-        <!-- Language -->
-        <div class="lang-switch" style="position: fixed; top: 16px; right: 16px;">
-          <button class="lang-switch__btn active" data-lang="fr">FR</button>
-          <button class="lang-switch__btn" data-lang="en">EN</button>
+        <div class="pa-topbar">
+          <a href="index.html" class="btn btn--ghost btn--sm" onclick="try{sessionStorage.removeItem('pharmagarde_delegate_session');localStorage.removeItem('pharmagarde_delegate_session');}catch(e){}">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="15 18 9 12 15 6"/></svg>
+            <span data-i18n="back">Retour</span>
+          </a>
+          <div class="lang-switch">
+            <button type="button" class="lang-switch__btn active" data-lang="fr">FR</button>
+            <button type="button" class="lang-switch__btn" data-lang="en">EN</button>
+          </div>
         </div>
 
-        <!-- Back -->
-        <a href="index.html" class="btn btn--ghost" style="margin-bottom: 16px;" onclick="try{sessionStorage.removeItem('pharmagarde_delegate_session');localStorage.removeItem('pharmagarde_delegate_session');}catch(e){}">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="15 18 9 12 15 6"/></svg>
-          <span data-i18n="back">Retour</span>
-        </a>
+        <div class="pa-auth-tabs" role="tablist" aria-label="Mode d'accès Délégué">
+          <button type="button" class="pa-auth-tab active" data-del-tab="login">🔐 Connexion</button>
+          <button type="button" class="pa-auth-tab" data-del-tab="register">📝 Inscription Délégué</button>
+        </div>
 
         <!-- Login Form -->
         <div id="login-form" class="glass-card" style="padding: 32px;">
@@ -821,6 +825,6 @@
   <script src="js/shared/push-notifications.js?v=18.0"></script>
   <script src="js/shared/admin-portal.js?v=17.0"></script>
   <script src="js/delegue/delegate-pro.js?v=16.0"></script>
-  <script src="js/delegue/delegue.js?v=18.0"></script>
+  <script src="js/delegue/delegue.js?v=18.1"></script>
 </body>
 </html>

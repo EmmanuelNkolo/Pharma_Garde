@@ -70,7 +70,10 @@
   }
 
   function clearSession() {
-    try { localStorage.removeItem(SESSION_KEY); } catch (e) { /* silent */ }
+    try {
+      sessionStorage.removeItem(SESSION_KEY);
+      localStorage.removeItem(SESSION_KEY);
+    } catch (e) { /* silent */ }
   }
 
   // ═══════════════════════════════════════════════════════
@@ -85,23 +88,38 @@
     const registerForm = document.getElementById('register-form');
     const resetForm = document.getElementById('reset-form');
 
-    const showOnly = (target) => {
+    const showOnly = (target, tabKey) => {
       [loginForm, registerForm, resetForm].forEach(f => {
-        if (f) f.classList.toggle('hidden', f !== target);
+        if (f) {
+          const isTarget = f === target;
+          f.classList.toggle('hidden', !isTarget);
+          f.style.display = isTarget ? '' : 'none';
+        }
+      });
+      document.querySelectorAll('[data-del-tab]').forEach(t => {
+        t.classList.toggle('active', t.getAttribute('data-del-tab') === tabKey);
       });
     };
 
+    document.querySelectorAll('[data-del-tab]').forEach(t => {
+      t.addEventListener('click', (e) => {
+        e.preventDefault();
+        const k = t.getAttribute('data-del-tab');
+        showOnly(k === 'register' ? registerForm : loginForm, k);
+      });
+    });
+
     if (btnShowRegister && loginForm && registerForm) {
-      btnShowRegister.addEventListener('click', () => showOnly(registerForm));
+      btnShowRegister.addEventListener('click', () => showOnly(registerForm, 'register'));
     }
     if (btnShowLogin && loginForm && registerForm) {
-      btnShowLogin.addEventListener('click', () => showOnly(loginForm));
+      btnShowLogin.addEventListener('click', () => showOnly(loginForm, 'login'));
     }
     if (btnShowReset && resetForm) {
-      btnShowReset.addEventListener('click', () => showOnly(resetForm));
+      btnShowReset.addEventListener('click', () => showOnly(resetForm, 'login'));
     }
     if (btnBackLoginReset && loginForm) {
-      btnBackLoginReset.addEventListener('click', () => showOnly(loginForm));
+      btnBackLoginReset.addEventListener('click', () => showOnly(loginForm, 'login'));
     }
   }
 
@@ -343,9 +361,8 @@
     bindClick('header-profile-btn', () => { $('settings-open')?.click(); });
 
 
-    // Download report
-    bindClick('btn-download-report', handleDownloadReport);
-    bindClick('btn-generate-report', handleGenerateReport);
+    // Download / Generate report (déjà lié à exportDelegateStatsPDF / exportDelegateStatsCSV plus haut)
+    bindClick('btn-generate-report', exportDelegateStatsPDF);
 
     // Nav buttons
     bindClick('nav-home', () => { window.location.href = 'index.html'; });
@@ -704,16 +721,24 @@
       supabase.auth.signOut().catch(() => {});
     }
     const dash = $('dashboard');
-    if (dash) dash.classList.add('hidden');
+    if (dash) {
+      dash.classList.add('hidden');
+      dash.style.display = 'none';
+    }
     const loginScreen = $('login-screen');
     if (loginScreen) {
-      loginScreen.style.display = 'flex';
+      loginScreen.style.display = '';
       loginScreen.classList.remove('hidden');
     }
     const loginForm = $('login-form');
-    if (loginForm) loginForm.classList.remove('hidden');
+    if (loginForm) { loginForm.classList.remove('hidden'); loginForm.style.display = ''; }
     const registerForm = $('register-form');
-    if (registerForm) registerForm.classList.add('hidden');
+    if (registerForm) { registerForm.classList.add('hidden'); registerForm.style.display = 'none'; }
+    const resetForm = $('reset-form');
+    if (resetForm) { resetForm.classList.add('hidden'); resetForm.style.display = 'none'; }
+    document.querySelectorAll('[data-del-tab]').forEach(t => {
+      t.classList.toggle('active', t.getAttribute('data-del-tab') === 'login');
+    });
     const settingsPanel = $('settings-panel');
     if (settingsPanel) {
       settingsPanel.classList.remove('open');

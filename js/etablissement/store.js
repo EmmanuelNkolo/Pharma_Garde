@@ -185,7 +185,7 @@
   ];
 
   function readLS(k, fb) { try { const r = localStorage.getItem(k); return r ? JSON.parse(r) : fb; } catch (e) { return fb; } }
-  function writeLS(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
+  function writeLS(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { } }
 
   async function hashPwd(pwd) {
     const data = new TextEncoder().encode('PG_FAC_V12::' + String(pwd || ''));
@@ -214,7 +214,7 @@
         writeLS(DIR_KEY, merged);
         return merged;
       }
-    } catch (e) {}
+    } catch (e) { }
     return local;
   }
 
@@ -233,15 +233,17 @@
       return raw ? JSON.parse(raw) : null;
     } catch (e) { return null; }
   }
-  function saveSession(fac) {
+  function saveSession(fac, opts) {
+    const sessionOnly = !!(opts && opts.sessionOnly);
     try {
       sessionStorage.setItem(SESSION_KEY, JSON.stringify(fac));
-      localStorage.setItem(SESSION_KEY, JSON.stringify(fac));
-    } catch (e) {}
+      if (sessionOnly) localStorage.removeItem(SESSION_KEY);
+      else localStorage.setItem(SESSION_KEY, JSON.stringify(fac));
+    } catch (e) { }
     saveFacilityInDir(fac);
   }
   function clearSession() {
-    try { sessionStorage.removeItem(SESSION_KEY); localStorage.removeItem(SESSION_KEY); } catch (e) {}
+    try { sessionStorage.removeItem(SESSION_KEY); localStorage.removeItem(SESSION_KEY); } catch (e) { }
   }
 
   async function registerFacility(p) {
@@ -283,7 +285,7 @@
         }
         const row = Object.assign({}, fac); delete row._local_pwd_hash;
         await window.supabase.from('health_facilities').upsert([row], { onConflict: 'email' });
-      } catch (e) {}
+      } catch (e) { }
     }
     saveSession(fac);
     return fac;
@@ -299,7 +301,7 @@
           const { data: row } = await window.supabase.from('health_facilities').select('*').or(`id.eq.${authData.user.id},email.eq.${cleanEmail}`).maybeSingle();
           if (row) { saveSession(row); return row; }
         }
-      } catch (e) {}
+      } catch (e) { }
     }
     const found = getFacilities().find((f) => (f.email || '').toLowerCase() === cleanEmail);
     if (found && found._local_pwd_hash && (await hashPwd(password)) === found._local_pwd_hash) {

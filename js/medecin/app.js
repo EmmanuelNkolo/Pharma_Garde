@@ -122,11 +122,29 @@
   }
 
   function showAuthView(view) {
+    const targetView = view === 'register' ? 'register' : 'login';
+    const loginScreen = document.getElementById('doc-login-screen');
+    const dash = document.getElementById('doc-dashboard');
+    if (loginScreen) {
+      loginScreen.classList.remove('hidden');
+      loginScreen.style.display = '';
+    }
+    if (dash) {
+      dash.classList.add('hidden');
+      dash.style.display = 'none';
+    }
     ['login', 'register'].forEach((v) => {
       const el = document.getElementById('doc-' + v + '-form');
-      if (el) el.classList.toggle('hidden', v !== view);
+      if (el) {
+        el.classList.toggle('hidden', v !== targetView);
+        el.style.display = (v === targetView) ? '' : 'none';
+      }
     });
-    if (view === 'register' && !regSigPad) {
+    document.querySelectorAll('[data-doc-tab]').forEach((tabBtn) => {
+      tabBtn.classList.toggle('active', tabBtn.getAttribute('data-doc-tab') === targetView);
+    });
+    if (loginScreen) try { loginScreen.scrollTop = 0; } catch (e) {}
+    if (targetView === 'register' && !regSigPad) {
       setTimeout(() => { regSigPad = createSignaturePad('doc-reg-sig-canvas'); }, 60);
     }
   }
@@ -178,13 +196,13 @@
       b.addEventListener('click', (e) => { e.preventDefault(); showAuthView(b.getAttribute('data-doc-view')); });
     });
 
-    // Connexion rapide médecins certifiés démo
+    // Connexion rapide médecins certifiés démo (session temporaire par onglet : ne bloque pas Connexion/Inscription au retour)
     document.querySelectorAll('[data-demo-doc]').forEach((b) => {
       b.addEventListener('click', () => {
         const list = MedecinStore.getDoctors();
         const found = list.find((d) => d.id === b.getAttribute('data-demo-doc')) || list[0];
         if (found) {
-          MedecinStore.saveSession(found);
+          MedecinStore.saveSession(found, { sessionOnly: true });
           currentDoctor = found;
           showDashboard();
           toast(`✅ Connecté en tant que ${found.title} ${found.full_name}`, 'success');
@@ -263,8 +281,12 @@
     const logoutBtn = document.getElementById('btn-doc-logout');
     if (logoutBtn) {
       logoutBtn.addEventListener('click', () => {
+        if (autoAvailTimer) { clearInterval(autoAvailTimer); autoAvailTimer = null; }
+        currentDoctor = null;
+        selectedConsultId = null;
         MedecinStore.clearSession();
-        window.location.reload();
+        showAuthView('login');
+        toast('Déconnexion réussie.', 'info');
       });
     }
     const fsBtn = document.getElementById('btn-doc-fullscreen');

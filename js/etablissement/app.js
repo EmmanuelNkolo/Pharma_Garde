@@ -22,12 +22,36 @@
     t._timer = setTimeout(() => t.classList.remove('show'), 3600);
   }
 
+  function showAuthView(view) {
+    const targetView = view === 'register' ? 'register' : 'login';
+    const loginScreen = document.getElementById('fac-login-screen');
+    const dash = document.getElementById('fac-dashboard');
+    if (loginScreen) {
+      loginScreen.classList.remove('hidden');
+      loginScreen.style.display = '';
+    }
+    if (dash) {
+      dash.classList.add('hidden');
+      dash.style.display = 'none';
+    }
+    ['login', 'register'].forEach((k) => {
+      const el = document.getElementById('fac-' + k + '-form');
+      if (el) {
+        el.classList.toggle('hidden', k !== targetView);
+        el.style.display = (k === targetView) ? '' : 'none';
+      }
+    });
+    document.querySelectorAll('[data-fac-tab]').forEach((tabBtn) => {
+      tabBtn.classList.toggle('active', tabBtn.getAttribute('data-fac-tab') === targetView);
+    });
+    if (loginScreen) try { loginScreen.scrollTop = 0; } catch (e) {}
+  }
+
   function init() {
     document.querySelectorAll('[data-fac-view]').forEach((b) => {
       b.addEventListener('click', (e) => {
         e.preventDefault();
-        const v = b.getAttribute('data-fac-view');
-        ['login', 'register'].forEach((k) => document.getElementById('fac-' + k + '-form')?.classList.toggle('hidden', k !== v));
+        showAuthView(b.getAttribute('data-fac-view'));
       });
     });
 
@@ -36,7 +60,7 @@
         const list = FacilityStore.getFacilities();
         const found = list.find((f) => f.id === b.getAttribute('data-demo-fac')) || list[0];
         if (found) {
-          FacilityStore.saveSession(found);
+          FacilityStore.saveSession(found, { sessionOnly: true });
           currentFacility = found;
           showDashboard();
           toast(`✅ Connecté à ${found.name}`, 'success');
@@ -90,12 +114,15 @@
     });
 
     document.getElementById('btn-fac-logout')?.addEventListener('click', () => {
+      currentFacility = null;
       FacilityStore.clearSession();
-      window.location.reload();
+      showAuthView('login');
+      toast('Déconnexion réussie.', 'info');
     });
 
     const saved = FacilityStore.loadSession();
     if (saved) { currentFacility = saved; showDashboard(); }
+    else { showAuthView('login'); }
   }
 
   function showDashboard() {

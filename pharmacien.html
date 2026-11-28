@@ -34,23 +34,29 @@
   <link rel="stylesheet" href="css/espace-pharmacie-v2.css?v=12.0">
   <link rel="stylesheet" href="css/admin-portal.css?v=12.0">
   <link rel="stylesheet" href="css/wellness-v12.css?v=12.0">
-  <link rel="stylesheet" href="css/pro-polish-v15.css?v=18.0">
+  <link rel="stylesheet" href="css/pro-polish-v15.css?v=18.1">
 </head>
 <body>
   <div class="app-container">
 
     <!-- ════════════════════ AUTH (LOGIN / REGISTER / RESET) ════════════════════ -->
     <div id="login-screen" class="pa-screen">
-      <div class="lang-switch pa-lang">
-        <button type="button" class="lang-switch__btn active" data-lang="fr">FR</button>
-        <button type="button" class="lang-switch__btn" data-lang="en">EN</button>
-      </div>
-
       <div class="pa-wrap">
-        <a href="index.html" class="btn btn--ghost" style="margin-bottom: 14px;" onclick="try{sessionStorage.removeItem('pharmagarde_pharmacy_session');localStorage.removeItem('pharmagarde_pharmacy_session');}catch(e){}">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="15 18 9 12 15 6"/></svg>
-          <span data-i18n="back">Retour</span>
-        </a>
+        <div class="pa-topbar">
+          <a href="index.html" class="btn btn--ghost btn--sm" onclick="try{sessionStorage.removeItem('pharmagarde_pharmacy_session');localStorage.removeItem('pharmagarde_pharmacy_session');}catch(e){}">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="15 18 9 12 15 6"/></svg>
+            <span data-i18n="back">Retour</span>
+          </a>
+          <div class="lang-switch">
+            <button type="button" class="lang-switch__btn active" data-lang="fr">FR</button>
+            <button type="button" class="lang-switch__btn" data-lang="en">EN</button>
+          </div>
+        </div>
+
+        <div class="pa-auth-tabs" role="tablist" aria-label="Mode d'accès Pharmacie">
+          <button type="button" class="pa-auth-tab active" data-pa-view="login" data-pa-tab="login">🔐 Connexion</button>
+          <button type="button" class="pa-auth-tab" data-pa-view="register" data-pa-tab="register">📝 Inscription Officine</button>
+        </div>
 
         <!-- ─────────── LOGIN ─────────── -->
         <form id="login-form" class="glass-card pa-card" novalidate autocomplete="on" onsubmit="return false;">
@@ -1202,7 +1208,7 @@
   <script src="js/grossiste/catalog.js?v=12.0"></script>
   <script src="js/grossiste/orders.js?v=12.0"></script>
   <script src="js/grossiste/campaigns.js?v=12.0"></script>
-  <script src="js/pharmacie/pharmacien.js?v=18.0"></script>
+  <script src="js/pharmacie/pharmacien.js?v=18.1"></script>
   <script src="js/pharmacie/pharmacie-spaces-controller.js?v=13.0"></script>
   <script src="js/pharmacie/pharmacy-pro.js?v=16.0"></script>
   <script src="js/shared/patient-dmp.js?v=17.0"></script>

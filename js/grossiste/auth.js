@@ -118,10 +118,12 @@
     }
   }
 
-  function saveSession(wholesaler) {
+  function saveSession(wholesaler, opts) {
+    const sessionOnly = !!(opts && opts.sessionOnly);
     try {
       sessionStorage.setItem(SESSION_KEY, JSON.stringify(wholesaler));
-      localStorage.setItem(SESSION_KEY, JSON.stringify(wholesaler));
+      if (sessionOnly) localStorage.removeItem(SESSION_KEY);
+      else localStorage.setItem(SESSION_KEY, JSON.stringify(wholesaler));
     } catch (e) {}
     saveToDirectory(wholesaler);
   }

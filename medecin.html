@@ -21,22 +21,28 @@
   <link rel="stylesheet" href="css/grossiste.css?v=15.1">
   <link rel="stylesheet" href="css/admin-portal.css?v=12.0">
   <link rel="stylesheet" href="css/wellness-v12.css?v=12.0">
-  <link rel="stylesheet" href="css/pro-polish-v15.css?v=18.0">
+  <link rel="stylesheet" href="css/pro-polish-v15.css?v=18.1">
 </head>
 <body>
   <div class="app-container">
 
     <!-- ════════════════════ AUTHENTIFICATION & INSCRIPTION MÉDECIN ONMC ════════════════════ -->
     <div id="doc-login-screen" class="pa-screen">
-      <div class="lang-switch pa-lang">
-        <button type="button" class="lang-switch__btn active" data-lang="fr">FR</button>
-        <button type="button" class="lang-switch__btn" data-lang="en">EN</button>
-      </div>
-
       <div class="pa-wrap" style="max-width:600px;">
-        <a href="index.html" class="btn btn--ghost" style="margin-bottom:14px;" onclick="try{sessionStorage.removeItem('pharmagarde_doctor_session_v12');localStorage.removeItem('pharmagarde_doctor_session_v12');}catch(e){}">
-          ← <span data-i18n="back">Retour à l'accueil</span>
-        </a>
+        <div class="pa-topbar">
+          <a href="index.html" class="btn btn--ghost btn--sm" onclick="try{sessionStorage.removeItem('pharmagarde_doctor_session_v12');localStorage.removeItem('pharmagarde_doctor_session_v12');}catch(e){}">
+            ← <span data-i18n="back">Retour à l'accueil</span>
+          </a>
+          <div class="lang-switch">
+            <button type="button" class="lang-switch__btn active" data-lang="fr">FR</button>
+            <button type="button" class="lang-switch__btn" data-lang="en">EN</button>
+          </div>
+        </div>
+
+        <div class="pa-auth-tabs" role="tablist" aria-label="Mode d'accès Médecin">
+          <button type="button" class="pa-auth-tab active" data-doc-view="login" data-doc-tab="login">🔐 Connexion</button>
+          <button type="button" class="pa-auth-tab" data-doc-view="register" data-doc-tab="register">📝 Inscription ONMC</button>
+        </div>
 
         <!-- Connexion Médecin -->
         <form id="doc-login-form" class="glass-card pa-card" novalidate onsubmit="return false;">
@@ -251,7 +257,7 @@
       <nav class="grossiste-nav" aria-label="Pôles Médecin">
         <button type="button" class="grossiste-tab active" id="dtab-consults" onclick="MedecinApp.switchTab('consults')">
           <span class="grossiste-tab__icon">🩺</span>
-          <div><div>Téléconsultations 48h</div><div style="font-size:10.5px;opacity:0.75;">Requêtes &amp; Chat 48h</div></div>
+          <div><div>Consultations 48h</div><div style="font-size:10.5px;opacity:0.75;">Téléconsult. &amp; Chat 48h</div></div>
           <span class="grossiste-tab__badge" id="doc-badge-consults">0</span>
         </button>
         <button type="button" class="grossiste-tab" id="dtab-prescriptions" onclick="MedecinApp.switchTab('prescriptions')">
@@ -299,8 +305,8 @@
   <script src="js/shared/push-notifications.js?v=18.0"></script>
   <script src="js/shared/admin-portal.js?v=17.0"></script>
   <script src="js/shared/patient-dmp.js?v=15.2"></script>
-  <script src="js/medecin/store.js?v=17.0"></script>
-  <script src="js/medecin/app.js?v=18.0"></script>
+  <script src="js/medecin/store.js?v=18.1"></script>
+  <script src="js/medecin/app.js?v=18.1"></script>
 </body>
 </html>
 

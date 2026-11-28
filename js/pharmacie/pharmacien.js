@@ -82,15 +82,22 @@
   let gpsFallbackAccepted = false;
 
   function showAuthView(view) {
+    const targetView = ['login', 'register', 'reset'].includes(view) ? view : 'login';
     ['login', 'register', 'reset'].forEach(v => {
       const el = document.getElementById(v + '-form');
-      if (el) el.classList.toggle('hidden', v !== view);
+      if (el) {
+        el.classList.toggle('hidden', v !== targetView);
+        el.style.display = (v === targetView) ? '' : 'none';
+      }
+    });
+    $$('[data-pa-tab]').forEach(tabBtn => {
+      tabBtn.classList.toggle('active', tabBtn.getAttribute('data-pa-tab') === targetView);
     });
     const screen = document.getElementById('login-screen');
     if (screen) screen.scrollTop = 0;
     window.scrollTo(0, 0);
 
-    if (view === 'register' && !gpsAutoTried) {
+    if (targetView === 'register' && !gpsAutoTried) {
       gpsAutoTried = true;
       // Automatic capture as soon as the registration form opens
       setTimeout(startGpsCapture, 350);

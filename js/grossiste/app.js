@@ -36,10 +36,28 @@
   }
 
   function showAuthView(view) {
+    const targetView = ['login', 'register', 'reset'].includes(view) ? view : 'login';
+    const loginScreen = document.getElementById('g-login-screen');
+    const dash = document.getElementById('g-dashboard');
+    if (loginScreen) {
+      loginScreen.classList.remove('hidden');
+      loginScreen.style.display = '';
+    }
+    if (dash) {
+      dash.classList.add('hidden');
+      dash.style.display = 'none';
+    }
     ['login', 'register', 'reset'].forEach(v => {
       const el = document.getElementById('g-' + v + '-form');
-      if (el) el.classList.toggle('hidden', v !== view);
+      if (el) {
+        el.classList.toggle('hidden', v !== targetView);
+        el.style.display = (v === targetView) ? '' : 'none';
+      }
     });
+    document.querySelectorAll('[data-g-tab]').forEach(tabBtn => {
+      tabBtn.classList.toggle('active', tabBtn.getAttribute('data-g-tab') === targetView);
+    });
+    if (loginScreen) try { loginScreen.scrollTop = 0; } catch (e) {}
   }
 
   function bindAuthEvents() {
@@ -50,14 +68,14 @@
       });
     });
 
-    // Connexion rapide démo en 1 clic
+    // Connexion rapide démo en 1 clic (session temporaire par onglet)
     document.querySelectorAll('[data-demo-ws]').forEach(btn => {
       btn.addEventListener('click', () => {
         const wsId = btn.getAttribute('data-demo-ws');
         const list = window.GrossisteAuth.getDirectory();
         const found = list.find(w => w.id === wsId) || list[0];
         if (found) {
-          window.GrossisteAuth.saveSession(found);
+          window.GrossisteAuth.saveSession(found, { sessionOnly: true });
           currentWholesaler = found;
           showDashboard();
           toast(`✅ Connecté à ${found.company_name}`, 'success');
@@ -190,8 +208,10 @@
     const logoutBtn = document.getElementById('btn-g-logout');
     if (logoutBtn) {
       logoutBtn.addEventListener('click', () => {
+        currentWholesaler = null;
         window.GrossisteAuth.clearSession();
-        window.location.reload();
+        showAuthView('login');
+        toast('Déconnexion réussie.', 'info');
       });
     }
   }

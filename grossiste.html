@@ -27,23 +27,29 @@
   <link rel="stylesheet" href="css/grossiste.css?v=15.1">
   <link rel="stylesheet" href="css/admin-portal.css?v=12.0">
   <link rel="stylesheet" href="css/wellness-v12.css?v=12.0">
-  <link rel="stylesheet" href="css/pro-polish-v15.css?v=18.0">
+  <link rel="stylesheet" href="css/pro-polish-v15.css?v=18.1">
 </head>
 <body>
   <div class="app-container">
 
     <!-- ════════════════════ AUTHENTIFICATION GROSSISTE B2B ════════════════════ -->
     <div id="g-login-screen" class="pa-screen">
-      <div class="lang-switch pa-lang">
-        <button type="button" class="lang-switch__btn active" data-lang="fr">FR</button>
-        <button type="button" class="lang-switch__btn" data-lang="en">EN</button>
-      </div>
-
       <div class="pa-wrap">
-        <a href="index.html" class="btn btn--ghost" style="margin-bottom: 14px;" onclick="try{sessionStorage.removeItem('pharmagarde_wholesaler_session');localStorage.removeItem('pharmagarde_wholesaler_session');}catch(e){}">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="15 18 9 12 15 6"/></svg>
-          <span data-i18n="back">Retour à l'accueil</span>
-        </a>
+        <div class="pa-topbar">
+          <a href="index.html" class="btn btn--ghost btn--sm" onclick="try{sessionStorage.removeItem('pharmagarde_wholesaler_session');localStorage.removeItem('pharmagarde_wholesaler_session');}catch(e){}">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="15 18 9 12 15 6"/></svg>
+            <span data-i18n="back">Retour à l'accueil</span>
+          </a>
+          <div class="lang-switch">
+            <button type="button" class="lang-switch__btn active" data-lang="fr">FR</button>
+            <button type="button" class="lang-switch__btn" data-lang="en">EN</button>
+          </div>
+        </div>
+
+        <div class="pa-auth-tabs" role="tablist" aria-label="Mode d'accès Grossiste">
+          <button type="button" class="pa-auth-tab active" data-g-view="login" data-g-tab="login">🔐 Connexion</button>
+          <button type="button" class="pa-auth-tab" data-g-view="register" data-g-tab="register">📝 Inscription B2B</button>
+        </div>
 
         <!-- ─────────── CONNEXION GROSSISTE ─────────── -->
         <form id="g-login-form" class="glass-card pa-card" novalidate onsubmit="return false;">
@@ -962,14 +968,14 @@
   <script src="js/client/location-intel.js?v=12.0"></script>
   <script src="js/shared/pg-connect.js?v=12.0"></script>
   <script src="js/shared/pg-share.js?v=12.0"></script>
-  <script src="js/grossiste/auth.js?v=12.0"></script>
+  <script src="js/grossiste/auth.js?v=18.1"></script>
   <script src="js/grossiste/catalog.js?v=12.0"></script>
   <script src="js/grossiste/orders.js?v=12.0"></script>
   <script src="js/grossiste/campaigns.js?v=12.0"></script>
   <script src="js/grossiste/stats.js?v=18.0"></script>
   <script src="js/shared/push-notifications.js?v=18.0"></script>
   <script src="js/shared/admin-portal.js?v=17.0"></script>
-  <script src="js/grossiste/app.js?v=18.0"></script>
+  <script src="js/grossiste/app.js?v=18.1"></script>
   <script src="js/grossiste/wholesaler-pro.js?v=16.0"></script>
 </body>
 </html>

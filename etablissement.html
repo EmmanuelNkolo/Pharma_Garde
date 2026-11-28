@@ -21,22 +21,28 @@
   <link rel="stylesheet" href="css/grossiste.css?v=15.1">
   <link rel="stylesheet" href="css/admin-portal.css?v=12.0">
   <link rel="stylesheet" href="css/wellness-v12.css?v=12.0">
-  <link rel="stylesheet" href="css/pro-polish-v15.css?v=18.0">
+  <link rel="stylesheet" href="css/pro-polish-v15.css?v=18.1">
 </head>
 <body>
   <div class="app-container">
 
     <!-- ════════════════════ AUTH ÉTABLISSEMENT ════════════════════ -->
     <div id="fac-login-screen" class="pa-screen">
-      <div class="lang-switch pa-lang">
-        <button type="button" class="lang-switch__btn active" data-lang="fr">FR</button>
-        <button type="button" class="lang-switch__btn" data-lang="en">EN</button>
-      </div>
-
       <div class="pa-wrap" style="max-width:580px;">
-        <a href="index.html" class="btn btn--ghost" style="margin-bottom:14px;" onclick="try{sessionStorage.removeItem('pharmagarde_facility_session_v12');localStorage.removeItem('pharmagarde_facility_session_v12');}catch(e){}">
-          ← <span data-i18n="back">Retour à l'accueil</span>
-        </a>
+        <div class="pa-topbar">
+          <a href="index.html" class="btn btn--ghost btn--sm" onclick="try{sessionStorage.removeItem('pharmagarde_facility_session_v12');localStorage.removeItem('pharmagarde_facility_session_v12');}catch(e){}">
+            ← <span data-i18n="back">Retour à l'accueil</span>
+          </a>
+          <div class="lang-switch">
+            <button type="button" class="lang-switch__btn active" data-lang="fr">FR</button>
+            <button type="button" class="lang-switch__btn" data-lang="en">EN</button>
+          </div>
+        </div>
+
+        <div class="pa-auth-tabs" role="tablist" aria-label="Mode d'accès Établissement">
+          <button type="button" class="pa-auth-tab active" data-fac-view="login" data-fac-tab="login">🔐 Connexion</button>
+          <button type="button" class="pa-auth-tab" data-fac-view="register" data-fac-tab="register">📝 Inscription</button>
+        </div>
 
         <form id="fac-login-form" class="glass-card pa-card" novalidate onsubmit="return false;">
           <div class="pa-head">
@@ -212,9 +218,9 @@
   <script src="js/shared/push-notifications.js?v=18.0"></script>
   <script src="js/shared/admin-portal.js?v=17.0"></script>
   <script src="js/shared/patient-dmp.js?v=15.2"></script>
-  <script src="js/etablissement/store.js?v=13.0"></script>
+  <script src="js/etablissement/store.js?v=18.1"></script>
   <script src="js/etablissement/lab-results-module.js?v=16.0"></script>
-  <script src="js/etablissement/app.js?v=18.0"></script>
+  <script src="js/etablissement/app.js?v=18.1"></script>
 </body>
 </html>
 

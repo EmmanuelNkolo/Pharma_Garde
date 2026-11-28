@@ -448,7 +448,25 @@ console.log('▶ Suite 8 : Rotation PWA, Anti-Coupure UI & Connexions Comptes (6
     };
   };
 
-  // Test clic Dr Hervé Kamga
+  // Vérifier que index.html vide bien les 5 sessions Pro au clic depuis l'accueil (évite de sauter Connexion/Inscription)
+  const indexHtml = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+  for (const sKey of [
+    'pharmagarde_pharmacy_session',
+    'pharmagarde_doctor_session_v12',
+    'pharmagarde_facility_session_v12',
+    'pharmagarde_delegate_session',
+    'pharmagarde_wholesaler_session'
+  ]) {
+    assert(indexHtml.includes(sKey), `index.html clears ${sKey} before opening space auth screen`);
+  }
+
+  // Vérifier présence des onglets Connexion / Inscription visibles en haut des 5 espaces Pro
+  for (const proPage of ['pharmacien.html', 'medecin.html', 'etablissement.html', 'delegue.html', 'grossiste.html']) {
+    const h = fs.readFileSync(path.join(ROOT, proPage), 'utf8');
+    assert(h.includes('class="pa-auth-tabs"') && h.includes('class="pa-topbar"'), `${proPage} renders visible topbar + Connexion/Inscription tabs`);
+  }
+
+  // Test clic Dr Hervé Kamga -> Dashboard -> Déconnexion -> Retour Connexion & Inscription
   const docEls = {
     'doc-login-screen': makeEl('doc-login-screen', ['pa-screen']),
     'doc-dashboard': makeEl('doc-dashboard', ['hidden']),
@@ -459,30 +477,55 @@ console.log('▶ Suite 8 : Rotation PWA, Anti-Coupure UI & Connexions Comptes (6
     'doc-verif-pill': makeEl('doc-verif-pill'),
     'doc-badge-consults': makeEl('doc-badge-consults'),
     'dpanel-consults': makeEl('dpanel-consults'),
+    'btn-doc-logout': makeEl('btn-doc-logout'),
     'toast': makeEl('toast'),
     'toast-message': makeEl('toast-message'),
   };
   const demoDocBtn = makeEl('btn-demo-herve');
   demoDocBtn.setAttribute('data-demo-doc', 'doc_kamga_dla');
+  const docTabLogin = makeEl('tab-doc-login', ['active']);
+  docTabLogin.setAttribute('data-doc-view', 'login');
+  docTabLogin.setAttribute('data-doc-tab', 'login');
+  const docTabReg = makeEl('tab-doc-reg');
+  docTabReg.setAttribute('data-doc-view', 'register');
+  docTabReg.setAttribute('data-doc-tab', 'register');
   const docCtx = makeSandbox();
   docCtx.scrollTo = () => {};
   docCtx.document.getElementById = (id) => docEls[id] || null;
-  docCtx.document.querySelectorAll = (sel) => (sel === '[data-demo-doc]' ? [demoDocBtn] : []);
+  docCtx.document.querySelectorAll = (sel) => {
+    if (sel === '[data-demo-doc]') return [demoDocBtn];
+    if (sel === '[data-doc-view]' || sel === '[data-doc-tab]') return [docTabLogin, docTabReg];
+    return [];
+  };
   vm.runInContext(fs.readFileSync(path.join(ROOT, 'js/medecin/store.js'), 'utf8'), docCtx);
   vm.runInContext(fs.readFileSync(path.join(ROOT, 'js/medecin/app.js'), 'utf8'), docCtx);
   docCtx.document.dispatchEvent(new docCtx.CustomEvent('DOMContentLoaded'));
+  // Initial : champs Connexion visibles, onglet Inscription switchable
+  assert(!docEls['doc-login-screen'].classList.contains('hidden') && !docEls['doc-login-form'].classList.contains('hidden'), 'Medecin opens cleanly on Login form');
+  docTabReg.click();
+  assert(!docEls['doc-register-form'].classList.contains('hidden') && docEls['doc-login-form'].classList.contains('hidden'), 'Clicking Inscription ONMC tab shows registration form');
+  docTabLogin.click();
+  assert(!docEls['doc-login-form'].classList.contains('hidden') && docEls['doc-register-form'].classList.contains('hidden'), 'Clicking Connexion tab shows login form');
+  // Clic Dr Hervé Kamga
   demoDocBtn.click();
   assert(docEls['doc-login-screen'].classList.contains('hidden') && docEls['doc-login-screen'].style.display === 'none', 'Clicking Dr Hervé Kamga hides doc-login-screen completely');
   assert(!docEls['doc-dashboard'].classList.contains('hidden') && docEls['doc-dashboard'].style.display === '', 'Clicking Dr Hervé Kamga opens doc-dashboard');
   assert(docEls['doc-header-name'].textContent.includes('Hervé Kamga'), `Doctor dashboard displays Dr Hervé Kamga ("${docEls['doc-header-name'].textContent}")`);
+  assert(docCtx.localStorage.getItem('pharmagarde_doctor_session_v12') === null, 'Demo doctor login uses sessionStorage only (never permanently locks out Login/Register)');
+  // Clic Déconnexion
+  docEls['btn-doc-logout'].click();
+  assert(!docEls['doc-login-screen'].classList.contains('hidden') && docEls['doc-dashboard'].classList.contains('hidden'), 'Doctor logout returns immediately to Connexion/Inscription screen');
 
-  // Test clic Labo Pasteur Santé
+  // Test clic Labo Pasteur Santé + Déconnexion
   const facEls = {
     'fac-login-screen': makeEl('fac-login-screen', ['pa-screen']),
     'fac-dashboard': makeEl('fac-dashboard', ['hidden']),
+    'fac-login-form': makeEl('fac-login-form'),
+    'fac-register-form': makeEl('fac-register-form', ['hidden']),
     'fac-header-name': makeEl('fac-header-name'),
     'fac-header-meta': makeEl('fac-header-meta'),
     'fpanel-analyses': makeEl('fpanel-analyses'),
+    'btn-fac-logout': makeEl('btn-fac-logout'),
     'toast': makeEl('toast'),
     'toast-message': makeEl('toast-message'),
   };
@@ -499,14 +542,21 @@ console.log('▶ Suite 8 : Rotation PWA, Anti-Coupure UI & Connexions Comptes (6
   assert(facEls['fac-login-screen'].classList.contains('hidden') && facEls['fac-login-screen'].style.display === 'none', 'Clicking Labo Pasteur hides fac-login-screen completely');
   assert(!facEls['fac-dashboard'].classList.contains('hidden'), 'Clicking Labo Pasteur opens fac-dashboard');
   assert(facEls['fac-header-name'].textContent.length > 3, `Facility dashboard displays facility name ("${facEls['fac-header-name'].textContent}")`);
+  assert(facCtx.localStorage.getItem('pharmagarde_facility_session_v12') === null, 'Demo facility login uses sessionStorage only');
+  facEls['btn-fac-logout'].click();
+  assert(!facEls['fac-login-screen'].classList.contains('hidden') && facEls['fac-dashboard'].classList.contains('hidden'), 'Facility logout returns immediately to Connexion/Inscription screen');
 
-  // Test clic Ubipharm Grossiste
+  // Test clic Ubipharm Grossiste + Déconnexion
   const wsEls = {
     'g-login-screen': makeEl('g-login-screen', ['pa-screen']),
     'g-dashboard': makeEl('g-dashboard', ['hidden']),
+    'g-login-form': makeEl('g-login-form'),
+    'g-register-form': makeEl('g-register-form', ['hidden']),
+    'g-reset-form': makeEl('g-reset-form', ['hidden']),
     'grossiste-header-name': makeEl('grossiste-header-name'),
     'grossiste-header-code': makeEl('grossiste-header-code'),
     'gpanel-catalog': makeEl('gpanel-catalog'),
+    'btn-g-logout': makeEl('btn-g-logout'),
     'toast': makeEl('toast'),
     'toast-message': makeEl('toast-message'),
   };
@@ -523,6 +573,9 @@ console.log('▶ Suite 8 : Rotation PWA, Anti-Coupure UI & Connexions Comptes (6
   assert(wsEls['g-login-screen'].classList.contains('hidden') && wsEls['g-login-screen'].style.display === 'none', 'Clicking Ubipharm hides g-login-screen completely');
   assert(!wsEls['g-dashboard'].classList.contains('hidden'), 'Clicking Ubipharm opens g-dashboard');
   assert(wsEls['grossiste-header-name'].textContent.includes('UBIPHARM'), `Wholesaler dashboard displays UBIPHARM ("${wsEls['grossiste-header-name'].textContent}")`);
+  assert(wsCtx.localStorage.getItem('pharmagarde_wholesaler_session') === null, 'Demo wholesaler login uses sessionStorage only');
+  wsEls['btn-g-logout'].click();
+  assert(!wsEls['g-login-screen'].classList.contains('hidden') && wsEls['g-dashboard'].classList.contains('hidden'), 'Wholesaler logout returns immediately to Connexion/Inscription screen');
 }
 
 console.log('\n════════════════════════════════════════════════════════════════');

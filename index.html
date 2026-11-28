@@ -47,7 +47,7 @@
   <link rel="stylesheet" href="css/pg-share.css?v=12.0">
   <link rel="stylesheet" href="css/admin-portal.css?v=12.0">
   <link rel="stylesheet" href="css/wellness-v12.css?v=12.0">
-  <link rel="stylesheet" href="css/pro-polish-v15.css?v=18.0">
+  <link rel="stylesheet" href="css/pro-polish-v15.css?v=18.1">
 </head>
 <body>
   <div class="app-container">
@@ -105,7 +105,7 @@
             <small class="welcome-screen__btn-sub">Demandes Patients &amp; Prix Catalogue · Planning Garde Auto · Délégués &amp; Commandes B2B</small>
           </button>
 
-          <button onclick="window.location.href='medecin.html'" class="welcome-screen__btn">
+          <button onclick="try{sessionStorage.removeItem('pharmagarde_doctor_session_v12');localStorage.removeItem('pharmagarde_doctor_session_v12');}catch(e){}window.location.href='medecin.html'" class="welcome-screen__btn">
             <span class="welcome-screen__btn-badge welcome-screen__btn-badge--gold">ESPACE MÉDECINS</span>
             <div class="welcome-screen__btn-icon">
               <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M4.8 2.3A.3.3 0 1 0 5 2H4a2 2 0 0 0-2 2v5a6 6 0 0 0 6 6v0a6 6 0 0 0 6-6V4a2 2 0 0 0-2-2h-1a.2.2 0 1 0 .3.3"/><path d="M8 15v1a6 6 0 0 0 6 6v0a6 6 0 0 0 6-6v-4"/><circle cx="20" cy="10" r="2"/></svg>
@@ -114,7 +114,7 @@
             <small class="welcome-screen__btn-sub">Sessions 48h (2 500 F direct OM/MoMo) · Ordonnances Signées PDF · Horaires &amp; Rendez-Vous</small>
           </button>
 
-          <button onclick="window.location.href='etablissement.html'" class="welcome-screen__btn">
+          <button onclick="try{sessionStorage.removeItem('pharmagarde_facility_session_v12');localStorage.removeItem('pharmagarde_facility_session_v12');}catch(e){}window.location.href='etablissement.html'" class="welcome-screen__btn">
             <span class="welcome-screen__btn-badge welcome-screen__btn-badge--gold">ESPACE LABOS &amp; HÔPITAUX</span>
             <div class="welcome-screen__btn-icon">
               <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M9 3h6"/><path d="M10 3v6.5L5.2 18A2 2 0 0 0 6.9 21h10.2a2 2 0 0 0 1.7-3L14 9.5V3"/><path d="M8.5 14h7"/></svg>

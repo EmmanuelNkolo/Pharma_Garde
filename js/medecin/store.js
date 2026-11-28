@@ -553,11 +553,13 @@
       return raw ? normalizeDoctor(JSON.parse(raw)) : null;
     } catch (e) { return null; }
   }
-  function saveSession(doc) {
+  function saveSession(doc, opts) {
     const norm = normalizeDoctor(doc);
+    const sessionOnly = !!(opts && opts.sessionOnly);
     try {
       sessionStorage.setItem(DOC_SESSION_KEY, JSON.stringify(norm));
-      localStorage.setItem(DOC_SESSION_KEY, JSON.stringify(norm));
+      if (sessionOnly) localStorage.removeItem(DOC_SESSION_KEY);
+      else localStorage.setItem(DOC_SESSION_KEY, JSON.stringify(norm));
     } catch (e) {}
     saveDoctorInDirectory(norm);
   }
