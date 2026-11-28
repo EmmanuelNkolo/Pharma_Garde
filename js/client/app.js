@@ -1258,12 +1258,13 @@ const App = (() => {
       // Request expires in 2 hours
       const expiresAt = new Date(Date.now() + 2 * 3600000).toISOString();
       
-      // Session ID handling (9 chars, persisted across reloads in localStorage + sessionStorage)
-      let sessionId = localStorage.getItem('pharma_session_id') || sessionStorage.getItem('pharma_session_id');
-      if (!sessionId) {
-        sessionId = Math.random().toString(36).substring(2, 11).toUpperCase();
-        while (sessionId.length < 9) sessionId += Math.random().toString(36).substring(2, 3).toUpperCase();
-        sessionId = sessionId.substring(0, 9);
+      // Jeton de session patient haute entropie (CSPRNG 128 bits, 36 car.) pour RPC scopées v19.0
+      let sessionId = localStorage.getItem('pharma_session_id') || sessionStorage.getItem('pharma_session_id') || '';
+      if (!sessionId || sessionId.length < 24) {
+        const b = new Uint8Array(16);
+        if (window.crypto && typeof window.crypto.getRandomValues === 'function') window.crypto.getRandomValues(b);
+        else for (let i = 0; i < b.length; i++) b[i] = Math.floor(Math.random() * 256);
+        sessionId = 'PGS_' + Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('').toUpperCase();
       }
       try { localStorage.setItem('pharma_session_id', sessionId); } catch (e) {}
       try { sessionStorage.setItem('pharma_session_id', sessionId); } catch (e) {}
@@ -1275,22 +1276,40 @@ const App = (() => {
         ? (Payment.normalizePhone(rawClientPhone) || null)
         : (rawClientPhone || null);
 
-      const { data, error } = await supabase
-        .from('requests')
-        .insert([{
-          medicines: selectedMedicines,
-          user_lat: pos ? pos.lat : null,
-          user_lng: pos ? pos.lng : null,
-          radius: currentRadius,
-          status: 'pending',
-          session_id: sessionId,
-          user_phone: clientPhone,
-          insurance_name: insuranceName,
-          expires_at: expiresAt,
-          created_at: new Date().toISOString(),
-        }])
-        .select()
-        .single();
+      let data = null;
+      let error = null;
+      if (typeof supabase.rpc === 'function') {
+        const rpcRes = await supabase.rpc('patient_create_request', {
+          p_session_id: sessionId,
+          p_medicines: selectedMedicines,
+          p_user_lat: pos ? pos.lat : null,
+          p_user_lng: pos ? pos.lng : null,
+          p_radius: currentRadius,
+          p_user_phone: clientPhone,
+          p_insurance_name: insuranceName
+        });
+        data = rpcRes.data;
+        error = rpcRes.error;
+      } else {
+        const insRes = await supabase
+          .from('requests')
+          .insert([{
+            medicines: selectedMedicines,
+            user_lat: pos ? pos.lat : null,
+            user_lng: pos ? pos.lng : null,
+            radius: currentRadius,
+            status: 'pending',
+            session_id: sessionId,
+            user_phone: clientPhone,
+            insurance_name: insuranceName,
+            expires_at: expiresAt,
+            created_at: new Date().toISOString(),
+          }])
+          .select()
+          .single();
+        data = insRes.data;
+        error = insRes.error;
+      }
 
       if (error) {
         console.error('Request insert error:', error);
@@ -1357,13 +1376,34 @@ const App = (() => {
     }
   }
 
+  let responsePollTimer = null;
+
+  async function fetchScopedPatientRequestsAndResponses(storedIds) {
+    const sid = localStorage.getItem('pharma_session_id') || sessionStorage.getItem('pharma_session_id') || '';
+    if (!window.supabase || !sid || sid.length < 20) return { requests: [], responses: [] };
+    if (typeof supabase.rpc === 'function') {
+      const { data, error } = await supabase.rpc('patient_get_requests_and_responses', {
+        p_session_id: sid,
+        p_request_ids: Array.isArray(storedIds) && storedIds.length ? storedIds : null
+      });
+      if (!error && data) {
+        return {
+          requests: Array.isArray(data.requests) ? data.requests : [],
+          responses: Array.isArray(data.responses) ? data.responses : []
+        };
+      }
+    }
+    return { requests: [], responses: [] };
+  }
+
   async function loadActiveRequests() {
     let storedIds = JSON.parse(localStorage.getItem('pharma_active_requests') || '[]');
     if (storedIds.length === 0) return;
 
     try {
-      const { data } = await supabase.from('requests').select('*').in('id', storedIds).eq('status', 'pending');
-      
+      const scoped = await fetchScopedPatientRequestsAndResponses(storedIds);
+      const data = scoped.requests;
+
       const validIds = [];
       const now = new Date();
       (data || []).forEach(req => {
@@ -1377,9 +1417,8 @@ const App = (() => {
       if (validIds.length > 0) {
         activeRequestIds = validIds;
         localStorage.setItem('pharma_active_requests', JSON.stringify(validIds));
-        
-        const { data: existingResp } = await supabase.from('responses').select('*').in('request_id', validIds);
-        realResponses = existingResp || [];
+
+        realResponses = (scoped.responses || []).filter(r => validIds.includes(r.request_id));
         
         const mainActions = $('#main-actions');
         const banner = $('#responses-banner');
@@ -1405,9 +1444,9 @@ const App = (() => {
         updatePharmacies(); // Refresh map based on loaded active requests
         
         if (window.PGNotify && PGNotify.getPermission() === 'default') {
-        PGNotify.requestPermission(true);
-      }
-      subscribeToResponses();
+          PGNotify.requestPermission(true);
+        }
+        subscribeToResponses();
       } else {
         localStorage.removeItem('pharma_active_requests');
       }
@@ -1416,46 +1455,54 @@ const App = (() => {
     }
   }
 
-  function subscribeToResponses() {
-    responseChannels.forEach(ch => supabase.removeChannel(ch));
-    responseChannels = [];
+  function mergeIncomingResponse(resp) {
+    if (!resp) return;
+    const key = resp.id || `${resp.request_id}:${resp.pharmacy_id}`;
+    const idx = realResponses.findIndex(r => (r.id && resp.id && r.id === resp.id) || (`${r.request_id}:${r.pharmacy_id}` === key));
+    if (idx === -1) {
+      realResponses.push(resp);
+      renderPatientResponses();
+      updatePharmacies();
+      showToast('🔔 Nouvelle réponse d\'une pharmacie !', 'info');
+      if (window.PGNotify) {
+        PGNotify.notify('💊 Une pharmacie vient de répondre !', {
+          body: `${resp.pharmacy_name || 'Une pharmacie'} a vérifié la disponibilité de votre ordonnance.`,
+          tag: 'pg_resp_' + key,
+          url: '/index.html'
+        });
+      }
+    } else {
+      realResponses[idx] = Object.assign({}, realResponses[idx], resp);
+      renderPatientResponses();
+      updatePharmacies();
+    }
+  }
 
+  function subscribeToResponses() {
+    responseChannels.forEach(ch => { try { supabase.removeChannel(ch); } catch (e) {} });
+    responseChannels = [];
+    if (responsePollTimer) { clearInterval(responsePollTimer); responsePollTimer = null; }
+    if (!window.supabase || !activeRequestIds.length) return;
+
+    // 1. Diffusion temps réel instantanée via Broadcast scopé (RLS strict v19.0)
     activeRequestIds.forEach(reqId => {
       const channel = supabase
-        .channel(`responses_for_${reqId}`)
-        .on('postgres_changes', {
-          event: 'INSERT', schema: 'public', table: 'responses',
-          filter: `request_id=eq.${reqId}`
-        }, (payload) => {
-          const resp = payload.new;
-          realResponses.push(resp);
-          renderPatientResponses();
-          updatePharmacies(); // Update map markers to show the new responder
-          showToast('🔔 Nouvelle réponse d\'une pharmacie !', 'info');
-          if (window.PGNotify) {
-            PGNotify.notify('💊 Une pharmacie vient de répondre !', {
-              body: `${resp.pharmacy_name || 'Une pharmacie'} a vérifié la disponibilité de votre ordonnance.`,
-              tag: 'pg_resp_' + (resp.id || reqId),
-              url: '/index.html'
-            });
-          }
-        })
-        .on('postgres_changes', {
-          event: 'UPDATE', schema: 'public', table: 'responses',
-          filter: `request_id=eq.${reqId}`
-        }, (payload) => {
-          const updatedResp = payload.new;
-          const idx = realResponses.findIndex(r => r.id === updatedResp.id);
-          if (idx !== -1) {
-            realResponses[idx] = updatedResp;
-            renderPatientResponses();
-            updatePharmacies();
-            showToast('⚠️ Une pharmacie a mis à jour sa réponse.', 'warning');
-          }
+        .channel(`pg_req_${reqId}`)
+        .on('broadcast', { event: 'new_response' }, (evt) => {
+          if (evt && evt.payload) mergeIncomingResponse(evt.payload);
         })
         .subscribe();
       responseChannels.push(channel);
     });
+
+    // 2. Synchronisation RPC scopée légère toutes les 4s (filet de sécurité résilient)
+    responsePollTimer = setInterval(async () => {
+      if (document.visibilityState === 'hidden' || !activeRequestIds.length) return;
+      try {
+        const scoped = await fetchScopedPatientRequestsAndResponses(activeRequestIds);
+        (scoped.responses || []).forEach(mergeIncomingResponse);
+      } catch (e) {}
+    }, 4000);
   }
 
   // ── Render Patient Responses (Multi-Pharmacy Per-Medicine Reserve) ──
@@ -1662,6 +1709,17 @@ const App = (() => {
     var insertPromises = entries.map(function(entry) {
       var medStatusMap = {};
       (entry[1].meds || []).forEach(function(m) { medStatusMap[m] = 'reserved'; });
+      if (typeof supabase.rpc === 'function') {
+        return supabase.rpc('patient_create_reservation', {
+          p_session_id: sessionId || '',
+          p_request_id: entry[1].request_id,
+          p_pharmacy_id: entry[0],
+          p_patient_phone: patientPhone,
+          p_medicines: entry[1].meds,
+          p_medicines_status: medStatusMap,
+          p_reservation_code: entry[1].code
+        });
+      }
       return supabase.from('reservations').insert([{
         request_id: entry[1].request_id,
         pharmacy_id: entry[0],
@@ -1676,16 +1734,7 @@ const App = (() => {
       }]);
     });
 
-    // Also update response with reservation code
-    var codePromises = entries.map(function(entry) {
-      return supabase.from('responses').update({
-        reservation_code: entry[1].code,
-        is_reserved: true,
-        reserved_at: new Date().toISOString()
-      }).eq('pharmacy_id', entry[0]).eq('request_id', entry[1].request_id);
-    });
-
-    try { await Promise.all([...insertPromises, ...codePromises]); } catch(e) { console.error('Reservation error:', e); }
+    try { await Promise.all(insertPromises); } catch(e) { console.error('Reservation error:', e); }
     showReservationConfirmation();
   }
 

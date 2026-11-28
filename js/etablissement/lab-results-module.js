@@ -96,6 +96,17 @@
   function getOrders() { return readLS(ORDERS_KEY, []); }
   function saveOrders(list) { writeLS(ORDERS_KEY, list.slice(0, 200)); }
 
+  function generateSilApiKey() {
+    const bytes = new Uint8Array(16);
+    if (window.crypto && typeof window.crypto.getRandomValues === 'function') {
+      window.crypto.getRandomValues(bytes);
+    } else {
+      for (let i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256);
+    }
+    const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('').toUpperCase();
+    return 'PG-SIL-' + hex;
+  }
+
   function getConnectorCfg(facId) {
     const all = readLS(CONN_KEY, {});
     if (!all[facId]) {
@@ -103,7 +114,7 @@
         software_vendor: 'openlis',
         protocol: 'webhook_json',
         endpoint_url: 'http://localhost:8090',
-        api_key: 'PG-SIL-' + Math.random().toString(36).slice(2, 10).toUpperCase() + '-' + Date.now().toString(36).toUpperCase(),
+        api_key: generateSilApiKey(),
         auto_notify_patient: true,
         last_sync_at: null,
         logs: [
@@ -146,7 +157,7 @@
       const { data: userRes } = window.supabase.auth ? await window.supabase.auth.getUser() : { data: null };
       const uid = (userRes && userRes.user && userRes.user.id) || (/^[0-9a-f-]{36}$/i.test(String(facility.id || '')) ? facility.id : null);
       if (!uid) return;
-      const apiKeyHash = await sha256Hex(cfg.api_key);
+      const apiKeyHash = await sha256Hex('PG_SIL_KEY_V13::' + cfg.api_key);
       await window.supabase.from('facility_api_connectors').upsert([{
         facility_id: String(facility.id),
         facility_user_id: uid,
@@ -659,7 +670,7 @@
     const facility = window.FacilityApp && FacilityApp.getCurrentFacility();
     if (!facility) return;
     const cfg = getConnectorCfg(facility.id);
-    cfg.api_key = 'PG-SIL-' + Math.random().toString(36).slice(2, 10).toUpperCase() + '-' + Date.now().toString(36).toUpperCase();
+    cfg.api_key = generateSilApiKey();
     saveConnectorCfg(facility.id, cfg);
     await syncConnectorToCloud(facility, cfg);
     appendConnLog(facility.id, 'warn', 'Nouvelle clé API secrète générée et enregistrée côté serveur (SHA-256). Pensez à mettre à jour sil-sih-config.json.');

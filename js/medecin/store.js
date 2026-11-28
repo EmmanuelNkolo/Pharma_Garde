@@ -883,10 +883,21 @@
   let realtimeChannel = null;
   let realtimePollTimer = null;
 
+  function generateSecureHex(byteLen) {
+    const bytes = new Uint8Array(byteLen || 16);
+    if (window.crypto && typeof window.crypto.getRandomValues === 'function') {
+      window.crypto.getRandomValues(bytes);
+    } else {
+      for (let i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256);
+    }
+    return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('').toUpperCase();
+  }
+
   function getPatientSessionId() {
     let sid = localStorage.getItem('pg_patient_uid_v12');
-    if (!sid) {
-      sid = 'PAT-' + Math.random().toString(36).slice(2, 9).toUpperCase();
+    // v19.0 : Exige au moins 24 caractères (entropie CSPRNG 128 bits)
+    if (!sid || sid.length < 24) {
+      sid = 'PAT-' + generateSecureHex(16);
       localStorage.setItem('pg_patient_uid_v12', sid);
     }
     return sid;

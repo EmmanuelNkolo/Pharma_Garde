@@ -1681,6 +1681,16 @@
         // Fallback transparent si les colonnes v12 ne sont pas encore migrées dans Supabase
         await supabase.from('responses').insert([basePayload]);
       }
+      // v19.0 : Notifier instantanément le patient en temps réel via Broadcast scopé (RLS strict sans lecture anon sur responses)
+      try {
+        const bCh = supabase.channel('pg_req_' + requestId);
+        bCh.subscribe((st) => {
+          if (st === 'SUBSCRIBED') {
+            bCh.send({ type: 'broadcast', event: 'new_response', payload: fullPayload });
+            setTimeout(() => { try { supabase.removeChannel(bCh); } catch (e) {} }, 1500);
+          }
+        });
+      } catch (e) {}
 
       activeRequests = activeRequests.filter(r => r.id !== requestId);
       renderActiveRequests();

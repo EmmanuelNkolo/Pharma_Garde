@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Pharma-Garde v17.0 — Suite de Tests Automatisés Complète (7 Suites, Zéro Dépendance)
+ * Pharma-Garde v19.0 — Suite de Tests Automatisés Complète (9 Suites, Zéro Dépendance)
  * ────────────────────────────────────────────────────────────────────────────────────
  * Exécutable localement (`node tests/run-all.mjs`) et dans GitHub Actions CI.
  */
@@ -114,7 +114,7 @@ function makeSandbox(extra = {}) {
   return vm.createContext(win);
 }
 
-console.log('🧪 Pharma-Garde v17.0 — Suite de Tests Automatisés\n');
+console.log('🧪 Pharma-Garde v19.0 — Suite de Tests Automatisés\n');
 
 // ════════════════════════════════════════════════════════════════
 // SUITE 1 — Syntaxe JS de tous les scripts du dépôt
@@ -576,6 +576,76 @@ console.log('▶ Suite 8 : Rotation PWA, Anti-Coupure UI & Connexions Comptes (6
   assert(wsCtx.localStorage.getItem('pharmagarde_wholesaler_session') === null, 'Demo wholesaler login uses sessionStorage only');
   wsEls['btn-g-logout'].click();
   assert(!wsEls['g-login-screen'].classList.contains('hidden') && wsEls['g-dashboard'].classList.contains('hidden'), 'Wholesaler logout returns immediately to Connexion/Inscription screen');
+}
+
+// ════════════════════════════════════════════════════════════════
+// SUITE 9 — Durcissement Sécurité, RLS, CSPRNG, CSP & SW (v19.0)
+// ════════════════════════════════════════════════════════════════
+console.log('▶ Suite 9 : Audit Sécurité v19.0 (RLS SQL, CSPRNG, Edge Functions, CSP & SW)');
+{
+  // 1. Service Worker v19.0 : couverture 100% CSS + JS, allSettled, fallback HTML strict
+  const swText = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
+  assert(swText.includes('Service Worker v19.0') && !swText.includes('Service Worker v6'), 'sw.js header version matches v19.0 (no stale v6 comment)');
+  assert(swText.includes("const CACHE_NAME = 'pharma-garde-v19.0'"), 'sw.js CACHE_NAME is pharma-garde-v19.0');
+  assert(swText.includes('Promise.allSettled('), 'sw.js uses Promise.allSettled for resilient precaching');
+  assert(swText.includes('isNavigation') && swText.includes('status: 503'), 'sw.js restricts /index.html offline fallback to HTML navigations only');
+
+  const allCssAssets = walkFiles(path.join(ROOT, 'css'), ['.css']).map((f) => '/' + path.relative(ROOT, f).replace(/\\/g, '/'));
+  const allJsAssets = walkFiles(path.join(ROOT, 'js'), ['.js']).map((f) => '/' + path.relative(ROOT, f).replace(/\\/g, '/'));
+  for (const asset of [...allCssAssets, ...allJsAssets]) {
+    assert(swText.includes(`'${asset}'`), `sw.js CORE precaches ${asset}`);
+  }
+
+  // 2. CSP durcie dans vercel.json
+  assert(csp.includes("object-src 'none'"), 'Global CSP sets object-src none');
+  assert(csp.includes("base-uri 'self'"), 'Global CSP sets base-uri self');
+  assert(csp.includes("form-action 'self'"), 'Global CSP sets form-action self');
+  assert(csp.includes("frame-ancestors 'self'"), 'Global CSP sets frame-ancestors self');
+  assert(!csp.includes("'unsafe-eval'"), 'Global CSP removes unsafe-eval (keeps wasm-unsafe-eval)');
+  assert(!csp.includes('localhost') && !csp.includes('192.168'), 'Global CSP removes localhost/LAN from public pages');
+
+  const pharmHeaderRule = vercel.headers.find((h) => h.source === '/pharmacien.html');
+  const pharmCsp = pharmHeaderRule?.headers?.find((h) => h.key === 'Content-Security-Policy')?.value || '';
+  assert(Boolean(pharmHeaderRule) && pharmCsp.includes('http://localhost:*') && pharmCsp.includes('http://192.168.*:*'), '/pharmacien.html has dedicated CSP allowing local POS daemon');
+
+  // 3. Edge Functions : zéro secret hardcodé + comparaison en temps constant + rate-limiting
+  assert(!adminAuthTs.includes('BOOTSTRAP_SERVER_HASH'), 'admin-auth has ZERO hardcoded BOOTSTRAP_SERVER_HASH');
+  assert(adminAuthTs.includes('timingSafeEqual') && adminAuthTs.includes('loginAttempts'), 'admin-auth uses timingSafeEqual and brute-force rate-limiting');
+  assert(webhookTs.includes('charCodeAt(i) ^ sigLower.charCodeAt(i)'), 'notchpay-webhook verifies HMAC in constant time');
+  assert(remindersTs.includes('safeEq(') && remindersTs.includes('charCodeAt(i) ^ b.charCodeAt(i)'), 'subscription-reminders verifies CRON_SECRET in constant time');
+
+  // 4. Migration SQL v19 présente et complète
+  const sqlV19Path = path.join(ROOT, 'supabase/sql/supabase_schema_v19_security_perf_hardening.sql');
+  assert(fs.existsSync(sqlV19Path), 'SQL v19 security & performance migration file exists');
+  const sqlV19 = fs.readFileSync(sqlV19Path, 'utf8');
+  assert(sqlV19.includes('REVOKE ALL ON FUNCTION public.activate_subscription_by_reference'), 'SQL v19 revokes activate_subscription_by_reference from anon/authenticated');
+  assert(sqlV19.includes('REVOKE ALL ON FUNCTION public.refresh_expired_doctor_availability'), 'SQL v19 revokes refresh_expired_doctor_availability from anon/authenticated');
+  assert(sqlV19.includes('REVOKE ALL ON FUNCTION public.redeem_dmp_share_code'), 'SQL v19 revokes redeem_dmp_share_code from anon');
+  assert(sqlV19.includes('DROP COLUMN IF EXISTS api_key'), 'SQL v19 drops public pharmacies.api_key column');
+  assert(sqlV19.includes('DROP INDEX IF EXISTS public.uq_wholesalers_code'), 'SQL v19 drops duplicate wholesalers index');
+  assert(sqlV19.includes('public.patient_create_request') && sqlV19.includes('public.patient_get_requests_and_responses') && sqlV19.includes('public.patient_create_reservation'), 'SQL v19 defines scoped anonymous patient RPCs');
+
+  // 5. Clients JS migrés vers les RPCs scopées + sel SIL cohérent
+  const clientAppJs = fs.readFileSync(path.join(ROOT, 'js/client/app.js'), 'utf8');
+  assert(clientAppJs.includes("rpc('patient_create_request'") && clientAppJs.includes("rpc('patient_get_requests_and_responses'") && clientAppJs.includes("rpc('patient_create_reservation'"), 'js/client/app.js uses scoped patient_* RPCs');
+  const labModJs = fs.readFileSync(path.join(ROOT, 'js/etablissement/lab-results-module.js'), 'utf8');
+  assert(labModJs.includes("'PG_SIL_KEY_V13::'"), 'lab-results-module.js uses exact PG_SIL_KEY_V13:: hash salt matching lab-results-webhook');
+
+  // 6. Entropie CSPRNG runtime : session_id patient >= 24 chars & code partage DMP >= 15 chars (50 bits)
+  const csprngCtx = makeSandbox();
+  vm.runInContext(fs.readFileSync(path.join(ROOT, 'js/medecin/store.js'), 'utf8'), csprngCtx);
+  vm.runInContext(fs.readFileSync(path.join(ROOT, 'js/shared/patient-dmp.js'), 'utf8'), csprngCtx);
+  const patSid = csprngCtx.MedecinStore.getPatientSessionId();
+  assert(/^PAT-[0-9A-Fa-f]{32}$/.test(patSid), `MedecinStore.getPatientSessionId() produces 128-bit CSPRNG token (got "${patSid}")`);
+  await csprngCtx.PGPatientDMP.registerPatient({
+    full_name: 'Audit CSPRNG',
+    email: 'csprng@pharmagarde.cm',
+    phone: '690000001',
+    password: 'Password123!',
+    pin: '1357'
+  });
+  const grantV19 = await csprngCtx.PGPatientDMP.createShareGrant({ grantee_label: 'Dr. Audit', allowed_categories: ['lab_result'], duration_hours: 24 });
+  assert(/^DMP-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{2}$/.test(grantV19.share_code), `DMP share_code has 10-char high-entropy format (got "${grantV19.share_code}")`);
 }
 
 console.log('\n════════════════════════════════════════════════════════════════');

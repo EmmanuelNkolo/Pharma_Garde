@@ -20,8 +20,23 @@ const corsHeaders = {
 
 const SALT = "PG_CM_SUPERADMIN_V10::";
 const SESSION_TTL_MS = 4 * 60 * 60 * 1000; // 4 heures
-// Hash serveur de bootstrap (jamais exposé dans le bundle frontend) ; surchargeable via Secret ADMIN_MASTER_CODE_HASH
-const BOOTSTRAP_SERVER_HASH = "7ffec7cb477954650c215b3ef13ae2d04b15e7d70d25003096fe290a628f0c22";
+// v19.0 : Zéro hash bootstrap en dur dans le code source !
+// Le code maître provient exclusivement des Secrets Supabase (`ADMIN_MASTER_CODE_HASH` ou `ADMIN_MASTER_CODE`)
+// ou de la table sécurisée `public.platform_admins`.
+
+// Rate-limiter anti-bruteforce côté serveur (par IP/email : 5 échecs → verrouillage 60s)
+const loginAttempts = new Map<string, { fails: number; lockedUntil: number }>();
+
+function timingSafeEqual(a: string, b: string): boolean {
+  const s1 = String(a || "");
+  const s2 = String(b || "");
+  if (s1.length !== s2.length || s1.length === 0) return false;
+  let diff = 0;
+  for (let i = 0; i < s1.length; i++) {
+    diff |= s1.charCodeAt(i) ^ s2.charCodeAt(i);
+  }
+  return diff === 0;
+}
 
 async function sha256Hex(text: string): Promise<string> {
   const bytes = new TextEncoder().encode(SALT + String(text || "").trim());
@@ -57,7 +72,7 @@ async function verifyToken(token: string, secret: string): Promise<Record<string
     );
     const expectedBuf = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(payloadB64));
     const expectedHex = Array.from(new Uint8Array(expectedBuf)).map((b) => b.toString(16).padStart(2, "0")).join("");
-    if (expectedHex !== sigHex) return null;
+    if (!timingSafeEqual(expectedHex, sigHex)) return null;
     const payload = JSON.parse(atob(payloadB64));
     if (!payload || Number(payload.expiresAt || 0) < Date.now()) return null;
     return payload;
@@ -77,10 +92,15 @@ serve(async (req: Request) => {
 
     const sbUrl = Deno.env.get("SUPABASE_URL") || "";
     const sbServiceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
-    const tokenSecret = (Deno.env.get("ADMIN_TOKEN_SECRET") || sbServiceKey || "pg_admin_fallback").trim();
+    const tokenSecret = (Deno.env.get("ADMIN_TOKEN_SECRET") || sbServiceKey || "").trim();
+    if (!tokenSecret) {
+      return new Response(JSON.stringify({ success: false, error: "Configuration serveur admin incomplète." }), {
+        status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" }
+      });
+    }
     const envHash = (Deno.env.get("ADMIN_MASTER_CODE_HASH") || "").replace(/^["']|["']$/g, "").trim();
     const envPlain = (Deno.env.get("ADMIN_MASTER_CODE") || "").replace(/^["']|["']$/g, "").trim();
-    const masterHash = envHash || (envPlain ? await sha256Hex(envPlain) : BOOTSTRAP_SERVER_HASH);
+    const masterHash = envHash || (envPlain ? await sha256Hex(envPlain) : "");
 
     const sb = (sbUrl && sbServiceKey) ? createClient(sbUrl, sbServiceKey) : null;
 
@@ -88,6 +108,16 @@ serve(async (req: Request) => {
       const code = String(body?.code || "").trim();
       const email = String(body?.email || "").trim().toLowerCase();
       const space = String(body?.space || "client");
+      const clientIp = (req.headers.get("x-forwarded-for") || req.headers.get("cf-connecting-ip") || "unknown").split(",")[0].trim();
+      const rateKey = `${clientIp}::${email || "default"}`;
+      const state = loginAttempts.get(rateKey);
+      if (state && state.lockedUntil > Date.now()) {
+        const waitSec = Math.ceil((state.lockedUntil - Date.now()) / 1000);
+        return new Response(JSON.stringify({ success: false, error: `Trop de tentatives. Réessayez dans ${waitSec}s.` }), {
+          status: 429, headers: { ...corsHeaders, "Content-Type": "application/json" }
+        });
+      }
+
       if (!code) {
         return new Response(JSON.stringify({ success: false, error: "Code d'accès administrateur requis." }), {
           status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" }
@@ -107,15 +137,15 @@ serve(async (req: Request) => {
         if (rows && rows.length > 0) {
           const byHash = rows.find((r: any) =>
             r.access_code_hash &&
-            r.access_code_hash === computedHash &&
+            timingSafeEqual(String(r.access_code_hash), computedHash) &&
             (!email || String(r.email || "").toLowerCase() === email)
           );
           if (byHash) matched = byHash;
         }
       }
 
-      // 2. Vérifier contre le hash maître serveur (secret ADMIN_MASTER_CODE_HASH / ADMIN_MASTER_CODE / bootstrap)
-      if (!matched && computedHash === masterHash) {
+      // 2. Vérifier contre le secret Supabase `ADMIN_MASTER_CODE_HASH` / `ADMIN_MASTER_CODE` (jamais de hash en dur)
+      if (!matched && masterHash && timingSafeEqual(computedHash, masterHash)) {
         matched = {
           id: "adm_founder",
           full_name: "Administrateur Principal (Fondateur)",
@@ -125,10 +155,24 @@ serve(async (req: Request) => {
       }
 
       if (!matched) {
+        const nextFails = (state?.fails || 0) + 1;
+        loginAttempts.set(rateKey, {
+          fails: nextFails >= 5 ? 0 : nextFails,
+          lockedUntil: nextFails >= 5 ? Date.now() + 60_000 : 0,
+        });
+        if (sb) {
+          await sb.from("admin_audit_logs").insert([{
+            admin_email: email || "unknown",
+            space,
+            action: "ADMIN_LOGIN_FAILED",
+            details: `Tentative refusée depuis ${clientIp}`,
+          }]).catch(() => {});
+        }
         return new Response(JSON.stringify({ success: false, error: "Code ou identifiant Administrateur invalide." }), {
           status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" }
         });
       }
+      loginAttempts.delete(rateKey);
 
       const now = Date.now();
       const sessionPayload = {

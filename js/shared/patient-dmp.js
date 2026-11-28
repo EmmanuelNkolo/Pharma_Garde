@@ -49,7 +49,7 @@
   }[c]));
 
   function readLS(k, fb) { try { const r = localStorage.getItem(k); return r ? JSON.parse(r) : fb; } catch (e) { return fb; } }
-  function writeLS(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
+  function writeLS(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { } }
 
   async function sha256Hex(text) {
     const data = new TextEncoder().encode(String(text || ''));
@@ -68,9 +68,15 @@
 
   function generateShareCode() {
     const chars = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
-    let s = 'DMP-' + Math.floor(1000 + Math.random() * 9000) + '-';
-    s += chars[Math.floor(Math.random() * chars.length)] + chars[Math.floor(Math.random() * chars.length)];
-    return s;
+    const bytes = new Uint8Array(10);
+    if (window.crypto && typeof window.crypto.getRandomValues === 'function') {
+      window.crypto.getRandomValues(bytes);
+    } else {
+      for (let i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256);
+    }
+    const pick = (i) => chars[bytes[i] % chars.length];
+    // v19.0 : 10 caractères CSPRNG (50 bits d'entropie > 10^15 combinaisons)
+    return 'DMP-' + pick(0) + pick(1) + pick(2) + pick(3) + '-' + pick(4) + pick(5) + pick(6) + pick(7) + '-' + pick(8) + pick(9);
   }
 
   function formatDateTime(iso) {
@@ -181,7 +187,7 @@
     try {
       sessionStorage.setItem(PATIENT_SESSION_KEY, JSON.stringify(profile));
       localStorage.setItem(PATIENT_SESSION_KEY, JSON.stringify(profile));
-    } catch (e) {}
+    } catch (e) { }
     const dir = getDirectory();
     const idx = dir.findIndex((p) => p.patient_code === profile.patient_code || (p.email && profile.email && p.email === profile.email));
     if (idx >= 0) dir[idx] = Object.assign({}, dir[idx], profile);
@@ -195,9 +201,9 @@
       sessionStorage.removeItem(PATIENT_SESSION_KEY);
       localStorage.removeItem(PATIENT_SESSION_KEY);
       sessionStorage.removeItem(UNLOCK_KEY);
-    } catch (e) {}
+    } catch (e) { }
     if (realtimeChannel && window.supabase) {
-      try { window.supabase.removeChannel(realtimeChannel); } catch (e) {}
+      try { window.supabase.removeChannel(realtimeChannel); } catch (e) { }
       realtimeChannel = null;
     }
   }
@@ -210,7 +216,7 @@
   }
 
   function lockVault() {
-    try { sessionStorage.removeItem(UNLOCK_KEY); } catch (e) {}
+    try { sessionStorage.removeItem(UNLOCK_KEY); } catch (e) { }
   }
 
   async function unlockVaultWithPin(pin) {
@@ -274,7 +280,7 @@
         const dbRow = Object.assign({}, profile);
         delete dbRow._pwd_hash;
         await window.supabase.from('patient_profiles').upsert([dbRow], { onConflict: 'email' });
-      } catch (e) {}
+      } catch (e) { }
     }
 
     savePatientSession(profile);
@@ -299,7 +305,7 @@
             return row;
           }
         }
-      } catch (e) {}
+      } catch (e) { }
     }
 
     const dir = getDirectory();
@@ -358,7 +364,7 @@
       r.is_read = true;
       saveAllRecords(all);
       if (window.supabase && /^[0-9a-f-]{36}$/i.test(String(recordId))) {
-        try { window.supabase.from('patient_medical_records').update({ is_read: true }).eq('id', recordId).then(() => {}, () => {}); } catch (e) {}
+        try { window.supabase.from('patient_medical_records').update({ is_read: true }).eq('id', recordId).then(() => { }, () => { }); } catch (e) { }
       }
       document.dispatchEvent(new CustomEvent('pgDmpUpdated'));
     }
@@ -434,7 +440,7 @@
       entry.category === 'lab_result' || entry.category === 'imaging'
         ? 'PUSH_LAB_RESULT'
         : entry.category === 'prescription' ? 'PUSH_PRESCRIPTION'
-        : entry.category === 'pharmacy_dispensation' ? 'PUSH_DISPENSATION' : 'ADD_RECORD',
+          : entry.category === 'pharmacy_dispensation' ? 'PUSH_DISPENSATION' : 'ADD_RECORD',
       `${entry.title} (${entry.external_ref})`
     );
 
@@ -458,7 +464,7 @@
           notified_at: entry.notified_at
         };
         await window.supabase.from('patient_medical_records').insert([dbPayload]);
-      } catch (e) {}
+      } catch (e) { }
     }
 
     document.dispatchEvent(new CustomEvent('pgDmpUpdated', { detail: { record: entry } }));
@@ -536,7 +542,7 @@
           allow_append: grant.allow_append,
           expires_at: grant.expires_at
         }]);
-      } catch (e) {}
+      } catch (e) { }
     }
     return grant;
   }
@@ -549,7 +555,7 @@
     saveAllGrants(all);
     logAuditEntry(g.patient_code, 'patient', g.patient_name || 'Patient', 'SHARE_REVOKED', `Code ${g.share_code} révoqué immédiatement`);
     if (window.supabase) {
-      try { await window.supabase.from('patient_share_grants').update({ revoked_at: g.revoked_at }).eq('share_code', g.share_code); } catch (e) {}
+      try { await window.supabase.from('patient_share_grants').update({ revoked_at: g.revoked_at }).eq('share_code', g.share_code); } catch (e) { }
     }
     return true;
   }
@@ -571,7 +577,7 @@
           p_actor_name: actorName || 'Professionnel de santé'
         });
         if (!error && data && data.patient) return data;
-      } catch (e) {}
+      } catch (e) { }
     }
 
     // 2. Résolution locale souveraine (vérification stricte expiration, révocation & rôle)
@@ -606,7 +612,7 @@
   function startRealtimeListener(profile) {
     if (!profile || !window.supabase) return;
     if (realtimeChannel) {
-      try { window.supabase.removeChannel(realtimeChannel); } catch (e) {}
+      try { window.supabase.removeChannel(realtimeChannel); } catch (e) { }
       realtimeChannel = null;
     }
     try {
@@ -630,7 +636,7 @@
           document.dispatchEvent(new CustomEvent('pgDmpUpdated', { detail: { record: rec } }));
         })
         .subscribe();
-    } catch (e) {}
+    } catch (e) { }
   }
 
   function notifyNewResultAlert(rec) {
@@ -650,7 +656,7 @@
           body: `${rec.issuer_name} a déposé "${rec.title}" dans votre Carnet Médical sécurisé.`,
           icon: 'icon-192.png'
         });
-      } catch (e) {}
+      } catch (e) { }
     }
   }
 
@@ -845,8 +851,8 @@
           <div style="font-size:12px; font-weight:800; color:#fbbf24; margin-bottom:8px;">🕒 Chronologie Médicale Autorisée (${recs.length} élément(s))</div>
           <div style="display:flex; flex-direction:column; gap:8px;">
             ${recs.length === 0 ? '<div style="color:#94a3b8; font-size:12.5px;">Aucun document dans les catégories autorisées.</div>' : recs.map((r) => {
-              const cat = CATEGORIES[r.category] || CATEGORIES.document;
-              return `
+          const cat = CATEGORIES[r.category] || CATEGORIES.document;
+          return `
                 <div style="padding:10px 12px; border-radius:10px; background:rgba(15,23,42,0.75); border:1px solid rgba(148,163,184,0.2);">
                   <div style="display:flex; justify-content:space-between; font-size:11.5px; gap:6px; flex-wrap:wrap;">
                     <strong style="color:${cat.color};">${cat.icon} ${esc(cat.label)} · ${esc(r.title)}</strong>
@@ -856,7 +862,7 @@
                   <div style="font-size:10.5px; color:#64748b; margin-top:4px;">Émetteur : ${esc(r.issuer_name)} · Hash SHA-256 : ${esc(String(r.integrity_hash || '').slice(0, 14))}…</div>
                 </div>
               `;
-            }).join('')}
+        }).join('')}
           </div>
         `;
         const appendBtn = document.getElementById('btn-pro-dmp-append');

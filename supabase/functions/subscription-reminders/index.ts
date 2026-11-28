@@ -28,14 +28,21 @@ serve(async (req: Request) => {
       throw new Error('Variables SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY manquantes');
     }
 
-    // Protection optionnelle par CRON_SECRET (toujours autorisé pour service_role)
+    const safeEq = (a: string, b: string) => {
+      if (!a || !b || a.length !== b.length) return false;
+      let d = 0;
+      for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i);
+      return d === 0;
+    };
+
+    // Protection par CRON_SECRET / service_role (comparaison en temps constant)
     if (cronSecret) {
       const authHeader = (req.headers.get('authorization') || '').replace(/^Bearer\s+/i, '').trim();
       const cronHeader = (req.headers.get('x-cron-secret') || '').trim();
       const isAuthorized =
-        authHeader === supabaseServiceKey ||
-        authHeader === cronSecret ||
-        cronHeader === cronSecret;
+        safeEq(authHeader, supabaseServiceKey) ||
+        safeEq(authHeader, cronSecret) ||
+        safeEq(cronHeader, cronSecret);
       if (!isAuthorized) {
         return new Response(JSON.stringify({ success: false, error: 'Unauthorized cron trigger' }), {
           headers: { ...corsHeaders, 'Content-Type': 'application/json' },
