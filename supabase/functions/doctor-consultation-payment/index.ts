@@ -393,32 +393,79 @@ Deno.serve(async (req: Request) => {
       const docPhone = String(claim.payout_phone);
       const channel = claim.payout_operator === "om" ? "cm.orange" : "cm.mtn";
 
-      // Appel officiel NotchPay Transfers API : Authorization (public key) + X-Grant (private key)
+      // Charger nom/email officiels du médecin pour créer/résoudre le Bénéficiaire NotchPay (`ben_...`)
+      const { data: docInfo } = await sb
+        .from("doctors")
+        .select("title, full_name, email")
+        .eq("id", claim.doctor_id)
+        .maybeSingle();
+
+      const docDisplayName = docInfo
+        ? `${docInfo.title || "Dr"} ${docInfo.full_name || "Médecin Pharma-Garde"}`.trim()
+        : "Médecin Pharma-Garde";
+      const docEmail = (docInfo && docInfo.email) ? String(docInfo.email).trim() : `doc_${docPhone}@pharmagarde.cm`;
+
+      const notchHeaders = {
+        "Authorization": notchPub,
+        "X-Grant": notchPriv,
+        "Accept": "application/json",
+        "Content-Type": "application/json",
+      };
+
+      // Étape A : Créer ou résoudre le Bénéficiaire NotchPay officiel (`POST /beneficiaries` -> `ben_...`)
+      let beneficiaryId = "";
       let transferStatus = "transfer_queued";
       let transferOk = false;
+      let providerMessage = "";
+
       try {
-        const trRes = await fetch("https://api.notchpay.co/transfers", {
+        const benRes = await fetch("https://api.notchpay.co/beneficiaries", {
           method: "POST",
-          headers: {
-            "Authorization": notchPub,
-            "X-Grant": notchPriv,
-            "Accept": "application/json",
-            "Content-Type": "application/json",
-          },
+          headers: notchHeaders,
           body: JSON.stringify({
-            amount: DOCTOR_PAYOUT_XAF,
-            currency: "XAF",
+            name: docDisplayName,
             channel,
-            beneficiary: `+237${docPhone}`,
-            reference: payoutRef,
-            description: `Honoraires téléconsultation Pharma-Garde (${cleanConsultId})`,
+            phone: `+237${docPhone}`,
+            account_number: `237${docPhone}`,
+            country: "CM",
+            type: "mobile_money",
+            email: docEmail,
+            reference: `pg_doc_${String(claim.doctor_id).replace(/[^A-Za-z0-9_-]/g, "").slice(0, 28)}_${docPhone.slice(-4)}`,
+            description: `Médecin ONMC Pharma-Garde (${docDisplayName})`,
           }),
         });
-        const trJson = await trRes.json().catch(() => ({}));
-        transferOk = trRes.ok;
-        transferStatus = trRes.ok ? String(trJson?.transfer?.status || "transferred") : "transfer_queued";
+        const benJson = await benRes.json().catch(() => ({}));
+        beneficiaryId = String(benJson?.beneficiary?.id || benJson?.recipient?.id || benJson?.data?.id || benJson?.id || "").trim();
+        if (!benRes.ok && !beneficiaryId) {
+          providerMessage = String(benJson?.message || `Beneficiary HTTP ${benRes.status}`);
+          console.error("[doctor-consultation-payment] Beneficiary creation failed:", benRes.status, providerMessage);
+        }
+
+        // Étape B : Déclencher le transfert officiel de 2 500 FCFA vers le bénéficiaire (`POST /transfers`)
+        if (beneficiaryId) {
+          const trRes = await fetch("https://api.notchpay.co/transfers", {
+            method: "POST",
+            headers: notchHeaders,
+            body: JSON.stringify({
+              amount: DOCTOR_PAYOUT_XAF,
+              currency: "XAF",
+              channel,
+              beneficiary: beneficiaryId,
+              reference: payoutRef,
+              description: `Honoraires téléconsultation Pharma-Garde (${cleanConsultId})`,
+            }),
+          });
+          const trJson = await trRes.json().catch(() => ({}));
+          transferOk = trRes.ok;
+          transferStatus = trRes.ok ? String(trJson?.transfer?.status || "transferred") : "transfer_queued";
+          if (!trRes.ok) {
+            providerMessage = String(trJson?.message || `Transfer HTTP ${trRes.status}`);
+            console.error("[doctor-consultation-payment] Transfer failed:", trRes.status, providerMessage);
+          }
+        }
       } catch (e: unknown) {
-        console.error("[doctor-consultation-payment] Transfer network error:", e instanceof Error ? e.message : String(e));
+        providerMessage = e instanceof Error ? e.message : String(e);
+        console.error("[doctor-consultation-payment] Transfer network error:", providerMessage);
         transferStatus = "transfer_queued";
       }
 
@@ -430,10 +477,12 @@ Deno.serve(async (req: Request) => {
       return jsonResp({
         success: transferOk,
         payout_ref: payoutRef,
+        beneficiary_id: beneficiaryId || null,
         doctor_id: claim.doctor_id,
         amount: DOCTOR_PAYOUT_XAF,
         destination_masked: `+237 *******${docPhone.slice(-2)}`,
-        status: transferStatus
+        status: transferStatus,
+        provider_detail: transferOk ? undefined : (providerMessage || "Transfert mis en file d'attente")
       }, transferOk ? 200 : 502);
     }
 
