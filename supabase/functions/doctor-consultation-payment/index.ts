@@ -1,17 +1,17 @@
 // ============================================================================
-// Pharma-Garde v16.0 — Edge Function : Paiement Téléconsultation Médecin 2 600 FCFA
+// Pharma-Garde v20.0 — Edge Function : Paiement Téléconsultation Médecin 2 600 FCFA
 // ────────────────────────────────────────────────────────────────────────────
-// Split automatique sécurisé côté serveur :
-//   • 100 FCFA  → Compte marchand NotchPay Pharma-Garde (AVANT recherche médecin)
-//   • 2 500 FCFA → Versement direct OM / MTN MoMo au médecin disponible assigné
-//
-// Actions :
-//   • init_consultation_payment : initialise + push USSD NotchPay, retourne `pending_payment`
-//   • status                    : vérifie la confirmation réelle NotchPay (polling strict)
-//   • transfer_doctor_payout    : transfère 2 500 F au médecin UNIQUEMENT après paiement confirmé
+// Durcissement critique v20.0 :
+//   • Aucun mode fail-open/simulation si clés NotchPay absentes (HTTP 503)
+//   • Montant verrouillé serveur (2 600 FCFA = 100 F plateforme + 2 500 F médecin)
+//   • Anti-double-débit simultané (réutilise un PENDING < 90s)
+//   • `status` vérifie le type `doctor_consultation` ET le montant >= 2 600 FCFA
+//   • `transfer_doctor_payout` : verrou atomique Postgres `server_claim_doctor_payout`
+//     (1 seul virement max par consultation payée, numéro lu UNIQUEMENT en DB dans
+//     `public.doctors`, zéro bypass ADMIN_FREE_ / ref vide, auth officielle NotchPay
+//     `Authorization: <PUBLIC_KEY>` + `X-Grant: <PRIVATE_KEY>`)
 // ============================================================================
 
-import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
 
 const CORS_HEADERS = {
@@ -23,6 +23,14 @@ const CORS_HEADERS = {
 const TOTAL_FEE_XAF = 2600;
 const PLATFORM_FEE_XAF = 100;
 const DOCTOR_PAYOUT_XAF = 2500;
+const SAFE_REF_RE = /^[A-Za-z0-9._-]{6,90}$/;
+
+function jsonResp(payload: Record<string, unknown>, status = 200): Response {
+  return new Response(JSON.stringify(payload), {
+    status,
+    headers: { ...CORS_HEADERS, "Content-Type": "application/json" },
+  });
+}
 
 function isPaidStatus(st: unknown): boolean {
   const s = String(st || "").toLowerCase();
@@ -34,9 +42,18 @@ function isFailedStatus(st: unknown): boolean {
   return s === "canceled" || s === "cancelled" || s === "failed" || s === "expired";
 }
 
-serve(async (req: Request) => {
+function randomHex(byteLen = 6): string {
+  const b = new Uint8Array(byteLen);
+  crypto.getRandomValues(b);
+  return Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("").toUpperCase();
+}
+
+Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: CORS_HEADERS });
+  }
+  if (req.method !== "POST") {
+    return jsonResp({ success: false, error: "Méthode POST requise." }, 405);
   }
 
   try {
@@ -48,281 +65,381 @@ serve(async (req: Request) => {
       consultation_id,
       reference,
       payment_ref,
-      doctor_id,
-      doctor_payout_phone,
-      doctor_payout_operator = "momo",
     } = body || {};
 
+    // NotchPay API officielle :
+    // • /payments utilise Authorization: <PUBLIC_KEY>
+    // • /transfers utilise Authorization: <PUBLIC_KEY> + X-Grant: <PRIVATE_KEY>
     const notchPub = (Deno.env.get("NOTCHPAY_PUBLIC_KEY") || "").replace(/^["']|["']$/g, "").trim();
     const notchPriv = (Deno.env.get("NOTCHPAY_PRIVATE_KEY") || Deno.env.get("NOTCHPAY_SECRET_KEY") || "").replace(/^["']|["']$/g, "").trim();
-    const apiKey = notchPub || notchPriv;
     const sbUrl = Deno.env.get("SUPABASE_URL") || "";
     const sbKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
-    const sb = sbUrl && sbKey ? createClient(sbUrl, sbKey) : null;
+
+    if (!sbUrl || !sbKey) {
+      return jsonResp({ success: false, error: "Configuration serveur Supabase incomplète." }, 500);
+    }
+    const sb = createClient(sbUrl, sbKey);
 
     // ── ACTION 1 : Initialiser l'encaissement 2 600 FCFA (push USSD ou checkout NotchPay) ──
     if (action === "init_consultation_payment") {
-      const cleanPhone = String(patient_phone || "").replace(/\D/g, "").replace(/^237/, "");
-      if (cleanPhone.length !== 9) {
-        return new Response(JSON.stringify({ success: false, error: "Numéro Mobile Money camerounais invalide (9 chiffres requis)." }), {
-          status: 200, headers: { ...CORS_HEADERS, "Content-Type": "application/json" }
-        });
+      if (!notchPub) {
+        return jsonResp({
+          success: false,
+          error: "Passerelle de paiement NotchPay non configurée sur le serveur."
+        }, 503);
       }
 
-      const ref = `PG_DOC_${Date.now()}_${Math.random().toString(36).slice(2, 7).toUpperCase()}`;
-      const channel = payment_method === "om" ? "cm.orange" : "cm.mtn";
+      const cleanPhone = String(patient_phone || "").replace(/\D/g, "").replace(/^237/, "");
+      if (!/^[26]\d{8}$/.test(cleanPhone)) {
+        return jsonResp({ success: false, error: "Numéro Mobile Money camerounais invalide (9 chiffres requis)." }, 400);
+      }
 
-      if (apiKey) {
-        const initRes = await fetch("https://api.notchpay.co/payments", {
-          method: "POST",
-          headers: {
-            "Authorization": apiKey,
-            "Accept": "application/json",
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({
-            amount: TOTAL_FEE_XAF,
-            currency: "XAF",
-            email: `patient_${cleanPhone}@pharmagarde.cm`,
-            phone: `+237${cleanPhone}`,
-            reference: ref,
-            description: `Téléconsultation Pharma-Garde (100F plateforme + 2500F médecin · Session 48h)`,
-            metadata: {
-              consultation_id: consultation_id || null,
-              phone: cleanPhone,
-              merchant_reference: ref,
+      const cleanConsultId = String(consultation_id || "").trim().slice(0, 80);
+
+      // Anti-double-débit simultané : si un paiement PENDING (< 90s) ou SUCCESSFUL existe déjà pour cette consultation
+      if (cleanConsultId) {
+        const recentIso = new Date(Date.now() - 90_000).toISOString();
+        const { data: existing } = await sb
+          .from("payments")
+          .select("reference, status, amount, created_at, metadata")
+          .eq("metadata->>type", "doctor_consultation")
+          .eq("metadata->>consultation_id", cleanConsultId)
+          .order("created_at", { ascending: false })
+          .limit(1)
+          .maybeSingle();
+
+        if (existing) {
+          if (isPaidStatus(existing.status)) {
+            return jsonResp({
+              success: true,
+              reference: existing.reference,
+              merchant_reference: existing.metadata?.merchant_reference || existing.reference,
+              already_paid: true,
+              total_amount: TOTAL_FEE_XAF,
               platform_fee: PLATFORM_FEE_XAF,
               doctor_payout: DOCTOR_PAYOUT_XAF,
-              type: "doctor_consultation"
-            }
-          }),
-        });
-        const initJson = await initRes.json();
-        if (!initRes.ok) {
-          return new Response(JSON.stringify({
-            success: false,
-            error: initJson?.message || initJson?.error || "Erreur lors de l'initialisation du paiement NotchPay."
-          }), { status: 200, headers: { ...CORS_HEADERS, "Content-Type": "application/json" } });
-        }
-        const txRef = initJson?.transaction?.reference || ref;
-
-        // Enregistrer PENDING en base pour suivi et anti double-débit
-        if (sb) {
-          await sb.from("payments").upsert({
-            reference: txRef,
-            status: "PENDING",
-            amount: TOTAL_FEE_XAF,
-            operator: payment_method,
-            updated_at: new Date().toISOString(),
-            metadata: {
-              phone: cleanPhone,
-              merchant_reference: ref,
-              notch_reference: txRef,
-              consultation_id: consultation_id || null,
-              type: "doctor_consultation"
-            }
-          }, { onConflict: "reference" }).catch(() => {});
-        }
-
-        // Déclenchement push USSD Mobile Money direct
-        let directCharge = false;
-        let errorDetail = "";
-        try {
-          const completeRes = await fetch(`https://api.notchpay.co/payments/${encodeURIComponent(txRef)}`, {
-            method: "PUT",
-            headers: { "Authorization": apiKey, "Accept": "application/json", "Content-Type": "application/json" },
-            body: JSON.stringify({ channel, data: { phone: `+237${cleanPhone}` } }),
-          });
-          const completeJson = await completeRes.json().catch(() => ({}));
-          directCharge = completeRes.ok;
-          if (!completeRes.ok) {
-            errorDetail = completeJson?.message || "Canal Mobile Money direct indisponible";
+              status: "SUCCESSFUL",
+              message: "Paiement déjà confirmé pour cette téléconsultation."
+            }, 200);
           }
-        } catch (e: any) {
-          errorDetail = e?.message || "Canal direct indisponible";
+          if (String(existing.status || "").toUpperCase() === "PENDING" && String(existing.created_at || "") >= recentIso) {
+            return jsonResp({
+              success: true,
+              reference: existing.reference,
+              merchant_reference: existing.metadata?.merchant_reference || existing.reference,
+              direct_charge: true,
+              reused_pending: true,
+              total_amount: TOTAL_FEE_XAF,
+              platform_fee: PLATFORM_FEE_XAF,
+              doctor_payout: DOCTOR_PAYOUT_XAF,
+              status: "pending_payment",
+              message: "Paiement déjà en cours de validation USSD. Entrez votre code PIN sans relancer de débit."
+            }, 200);
+          }
         }
-
-        return new Response(JSON.stringify({
-          success: true,
-          reference: txRef,
-          merchant_reference: ref,
-          direct_charge: directCharge,
-          error_detail: errorDetail || undefined,
-          total_amount: TOTAL_FEE_XAF,
-          platform_fee: PLATFORM_FEE_XAF,
-          doctor_payout: DOCTOR_PAYOUT_XAF,
-          authorization_url: initJson?.authorization_url || null,
-          status: "pending_payment",
-          message: directCharge
-            ? `📲 Push USSD de 2 600 FCFA envoyé sur le +237 ${cleanPhone}. Validez votre code PIN pour ouvrir la téléconsultation 48h.`
-            : "Finalisez le paiement de 2 600 FCFA sur la page sécurisée NotchPay."
-        }), { headers: { ...CORS_HEADERS, "Content-Type": "application/json" } });
       }
 
-      // Mode simulation contrôlée UNIQUEMENT si aucune clé NotchPay n'est configurée sur le serveur
-      return new Response(JSON.stringify({
+      const ref = `PG_DOC_${Date.now()}_${randomHex(4)}`;
+      const method = payment_method === "om" ? "om" : "momo";
+      const channel = method === "om" ? "cm.orange" : "cm.mtn";
+
+      const initRes = await fetch("https://api.notchpay.co/payments", {
+        method: "POST",
+        headers: {
+          "Authorization": notchPub,
+          "Accept": "application/json",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          amount: TOTAL_FEE_XAF,
+          currency: "XAF",
+          email: `patient_${cleanPhone}@pharmagarde.cm`,
+          phone: `+237${cleanPhone}`,
+          reference: ref,
+          description: "Téléconsultation Pharma-Garde (100F plateforme + 2500F médecin · Session 48h)",
+          metadata: {
+            consultation_id: cleanConsultId || null,
+            phone: cleanPhone,
+            merchant_reference: ref,
+            platform_fee: PLATFORM_FEE_XAF,
+            doctor_payout: DOCTOR_PAYOUT_XAF,
+            method,
+            type: "doctor_consultation"
+          }
+        }),
+      });
+      const initJson = await initRes.json().catch(() => ({}));
+      if (!initRes.ok) {
+        return jsonResp({
+          success: false,
+          error: initJson?.message || initJson?.error || "Erreur lors de l'initialisation du paiement NotchPay."
+        }, 502);
+      }
+
+      const txRef = String(initJson?.transaction?.reference || ref).trim();
+
+      const { error: upsertErr } = await sb.from("payments").upsert({
+        reference: txRef,
+        status: "PENDING",
+        amount: TOTAL_FEE_XAF,
+        operator: method,
+        updated_at: new Date().toISOString(),
+        metadata: {
+          phone: cleanPhone,
+          merchant_reference: ref,
+          notch_reference: txRef,
+          consultation_id: cleanConsultId || null,
+          platform_fee: PLATFORM_FEE_XAF,
+          doctor_payout: DOCTOR_PAYOUT_XAF,
+          method,
+          type: "doctor_consultation"
+        }
+      }, { onConflict: "reference" });
+
+      if (upsertErr) {
+        console.error("[doctor-consultation-payment] DB upsert error:", upsertErr.message);
+      }
+
+      let directCharge = false;
+      let errorDetail = "";
+      try {
+        const completeRes = await fetch(`https://api.notchpay.co/payments/${encodeURIComponent(txRef)}`, {
+          method: "PUT",
+          headers: { "Authorization": notchPub, "Accept": "application/json", "Content-Type": "application/json" },
+          body: JSON.stringify({ channel, data: { phone: `+237${cleanPhone}` } }),
+        });
+        const completeJson = await completeRes.json().catch(() => ({}));
+        directCharge = completeRes.ok;
+        if (!completeRes.ok) {
+          errorDetail = completeJson?.message || "Canal Mobile Money direct indisponible";
+        }
+      } catch (e: unknown) {
+        errorDetail = e instanceof Error ? e.message : "Canal direct indisponible";
+      }
+
+      return jsonResp({
         success: true,
-        simulated: true,
-        reference: ref,
-        direct_charge: true,
+        reference: txRef,
+        merchant_reference: ref,
+        direct_charge: directCharge,
+        error_detail: errorDetail || undefined,
         total_amount: TOTAL_FEE_XAF,
         platform_fee: PLATFORM_FEE_XAF,
         doctor_payout: DOCTOR_PAYOUT_XAF,
-        status: "SUCCESSFUL"
-      }), { headers: { ...CORS_HEADERS, "Content-Type": "application/json" } });
+        authorization_url: initJson?.authorization_url || null,
+        status: "pending_payment",
+        message: directCharge
+          ? "📲 Push USSD de 2 600 FCFA envoyé sur votre téléphone. Validez votre code PIN pour ouvrir la téléconsultation 48h."
+          : "Finalisez le paiement de 2 600 FCFA sur la page sécurisée NotchPay."
+      }, 200);
     }
 
-    // ── ACTION 2 : Polling strict de confirmation NotchPay (zéro activation sans paiement réel) ──
+    // ── ACTION 2 : Polling strict de confirmation NotchPay (type + montant >= 2 600 FCFA vérifiés) ──
     if (action === "status") {
+      if (!notchPub) {
+        return jsonResp({ success: false, error: "Passerelle de paiement NotchPay non configurée." }, 503);
+      }
       const txRef = String(reference || payment_ref || "").trim();
-      if (!txRef) {
-        return new Response(JSON.stringify({ success: false, error: "Référence de transaction manquante." }), {
-          status: 200, headers: { ...CORS_HEADERS, "Content-Type": "application/json" }
-        });
+      if (!SAFE_REF_RE.test(txRef)) {
+        return jsonResp({ success: false, error: "Référence de transaction invalide." }, 400);
       }
 
-      // 1. Vérifier d'abord dans `payments` (webhook instantané)
-      let existingRow: any = null;
-      if (sb) {
-        const { data: dbRow } = await sb
-          .from("payments")
-          .select("reference, status, amount, created_at, metadata")
-          .eq("reference", txRef)
-          .maybeSingle();
-        existingRow = dbRow || null;
-        if (existingRow && isPaidStatus(existingRow.status)) {
-          return new Response(JSON.stringify({
+      const { data: existingRow } = await sb
+        .from("payments")
+        .select("reference, status, amount, created_at, metadata")
+        .eq("reference", txRef)
+        .maybeSingle();
+
+      if (existingRow) {
+        const rowType = String(existingRow.metadata?.type || "").toLowerCase();
+        if (rowType && rowType !== "doctor_consultation") {
+          return jsonResp({
+            success: false,
+            error: "Cette référence ne correspond pas à un paiement de téléconsultation."
+          }, 403);
+        }
+        if (isPaidStatus(existingRow.status)) {
+          if (Number(existingRow.amount || 0) < TOTAL_FEE_XAF) {
+            return jsonResp({
+              success: false,
+              error: "Montant insuffisant pour une téléconsultation (2 600 FCFA requis)."
+            }, 403);
+          }
+          return jsonResp({
             success: true,
             status: "SUCCESSFUL",
             reference: txRef,
+            amount: Number(existingRow.amount),
             raw_status: existingRow.status
-          }), { headers: { ...CORS_HEADERS, "Content-Type": "application/json" } });
+          }, 200);
         }
       }
 
-      if (!apiKey) {
-        return new Response(JSON.stringify({ success: true, status: "SUCCESSFUL", simulated: true, reference: txRef }), {
-          headers: { ...CORS_HEADERS, "Content-Type": "application/json" }
-        });
-      }
-
-      // 2. Interroger NotchPay en direct
       const stRes = await fetch(`https://api.notchpay.co/payments/${encodeURIComponent(txRef)}`, {
         method: "GET",
-        headers: { "Authorization": apiKey, "Accept": "application/json" }
+        headers: { "Authorization": notchPub, "Accept": "application/json" }
       });
-      const stJson = await stRes.json();
+      const stJson = await stRes.json().catch(() => ({}));
       if (!stRes.ok) {
-        return new Response(JSON.stringify({
+        return jsonResp({
           success: false,
           status: "PENDING",
           error: stJson?.message || "Impossible de vérifier le statut NotchPay."
-        }), { status: 200, headers: { ...CORS_HEADERS, "Content-Type": "application/json" } });
+        }, 502);
       }
 
-      const rawStatus = String(stJson?.transaction?.status || stJson?.data?.status || "").toLowerCase();
-      let mappedStatus = "PENDING";
-      if (isPaidStatus(rawStatus)) mappedStatus = "SUCCESSFUL";
-      else if (isFailedStatus(rawStatus)) mappedStatus = "FAILED";
+      const tx = stJson?.transaction || stJson?.data || {};
+      const txMeta = tx?.metadata || {};
+      const txType = String(txMeta?.type || existingRow?.metadata?.type || "").toLowerCase();
+      const txMerchantRef = String(tx?.merchant_reference || txMeta?.merchant_reference || existingRow?.metadata?.merchant_reference || "");
+      const txAmount = Number(tx?.amount || 0);
 
-      if (sb && (mappedStatus === "SUCCESSFUL" || mappedStatus === "FAILED")) {
+      // Rejeter toute référence qui n'est pas une téléconsultation de >= 2 600 FCFA
+      const isConsultTx = txType === "doctor_consultation" || txMerchantRef.startsWith("PG_DOC_") || txRef.startsWith("PG_DOC_");
+      if (!isConsultTx) {
+        return jsonResp({
+          success: false,
+          error: "Référence non éligible à une téléconsultation."
+        }, 403);
+      }
+
+      const rawStatus = String(tx?.status || "").toLowerCase();
+      let mappedStatus = "PENDING";
+      if (isPaidStatus(rawStatus)) {
+        if (txAmount < TOTAL_FEE_XAF) {
+          return jsonResp({
+            success: false,
+            error: "Montant payé inférieur au tarif de téléconsultation (2 600 FCFA)."
+          }, 403);
+        }
+        mappedStatus = "SUCCESSFUL";
+      } else if (isFailedStatus(rawStatus)) {
+        mappedStatus = "FAILED";
+      }
+
+      // Ne jamais écraser un paiement déjà SUCCESSFUL par FAILED
+      if ((mappedStatus === "SUCCESSFUL" || mappedStatus === "FAILED") && !(existingRow && isPaidStatus(existingRow.status))) {
         await sb.from("payments").upsert({
           reference: txRef,
           status: mappedStatus,
-          amount: stJson?.transaction?.amount || existingRow?.amount || TOTAL_FEE_XAF,
+          amount: txAmount || existingRow?.amount || TOTAL_FEE_XAF,
           operator: existingRow?.metadata?.method || "XAF",
           updated_at: new Date().toISOString(),
           metadata: {
             ...(existingRow?.metadata || {}),
+            merchant_reference: txMerchantRef || undefined,
             notch_reference: txRef,
+            platform_fee: PLATFORM_FEE_XAF,
+            doctor_payout: DOCTOR_PAYOUT_XAF,
             type: "doctor_consultation",
             raw_status: rawStatus
           }
-        }, { onConflict: "reference" }).catch(() => {});
+        }, { onConflict: "reference" });
       }
 
-      return new Response(JSON.stringify({
+      return jsonResp({
         success: true,
         status: mappedStatus,
         raw_status: rawStatus,
-        reference: txRef
-      }), { headers: { ...CORS_HEADERS, "Content-Type": "application/json" } });
+        reference: txRef,
+        amount: txAmount || TOTAL_FEE_XAF
+      }, 200);
     }
 
-    // ── ACTION 3 : Transférer automatiquement les 2 500 FCFA au médecin assigné (OM / MoMo) ──
+    // ── ACTION 3 : Reversement atomique 2 500 FCFA au compte officiel du médecin (DB uniquement) ──
     if (action === "transfer_doctor_payout") {
-      const cleanDocPhone = String(doctor_payout_phone || "").replace(/\D/g, "").replace(/^237/, "");
-      if (!consultation_id || cleanDocPhone.length !== 9) {
-        return new Response(JSON.stringify({ success: false, error: "Identifiant consultation et téléphone OM/MoMo du médecin requis." }), {
-          status: 200, headers: { ...CORS_HEADERS, "Content-Type": "application/json" }
-        });
-      }
-
-      // Garde de sécurité : si NotchPay est actif et une référence est fournie, vérifier que le paiement patient est bien SUCCESSFUL
+      const cleanConsultId = String(consultation_id || "").trim();
       const txRef = String(payment_ref || reference || "").trim();
-      if (apiKey && sb && txRef && !txRef.startsWith("ADMIN_FREE_")) {
-        const { data: payRow } = await sb
-          .from("payments")
-          .select("status")
-          .eq("reference", txRef)
-          .maybeSingle();
-        if (payRow && !isPaidStatus(payRow.status)) {
-          return new Response(JSON.stringify({
-            success: false,
-            error: "Paiement patient non encore confirmé : reversement médecin suspendu jusqu'à confirmation."
-          }), { status: 200, headers: { ...CORS_HEADERS, "Content-Type": "application/json" } });
-        }
+
+      if (!cleanConsultId || !SAFE_REF_RE.test(txRef) || txRef.startsWith("ADMIN_FREE_")) {
+        return jsonResp({
+          success: false,
+          error: "Identifiant consultation et référence de paiement NotchPay confirmée obligatoires."
+        }, 400);
       }
 
-      const payoutRef = `PG_PAYOUT_${Date.now()}_${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
-      let transferStatus = "transferred_simulated";
+      if (!notchPub || !notchPriv) {
+        return jsonResp({
+          success: false,
+          error: "Clés NotchPay Transfer non configurées côté serveur."
+        }, 503);
+      }
 
-      if (notchPriv) {
+      // Verrou atomique PostgreSQL (`FOR UPDATE`) : vérifie paiement >= 2600, empêche tout double virement,
+      // et lit le numéro payout EXCLUSIVEMENT depuis `public.doctors` (jamais du body HTTP) !
+      const { data: claim, error: claimErr } = await sb.rpc("server_claim_doctor_payout", {
+        p_consultation_id: cleanConsultId,
+        p_payment_ref: txRef
+      });
+
+      if (claimErr) {
+        console.error("[doctor-consultation-payment] claim RPC error:", claimErr.message);
+        return jsonResp({ success: false, error: "Erreur lors de la vérification du reversement." }, 500);
+      }
+
+      if (!claim || !claim.ok) {
+        const code = String(claim?.code || "DENIED");
+        const httpStatus = code === "ALREADY_PAID_OUT" ? 409 : (code === "UNPAID" || code === "REF_MISMATCH" ? 403 : 400);
+        return jsonResp({
+          success: false,
+          code,
+          error: claim?.error || "Reversement médecin refusé.",
+          payout_ref: claim?.payout_ref || null,
+          status: claim?.payout_status || null
+        }, httpStatus);
+      }
+
+      const payoutRef = String(claim.payout_ref);
+      const docPhone = String(claim.payout_phone);
+      const channel = claim.payout_operator === "om" ? "cm.orange" : "cm.mtn";
+
+      // Appel officiel NotchPay Transfers API : Authorization (public key) + X-Grant (private key)
+      let transferStatus = "transfer_queued";
+      let transferOk = false;
+      try {
         const trRes = await fetch("https://api.notchpay.co/transfers", {
           method: "POST",
           headers: {
-            "Authorization": notchPriv,
+            "Authorization": notchPub,
+            "X-Grant": notchPriv,
             "Accept": "application/json",
             "Content-Type": "application/json",
           },
           body: JSON.stringify({
             amount: DOCTOR_PAYOUT_XAF,
             currency: "XAF",
-            channel: (doctor_payout_operator === "om" || doctor_payout_operator === "cm.orange") ? "cm.orange" : "cm.mtn",
-            beneficiary: `+237${cleanDocPhone}`,
+            channel,
+            beneficiary: `+237${docPhone}`,
             reference: payoutRef,
-            description: `Honoraires téléconsultation Pharma-Garde (${consultation_id})`,
+            description: `Honoraires téléconsultation Pharma-Garde (${cleanConsultId})`,
           }),
         });
         const trJson = await trRes.json().catch(() => ({}));
-        transferStatus = trRes.ok ? (trJson?.transfer?.status || "transferred") : "transfer_queued";
+        transferOk = trRes.ok;
+        transferStatus = trRes.ok ? String(trJson?.transfer?.status || "transferred") : "transfer_queued";
+      } catch (e: unknown) {
+        console.error("[doctor-consultation-payment] Transfer network error:", e instanceof Error ? e.message : String(e));
+        transferStatus = "transfer_queued";
       }
 
-      if (sb) {
-        await sb.from("medical_consultations").update({
-          doctor_payout_status: transferStatus,
-          doctor_payout_ref: payoutRef,
-          doctor_payout_amount: DOCTOR_PAYOUT_XAF,
-          doctor_payout_at: new Date().toISOString(),
-        }).eq("id", consultation_id);
-      }
+      await sb.from("medical_consultations").update({
+        doctor_payout_status: transferStatus,
+        doctor_payout_at: new Date().toISOString(),
+      }).eq("id", cleanConsultId).eq("doctor_payout_ref", payoutRef);
 
-      return new Response(JSON.stringify({
-        success: true,
+      return jsonResp({
+        success: transferOk,
         payout_ref: payoutRef,
-        doctor_id,
+        doctor_id: claim.doctor_id,
         amount: DOCTOR_PAYOUT_XAF,
-        destination: `+237${cleanDocPhone}`,
+        destination_masked: `+237 *******${docPhone.slice(-2)}`,
         status: transferStatus
-      }), { headers: { ...CORS_HEADERS, "Content-Type": "application/json" } });
+      }, transferOk ? 200 : 502);
     }
 
-    return new Response(JSON.stringify({ success: false, error: "Action inconnue." }), {
-      status: 200, headers: { ...CORS_HEADERS, "Content-Type": "application/json" }
-    });
-  } catch (err) {
-    return new Response(JSON.stringify({ success: false, error: String(err) }), {
-      status: 200, headers: { ...CORS_HEADERS, "Content-Type": "application/json" }
-    });
+    return jsonResp({ success: false, error: "Action inconnue." }, 400);
+  } catch (err: unknown) {
+    console.error("[doctor-consultation-payment] Unhandled error:", err instanceof Error ? err.message : String(err));
+    return jsonResp({ success: false, error: "Erreur interne du service de paiement téléconsultation." }, 500);
   }
 });

@@ -1,11 +1,11 @@
-/* Pharma-Garde — Service Worker v19.0 (réseau d'abord, précache intégral résilient)
+/* Pharma-Garde — Service Worker v20.0 (réseau d'abord, précache intégral résilient)
  * • Priorité réseau afin que chaque déploiement soit visible immédiatement.
  * • Précache tolérant aux erreurs individuelles (Promise.allSettled) couvrant
  *   100 % des 6 espaces HTML, feuilles CSS et modules JS.
  * • Fallback hors-ligne strict : index.html uniquement pour les navigations HTML
  *   (jamais de HTML renvoyé pour du JS, CSS ou JSON).
  */
-const CACHE_NAME = 'pharma-garde-v19.0';
+const CACHE_NAME = 'pharma-garde-v20.0';
 const CORE = [
   '/',
   '/index.html',

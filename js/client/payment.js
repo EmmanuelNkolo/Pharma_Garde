@@ -14,7 +14,36 @@ const Payment = (() => {
   const PHONE_KEY = 'pharmagarde_client_phone';
   const PENDING_TX_KEY = 'pharmagarde_pending_payment_tx';
   const COOKIE_KEY = 'pg_pass_24h';
+  const CLIENT_SID_KEY = 'pharma_session_id';
   const PENDING_TTL = 2 * 60 * 60 * 1000; // 2h window to recover pending USSD/checkout payment
+
+  // Jeton session CSPRNG 128 bits (lie strictement le Pass 24h à cet appareil)
+  function getClientSessionId() {
+    let sid = '';
+    try { sid = localStorage.getItem(CLIENT_SID_KEY) || ''; } catch (e) {}
+    if (!sid || sid.length < 24) {
+      const bytes = new Uint8Array(16);
+      if (window.crypto && typeof window.crypto.getRandomValues === 'function') {
+        window.crypto.getRandomValues(bytes);
+      } else {
+        for (let i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256);
+      }
+      sid = 'PGS_' + Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
+      try { localStorage.setItem(CLIENT_SID_KEY, sid); } catch (e) {}
+    }
+    return sid;
+  }
+
+  async function extractEdgeError(error, data, fallback) {
+    if (data && data.error) return String(data.error);
+    if (error && error.context && typeof error.context.json === 'function') {
+      try {
+        const j = await error.context.json();
+        if (j && j.error) return String(j.error);
+      } catch (e) {}
+    }
+    return (error && error.message) || fallback || 'Erreur serveur de paiement';
+  }
 
   // ── Phone number validation ────────────────────────────
   const PHONE_PATTERNS = {
@@ -227,7 +256,7 @@ const Payment = (() => {
   /**
    * Create or renew a 24-hour payment session
    */
-  function createSession(transactionId, phone, customTimestamp) {
+  function createSession(transactionId, phone, customTimestamp, passToken) {
     const cleanedPhone = normalizePhone(phone || getSavedClientPhone());
     const parsedCustom = customTimestamp ? Number(customTimestamp) : NaN;
     const now = (!isNaN(parsedCustom) && parsedCustom > 0) ? parsedCustom : Date.now();
@@ -235,6 +264,7 @@ const Payment = (() => {
     const sessionObj = {
       transactionId: transactionId || ('SES_' + now),
       phone: cleanedPhone,
+      passToken: passToken || '',
       timestamp: now,
       expiresAt: now + SESSION_DURATION,
       createdAtIso: new Date(now).toISOString(),
@@ -348,7 +378,7 @@ const Payment = (() => {
     const statusCheck = await checkPaymentStatus(pending.reference, pending.phone);
     if (statusCheck.status === 'SUCCESSFUL') {
       const ts = statusCheck.createdAt ? new Date(statusCheck.createdAt).getTime() : Date.now();
-      createSession(pending.reference, pending.phone || statusCheck.phone || '', ts);
+      createSession(pending.reference, pending.phone || statusCheck.phone || '', ts, statusCheck.passToken || '');
       return true;
     }
     if (statusCheck.status === 'FAILED') {
@@ -363,84 +393,35 @@ const Payment = (() => {
    */
   async function verifyRemoteSession(phone) {
     if (hasActiveSession()) return true;
-    if (!window.supabase) return false;
+    if (!window.supabase || !window.supabase.functions) return false;
 
     const cleaned = normalizePhone(phone || getSavedClientPhone());
     const pending = getPendingTx();
+    const rawSess = getSessionRaw();
+    const savedPassToken = (rawSess && rawSess.passToken) || '';
 
-    if (cleaned.length !== 9 && !pending) return false;
+    if (cleaned.length !== 9 && !pending && !savedPassToken) return false;
 
-    // 1. Server-side authoritative verification via Edge Function (service_role, no 25-row cap, recovers pending NotchPay TX)
+    // v20.0 : Vérification exclusivement côté serveur (scopée par `session_id` / `pending_reference` / `pass_token`)
     try {
-      if (window.supabase.functions) {
-        const { data, error } = await window.supabase.functions.invoke('notchpay-payment', {
-          body: {
-            action: 'verify_session',
-            phone: cleaned || (pending && pending.phone) || '',
-            pending_reference: pending ? pending.reference : ''
-          }
-        });
-
-        if (!error && data && data.success && data.active) {
-          const paymentTime = data.created_at ? new Date(data.created_at).getTime() : Date.now();
-          const finalPhone = normalizePhone(data.phone || cleaned || (pending && pending.phone));
-          createSession(data.reference || 'SES_REMOTE', finalPhone, paymentTime);
-          return true;
+      const { data, error } = await window.supabase.functions.invoke('notchpay-payment', {
+        body: {
+          action: 'verify_session',
+          phone: cleaned || (pending && pending.phone) || '',
+          session_id: getClientSessionId(),
+          pass_token: savedPassToken,
+          pending_reference: pending ? pending.reference : ''
         }
+      });
+
+      if (!error && data && data.success && data.active) {
+        const paymentTime = data.created_at ? new Date(data.created_at).getTime() : Date.now();
+        const finalPhone = normalizePhone(data.phone || cleaned || (pending && pending.phone));
+        createSession(data.reference || 'SES_REMOTE', finalPhone, paymentTime, data.pass_token || savedPassToken);
+        return true;
       }
     } catch (efErr) {
-      console.warn('[Payment] Edge verify_session fallback to direct DB:', efErr);
-    }
-
-    if (cleaned.length !== 9) return false;
-
-    const twentyFourHoursAgo = new Date(Date.now() - SESSION_DURATION).toISOString();
-
-    try {
-      // 2. Direct Supabase fallback: check `payments` table within the last 24h (limit 250, digit-normalized matching)
-      const { data: recentPayments, error: pErr } = await window.supabase
-        .from('payments')
-        .select('reference, status, created_at, metadata')
-        .in('status', ['SUCCESSFUL', 'complete', 'completed', 'paid'])
-        .gte('created_at', twentyFourHoursAgo)
-        .order('created_at', { ascending: false })
-        .limit(250);
-
-      if (!pErr && recentPayments && recentPayments.length > 0) {
-        const match = recentPayments.find(p => {
-          const ref = String(p.reference || '');
-          const meta = p.metadata || {};
-          if (ref.startsWith('sub_') || meta.type === 'subscription') return false;
-          const metaDigits = JSON.stringify(meta).replace(/\D/g, '');
-          return metaDigits.includes(cleaned) || ref.replace(/\D/g, '').includes(cleaned);
-        });
-
-        if (match) {
-          const paymentTime = new Date(match.created_at).getTime();
-          createSession(match.reference, cleaned, paymentTime);
-          return true;
-        }
-      }
-
-      // 3. Direct Supabase fallback: check `requests` table within last 24h (digit-normalized matching)
-      const { data: recentRequests, error: rErr } = await window.supabase
-        .from('requests')
-        .select('id, user_phone, created_at')
-        .gte('created_at', twentyFourHoursAgo)
-        .not('user_phone', 'is', null)
-        .order('created_at', { ascending: false })
-        .limit(250);
-
-      if (!rErr && recentRequests && recentRequests.length > 0) {
-        const reqMatch = recentRequests.find(r => normalizePhone(r.user_phone) === cleaned);
-        if (reqMatch) {
-          const reqTime = new Date(reqMatch.created_at).getTime();
-          createSession('REQ_' + reqMatch.id, cleaned, reqTime);
-          return true;
-        }
-      }
-    } catch (err) {
-      console.warn('[Payment] verifyRemoteSession warning:', err);
+      console.warn('[Payment] Edge verify_session warning:', efErr);
     }
 
     return false;
@@ -530,19 +511,19 @@ const Payment = (() => {
           action: 'collect',
           phone: cleaned,
           method: method,
-          amount: payAmount,
+          session_id: getClientSessionId(),
           description: 'Pharma-Garde - Pass 24h Recherche'
         }
       });
 
       if (error || !data) {
-        throw new Error(error?.message || "Erreur de connexion au serveur de paiement");
+        throw new Error(await extractEdgeError(error, data, "Erreur de connexion au serveur de paiement"));
       }
 
       // Server-side anti-double-charge confirmed an existing 24h pass
       if (data.success && data.already_active) {
         const ts = data.created_at ? new Date(data.created_at).getTime() : Date.now();
-        createSession(data.reference || 'SES_ACTIVE', cleaned, ts);
+        createSession(data.reference || 'SES_ACTIVE', cleaned, ts, data.pass_token || '');
         const info = getSessionInfo();
         return {
           success: true,
@@ -608,6 +589,7 @@ const Payment = (() => {
     const cleaned = normalizePhone(clientPhone || getSavedClientPhone());
     let isPaid = false;
     let confirmedTs = Date.now();
+    let confirmedPassToken = '';
     let finalMessage = defaultMessage;
 
     let delayMs = 2500;
@@ -622,6 +604,7 @@ const Payment = (() => {
 
       if (statusCheck.status === 'SUCCESSFUL') {
         isPaid = true;
+        confirmedPassToken = statusCheck.passToken || '';
         if (statusCheck.createdAt) {
           const parsed = new Date(statusCheck.createdAt).getTime();
           if (!isNaN(parsed)) confirmedTs = parsed;
@@ -637,7 +620,7 @@ const Payment = (() => {
     }
 
     if (isPaid) {
-      createSession(reference, cleaned, confirmedTs);
+      createSession(reference, cleaned, confirmedTs, confirmedPassToken);
       return {
         success: true,
         transactionId: reference,
@@ -660,45 +643,20 @@ const Payment = (() => {
    */
   async function checkPaymentStatus(reference, clientPhone) {
     try {
-      if (!window.supabase) return { status: 'ERROR', error: 'Supabase manquant' };
+      if (!window.supabase || !window.supabase.functions) return { status: 'ERROR', error: 'Supabase manquant' };
       const cleaned = normalizePhone(clientPhone || getSavedClientPhone());
 
-      // 1. Check Supabase DB 'payments' table first (webhook writes here instantly)
-      try {
-        const { data: dbPayment } = await window.supabase
-          .from('payments')
-          .select('status, reference, amount, created_at, metadata')
-          .eq('reference', reference)
-          .maybeSingle();
-
-        if (dbPayment) {
-          const st = String(dbPayment.status || '').toLowerCase();
-          if (st === 'successful' || st === 'complete' || st === 'completed' || st === 'paid') {
-            return {
-              status: 'SUCCESSFUL',
-              createdAt: dbPayment.created_at,
-              phone: normalizePhone(dbPayment.metadata?.phone || cleaned),
-              data: dbPayment
-            };
-          }
-          if (st === 'failed' || st === 'canceled' || st === 'cancelled' || st === 'expired') {
-            return { status: 'FAILED', data: dbPayment };
-          }
-        }
-      } catch (dbErr) {
-        console.warn('DB payment check warning:', dbErr);
-      }
-
-      // 2. Query Notch Pay via Edge Function (also persists SUCCESSFUL into Supabase `payments`)
+      // Vérification exclusivement côté serveur (Edge Function `notchpay-payment` service_role)
       const { data, error } = await window.supabase.functions.invoke('notchpay-payment', {
         body: {
           action: 'status',
           reference: reference,
-          phone: cleaned
+          phone: cleaned,
+          session_id: getClientSessionId()
         }
       });
 
-      if (error || !data) throw (error || new Error('Erreur de statut'));
+      if (error || !data) throw new Error(await extractEdgeError(error, data, 'Erreur de statut'));
 
       const rawSt = String(data.raw_status || data.status || '').toLowerCase();
       if (rawSt === 'complete' || rawSt === 'completed' || rawSt === 'successful' || rawSt === 'paid') {
@@ -706,6 +664,7 @@ const Payment = (() => {
           status: 'SUCCESSFUL',
           createdAt: data.created_at,
           phone: normalizePhone(data.phone || cleaned),
+          passToken: data.pass_token || '',
           data: data.data
         };
       } else if (rawSt === 'canceled' || rawSt === 'cancelled' || rawSt === 'failed' || rawSt === 'expired') {

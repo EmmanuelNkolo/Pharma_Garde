@@ -524,7 +524,10 @@
     const local = getDoctors();
     if (!window.supabase) return local;
     try {
-      const { data, error } = await window.supabase.from('doctors').select('*').order('created_at', { ascending: false }).limit(120);
+      // v20.0 : Annuaire public via RPC sécurisée sans PII (cni_number / payout_phone / email protégés)
+      const { data, error } = (typeof window.supabase.rpc === 'function')
+        ? await window.supabase.rpc('get_public_doctors_directory')
+        : { data: null, error: null };
       if (!error && Array.isArray(data) && data.length > 0) {
         const merged = data.map(normalizeDoctor);
         local.forEach((d) => {
@@ -1183,22 +1186,31 @@
       created_at: new Date().toISOString()
     };
 
-    // Étape 3 : Transfert automatique direct des 2 500 FCFA au compte OM/MoMo du médecin assigné (après paiement confirmé)
+    // Étape 2 : Enregistrer d'abord la consultation en base (vérifie le paiement NotchPay >= 2 600 FCFA)
+    if (window.supabase) {
+      try {
+        const dbRow = Object.assign({}, consult);
+        delete dbRow.doctor_specialty; delete dbRow.doctor_onmc; delete dbRow.doctor_phone;
+        if (typeof window.supabase.rpc === 'function') {
+          const { data: createdRow } = await window.supabase.rpc('patient_create_consultation', { p_payload: dbRow });
+          if (createdRow && createdRow.id) consult.id = createdRow.id;
+        }
+      } catch (e) {}
+    }
+
+    // Étape 3 : Transfert atomique serveur des 2 500 FCFA au compte officiel du médecin (lu exclusivement en DB)
     if (matchedDoc && !isAdmin && window.supabase && window.supabase.functions) {
       try {
         const { data: payoutData } = await window.supabase.functions.invoke('doctor-consultation-payment', {
           body: {
             action: 'transfer_doctor_payout',
-            consultation_id: consultId,
-            payment_ref: paymentRef,
-            doctor_id: matchedDoc.id,
-            doctor_payout_phone: matchedDoc.payout_phone || matchedDoc.phone,
-            doctor_payout_operator: matchedDoc.payout_operator || 'momo'
+            consultation_id: consult.id,
+            payment_ref: paymentRef
           }
         });
         if (payoutData && payoutData.payout_ref) {
           consult.doctor_payout_ref = payoutData.payout_ref;
-          consult.doctor_payout_status = payoutData.status || 'transferred_direct';
+          consult.doctor_payout_status = payoutData.status || 'transferred';
         }
       } catch (e) {}
     }
@@ -1207,26 +1219,24 @@
     list.unshift(consult);
     saveConsultations(list);
 
-    if (window.supabase) {
-      try {
-        const dbRow = Object.assign({}, consult);
-        delete dbRow.doctor_specialty; delete dbRow.doctor_onmc; delete dbRow.doctor_phone;
-        if (typeof window.supabase.rpc === 'function') {
-          await window.supabase.rpc('patient_create_consultation', { p_payload: dbRow });
-        } else {
-          await window.supabase.from('medical_consultations').insert([dbRow]);
-        }
-      } catch (e) {}
-    }
-
     clearPendingConsultPayment();
     broadcastLiveEvent('new_consultation', { id: consult.id, doctor_id: consult.doctor_id });
 
-    await addConsultationMessage(consult.id, 'system', 'Pharma-Garde',
-      matchedDoc
-        ? `✅ Paiement NotchPay confirmé (100 F plateforme + 2 500 F transférés directement au ${consult.doctor_name} — ${matchedDoc.city}, ${matchedDoc.region}). Session médicale ouverte 48h.`
-        : '⏳ Paiement NotchPay confirmé (100 F plateforme validés). Recherche automatique d\'un médecin disponible en cours...'
-    );
+    // Notice locale uniquement (v20.0 : patient_send_message n'accepte plus le rôle 'system')
+    const localMsgs = Object.assign({}, readLS(MSGS_KEY, {}));
+    localMsgs[consult.id] = (localMsgs[consult.id] || []).slice();
+    localMsgs[consult.id].push({
+      id: 'sys_' + Date.now(),
+      consultation_id: consult.id,
+      sender_role: 'system',
+      sender_name: 'Pharma-Garde',
+      body: matchedDoc
+        ? `✅ Paiement NotchPay confirmé (100 F plateforme + 2 500 F transférés au ${consult.doctor_name} — ${matchedDoc.city}, ${matchedDoc.region}). Session médicale ouverte 48h.`
+        : '⏳ Paiement NotchPay confirmé (100 F plateforme validés). Recherche automatique d\'un médecin disponible en cours...',
+      created_at: new Date().toISOString()
+    });
+    writeLS(MSGS_KEY, localMsgs);
+
     await addConsultationMessage(consult.id, 'patient', consult.patient_alias,
       `Motif / Symptômes : ${consult.symptoms}${consult.allergies ? ' · Allergies : ' + consult.allergies : ''}`
     );
@@ -1374,16 +1384,13 @@
       } catch (e) {}
     }
 
-    if (window.supabase && window.supabase.functions) {
+    if (window.supabase && window.supabase.functions && c.payment_ref) {
       try {
         await window.supabase.functions.invoke('doctor-consultation-payment', {
           body: {
             action: 'transfer_doctor_payout',
             consultation_id: consultId,
-            payment_ref: c.payment_ref || '',
-            doctor_id: doctor.id,
-            doctor_payout_phone: doctor.payout_phone || doctor.phone,
-            doctor_payout_operator: doctor.payout_operator || 'momo'
+            payment_ref: c.payment_ref
           }
         });
       } catch (e) {}

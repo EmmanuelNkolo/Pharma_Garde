@@ -1718,6 +1718,12 @@ const App = (() => {
           p_medicines: entry[1].meds,
           p_medicines_status: medStatusMap,
           p_reservation_code: entry[1].code
+        }).then(function(res) {
+          // v20.0 : le code officiel de retrait est généré côté serveur (CSPRNG)
+          if (res && res.data && res.data.reservation_code) {
+            entry[1].code = res.data.reservation_code;
+          }
+          return res;
         });
       }
       return supabase.from('reservations').insert([{

@@ -63,6 +63,17 @@
     return window.PGNetwork ? window.PGNetwork.escapeHtml(s) : String(s || '');
   }
 
+  async function extractEdgeError(error, data, fallback) {
+    if (data && data.error) return String(data.error);
+    if (error && error.context && typeof error.context.json === 'function') {
+      try {
+        const j = await error.context.json();
+        if (j && j.error) return String(j.error);
+      } catch (e) {}
+    }
+    return (error && error.message) || fallback || 'Erreur serveur NotchPay';
+  }
+
   function getStorageKey(userId, role) {
     return `${STORAGE_PREFIX}${role || 'pro'}_${userId || 'default'}`;
   }
@@ -557,11 +568,10 @@
           const { data: stCheck, error: stErr } = await window.supabase.functions.invoke('subscription-payment', {
             body: {
               action: 'status',
-              reference: pendingNotchCheck.notchRef,
-              internal_reference: pendingNotchCheck.internalRef
+              reference: pendingNotchCheck.notchRef
             }
           });
-          if (stErr) throw new Error(stErr.message || 'Impossible de vérifier la transaction NotchPay.');
+          if (stErr) throw new Error(await extractEdgeError(stErr, stCheck, 'Impossible de vérifier la transaction NotchPay.'));
           if (stCheck && stCheck.status === 'SUCCESSFUL') {
             const refOk = pendingNotchCheck.internalRef;
             pendingNotchCheck = null;
@@ -599,7 +609,7 @@
         });
 
         if (error) {
-          throw new Error(error.message || 'Erreur de communication avec le serveur de paiement NotchPay.');
+          throw new Error(await extractEdgeError(error, data, 'Erreur de communication avec le serveur de paiement NotchPay.'));
         }
         if (!data || !data.success || !data.reference) {
           throw new Error((data && data.error) || 'Impossible d\'initialiser le paiement NotchPay.');
@@ -626,7 +636,7 @@
         for (let i = 0; i < 20; i++) {
           await new Promise(r => setTimeout(r, 3000));
           const { data: stData } = await window.supabase.functions.invoke('subscription-payment', {
-            body: { action: 'status', reference: notchRef, internal_reference: internalRef }
+            body: { action: 'status', reference: notchRef }
           });
           if (stData && stData.status === 'SUCCESSFUL') {
             confirmed = true;

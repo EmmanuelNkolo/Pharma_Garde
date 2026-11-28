@@ -173,10 +173,14 @@
     if (!code) throw new Error('Veuillez saisir le code maître Administrateur.');
 
     const cleanEmail = String(adminEmail || '').trim().toLowerCase();
+    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(cleanEmail)) {
+      throw new Error('Veuillez saisir votre email Administrateur valide (ex : admin@pharmagarde.cm).');
+    }
     let matchedAdmin = null;
     let serverToken = null;
+    let serverErrMsg = '';
 
-    // 1. Vérification prioritaire côté serveur via Edge Function `admin-auth` (HMAC + `platform_admins`)
+    // 1. Vérification prioritaire côté serveur via Edge Function `admin-auth` (PBKDF2 + HMAC + rate-limit IP DB)
     if (window.supabase && window.supabase.functions) {
       try {
         const { data, error } = await window.supabase.functions.invoke('admin-auth', {
@@ -185,6 +189,13 @@
         if (!error && data && data.success && data.admin) {
           matchedAdmin = data.admin;
           serverToken = data.token || null;
+        } else if (data && data.error) {
+          serverErrMsg = String(data.error);
+        } else if (error && error.context && typeof error.context.json === 'function') {
+          try {
+            const j = await error.context.json();
+            if (j && j.error) serverErrMsg = String(j.error);
+          } catch (e) {}
         }
       } catch (e) {}
     }
@@ -229,7 +240,7 @@
 
     if (!matchedAdmin) {
       recordAuthFailure();
-      throw new Error('Code ou identifiant Administrateur invalide.');
+      throw new Error(serverErrMsg || 'Code ou identifiant Administrateur invalide.');
     }
 
     clearAuthFailures();
@@ -237,7 +248,7 @@
       id: matchedAdmin.id || 'adm_session',
       full_name: matchedAdmin.full_name || 'Super Administrateur',
       role: matchedAdmin.role || 'super_admin',
-      email: cleanEmail || matchedAdmin.email || 'admin@pharmagarde.cm',
+      email: matchedAdmin.email || cleanEmail || 'admin@pharmagarde.cm',
       token: serverToken,
       startedAt: Date.now(),
       expiresAt: matchedAdmin.expiresAt || (Date.now() + SESSION_TTL_MS)
@@ -250,12 +261,20 @@
   }
 
   function logout() {
-    logAudit('ADMIN_LOGOUT', 'Verrouillage session Administrateur');
+    const sess = getSession();
+    if (sess && sess.token && window.supabase && window.supabase.functions) {
+      try {
+        window.supabase.functions.invoke('admin-auth', {
+          body: { action: 'logout', token: sess.token, space: currentPageSpace() }
+        }).catch(() => {});
+      } catch (e) {}
+    }
+    logAudit('ADMIN_LOGOUT', 'Verrouillage et révocation session Administrateur');
     sessionStorage.removeItem(SESSION_KEY);
     const bar = document.getElementById('pg-admin-floating-bar');
     if (bar) bar.remove();
     closeModals();
-    notify('🔒 Session Administrateur verrouillée.', 'info');
+    notify('🔒 Session Administrateur révoquée et verrouillée.', 'info');
   }
 
   // ── Privilèges automatiques dans chaque espace ──────────────────
@@ -350,8 +369,8 @@
               Identifiez-vous comme Super-Administrateur Pharma-Garde pour accéder aux 6 espaces, valider les agréments ONCP/ONMC/DPML/MINSANTE et gérer l'équipe d'administrateurs.
             </p>
             <div class="form-group" style="margin-bottom:12px;">
-              <label class="form-label" style="color:#fbbf24;">Email Administrateur (optionnel)</label>
-              <input type="email" id="pg-admin-email-input" class="form-input" placeholder="admin@pharmagarde.cm" autocomplete="username">
+              <label class="form-label" style="color:#fbbf24;">Email Administrateur *</label>
+              <input type="email" id="pg-admin-email-input" class="form-input" placeholder="admin@pharmagarde.cm" autocomplete="username" required>
             </div>
             <div class="form-group" style="margin-bottom:14px;">
               <label class="form-label" style="color:#fbbf24;">Code d'Accès Super-Admin *</label>
@@ -1080,14 +1099,19 @@
       `;
       document.getElementById('pg-adm-save-code').addEventListener('click', async () => {
         const val = (document.getElementById('pg-adm-new-code').value || '').trim();
-        if (val.length < 8) { notify('⚠️ Le code maître doit contenir au moins 8 caractères.', 'error'); return; }
+        if (val.length < 10) { notify('⚠️ Le nouveau code maître doit contenir au moins 10 caractères.', 'error'); return; }
         const h = await sha256Hex(val);
         const sess = getSession();
         if (window.supabase && window.supabase.functions && sess && sess.token) {
           try {
-            await window.supabase.functions.invoke('admin-auth', {
+            const { data: rotData } = await window.supabase.functions.invoke('admin-auth', {
               body: { action: 'change_master_code', token: sess.token, new_code: val, space: currentPageSpace() }
             });
+            if (rotData && rotData.success && rotData.token) {
+              sess.token = rotData.token;
+              if (rotData.admin && rotData.admin.expiresAt) sess.expiresAt = rotData.admin.expiresAt;
+              sessionStorage.setItem(SESSION_KEY, JSON.stringify(sess));
+            }
           } catch (e) {}
         }
         localStorage.setItem(HASH_KEY, h);
@@ -1095,8 +1119,8 @@
         const founder = list.find((a) => a.is_founder);
         if (founder) { founder.access_code_hash = h; saveAdminsRegistry(list); }
         document.getElementById('pg-adm-new-code').value = '';
-        logAudit('ADMIN_CODE_CHANGED', 'Mise à jour de l\'empreinte SHA-256 (serveur + local)');
-        notify('✅ Code Maître Administrateur mis à jour avec succès.', 'success');
+        logAudit('ADMIN_CODE_CHANGED', 'Rotation PBKDF2 + révocation ancien code & sessions');
+        notify('✅ Code Maître mis à jour (PBKDF2) : ancien code et anciennes sessions révoqués.', 'success');
       });
       document.getElementById('pg-adm-clear-cache').addEventListener('click', async () => {
         Object.keys(localStorage).forEach((k) => { if (k.startsWith('pg_osm_') || k.startsWith('pg_loc_') || k.startsWith('pg_reg_')) localStorage.removeItem(k); });

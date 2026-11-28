@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Pharma-Garde v19.0 — Suite de Tests Automatisés Complète (9 Suites, Zéro Dépendance)
+ * Pharma-Garde v20.0 — Suite de Tests Automatisés Complète (10 Suites, Zéro Dépendance)
  * ────────────────────────────────────────────────────────────────────────────────────
  * Exécutable localement (`node tests/run-all.mjs`) et dans GitHub Actions CI.
  */
@@ -114,7 +114,7 @@ function makeSandbox(extra = {}) {
   return vm.createContext(win);
 }
 
-console.log('🧪 Pharma-Garde v19.0 — Suite de Tests Automatisés\n');
+console.log('🧪 Pharma-Garde v20.0 — Suite de Tests Automatisés\n');
 
 // ════════════════════════════════════════════════════════════════
 // SUITE 1 — Syntaxe JS de tous les scripts du dépôt
@@ -210,7 +210,7 @@ assert(adminAuthTs.includes('action === "revenue_analytics"'), 'admin-auth Edge 
 assert(adminAuthTs.includes('action === "run_subscription_reminders"'), 'admin-auth Edge Function implements run_subscription_reminders');
 
 const remindersTs = fs.readFileSync(path.join(ROOT, 'supabase/functions/subscription-reminders/index.ts'), 'utf8');
-assert(remindersTs.includes("doctor: 'doctors'") && remindersTs.includes("facility: 'health_facilities'"), 'subscription-reminders handles all 5 Pro roles');
+assert(/doctor:\s*['"]doctors['"]/.test(remindersTs) && /facility:\s*['"]health_facilities['"]/.test(remindersTs), 'subscription-reminders handles all 5 Pro roles');
 assert(remindersTs.includes('CRON_SECRET'), 'subscription-reminders supports optional CRON_SECRET');
 
 const webhookTs = fs.readFileSync(path.join(ROOT, 'supabase/functions/notchpay-webhook/index.ts'), 'utf8');
@@ -583,10 +583,10 @@ console.log('▶ Suite 8 : Rotation PWA, Anti-Coupure UI & Connexions Comptes (6
 // ════════════════════════════════════════════════════════════════
 console.log('▶ Suite 9 : Audit Sécurité v19.0 (RLS SQL, CSPRNG, Edge Functions, CSP & SW)');
 {
-  // 1. Service Worker v19.0 : couverture 100% CSS + JS, allSettled, fallback HTML strict
+  // 1. Service Worker v20.0 : couverture 100% CSS + JS, allSettled, fallback HTML strict
   const swText = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
-  assert(swText.includes('Service Worker v19.0') && !swText.includes('Service Worker v6'), 'sw.js header version matches v19.0 (no stale v6 comment)');
-  assert(swText.includes("const CACHE_NAME = 'pharma-garde-v19.0'"), 'sw.js CACHE_NAME is pharma-garde-v19.0');
+  assert(swText.includes('Service Worker v20.0') && !swText.includes('Service Worker v6'), 'sw.js header version matches v20.0 (no stale v6 comment)');
+  assert(swText.includes("const CACHE_NAME = 'pharma-garde-v20.0'"), 'sw.js CACHE_NAME is pharma-garde-v20.0');
   assert(swText.includes('Promise.allSettled('), 'sw.js uses Promise.allSettled for resilient precaching');
   assert(swText.includes('isNavigation') && swText.includes('status: 503'), 'sw.js restricts /index.html offline fallback to HTML navigations only');
 
@@ -608,11 +608,11 @@ console.log('▶ Suite 9 : Audit Sécurité v19.0 (RLS SQL, CSPRNG, Edge Functio
   const pharmCsp = pharmHeaderRule?.headers?.find((h) => h.key === 'Content-Security-Policy')?.value || '';
   assert(Boolean(pharmHeaderRule) && pharmCsp.includes('http://localhost:*') && pharmCsp.includes('http://192.168.*:*'), '/pharmacien.html has dedicated CSP allowing local POS daemon');
 
-  // 3. Edge Functions : zéro secret hardcodé + comparaison en temps constant + rate-limiting
+  // 3. Edge Functions : zéro secret hardcodé + comparaison en temps constant + rate-limiting DB
   assert(!adminAuthTs.includes('BOOTSTRAP_SERVER_HASH'), 'admin-auth has ZERO hardcoded BOOTSTRAP_SERVER_HASH');
-  assert(adminAuthTs.includes('timingSafeEqual') && adminAuthTs.includes('loginAttempts'), 'admin-auth uses timingSafeEqual and brute-force rate-limiting');
+  assert(adminAuthTs.includes('timingSafeEqual') && adminAuthTs.includes('server_check_rate_limit'), 'admin-auth uses timingSafeEqual and persistent DB IP rate-limiting');
   assert(webhookTs.includes('charCodeAt(i) ^ sigLower.charCodeAt(i)'), 'notchpay-webhook verifies HMAC in constant time');
-  assert(remindersTs.includes('safeEq(') && remindersTs.includes('charCodeAt(i) ^ b.charCodeAt(i)'), 'subscription-reminders verifies CRON_SECRET in constant time');
+  assert(remindersTs.includes('function safeEq(') && remindersTs.includes('charCodeAt(i) ^ b.charCodeAt(i)'), 'subscription-reminders verifies CRON_SECRET in constant time');
 
   // 4. Migration SQL v19 présente et complète
   const sqlV19Path = path.join(ROOT, 'supabase/sql/supabase_schema_v19_security_perf_hardening.sql');
@@ -646,6 +646,73 @@ console.log('▶ Suite 9 : Audit Sécurité v19.0 (RLS SQL, CSPRNG, Edge Functio
   });
   const grantV19 = await csprngCtx.PGPatientDMP.createShareGrant({ grantee_label: 'Dr. Audit', allowed_categories: ['lab_result'], duration_hours: 24 });
   assert(/^DMP-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{2}$/.test(grantV19.share_code), `DMP share_code has 10-char high-entropy format (got "${grantV19.share_code}")`);
+}
+
+// ════════════════════════════════════════════════════════════════
+// SUITE 10 — Audit Critique Paiements, Reversements, Labo, Admin & PII (v20.0)
+// ════════════════════════════════════════════════════════════════
+console.log('▶ Suite 10 : Durcissement Paiements, Payout Atomique, Labo FHIR, Admin PBKDF2 & PII (v20.0)');
+{
+  const edgeFns = [
+    'admin-auth',
+    'doctor-consultation-payment',
+    'lab-results-webhook',
+    'notchpay-payment',
+    'notchpay-webhook',
+    'subscription-payment',
+    'subscription-reminders',
+  ];
+  for (const fn of edgeFns) {
+    const src = fs.readFileSync(path.join(ROOT, 'supabase/functions', fn, 'index.ts'), 'utf8');
+    assert(!src.includes('deno.land/std@0.168.0'), `${fn} migrates off obsolete deno.land/std@0.168.0 to native Deno.serve`);
+    assert(src.includes('Deno.serve('), `${fn} uses native Deno.serve`);
+  }
+
+  // 1. doctor-consultation-payment : zéro fail-open, payout atomique DB, X-Grant NotchPay
+  assert(!consultPayTs.includes('simulated: true'), 'doctor-consultation-payment removes fail-open simulation mode');
+  assert(consultPayTs.includes('server_claim_doctor_payout'), 'doctor-consultation-payment uses atomic DB server_claim_doctor_payout');
+  assert(consultPayTs.includes('"X-Grant": notchPriv'), 'doctor-consultation-payment sends NotchPay Transfers X-Grant header');
+  assert(!consultPayTs.includes('doctor_payout_phone'), 'doctor-consultation-payment ignores caller-supplied doctor_payout_phone');
+
+  // 2. subscription-payment : zéro injection .or(), liaison 1-à-1 notch_reference, vérification montant
+  const subPayTs = fs.readFileSync(path.join(ROOT, 'supabase/functions/subscription-payment/index.ts'), 'utf8');
+  assert(!subPayTs.includes('.or(`payment_reference'), 'subscription-payment removes PostgREST .or() filter interpolation');
+  assert(subPayTs.includes('notch_reference') && subPayTs.includes('paidAmount < requiredAmount'), 'subscription-payment enforces 1-to-1 notch_reference & paidAmount >= plan amount');
+
+  // 3. notchpay-payment : montant 100F verrouillé, zéro fallback requests, zéro recherche floue, zéro limit(300)
+  const npPayTs = fs.readFileSync(path.join(ROOT, 'supabase/functions/notchpay-payment/index.ts'), 'utf8');
+  assert(npPayTs.includes('const PASS_24H_AMOUNT_XAF = 100') && !npPayTs.includes('amount || 100'), 'notchpay-payment locks Pass 24h amount server-side to 100 FCFA');
+  assert(!npPayTs.includes("from('requests')") && !npPayTs.includes('from("requests")'), 'notchpay-payment removes free-pass fallback on requests table');
+  assert(!npPayTs.includes('digitsOnly.includes') && !npPayTs.includes('.limit(300)'), 'notchpay-payment removes fuzzy phone scan and limit(300)');
+  assert(npPayTs.includes('signPassToken') && npPayTs.includes('verifyPassToken'), 'notchpay-payment issues signed HMAC pass_token');
+
+  // 4. notchpay-webhook : ne log pas la signature, n'écrase pas SUCCESSFUL par FAILED, renvoie 500 sur erreur DB/RPC
+  assert(!webhookTs.includes('does not match ${signature}'), 'notchpay-webhook never logs received HMAC signature');
+  assert(webhookTs.includes('Ignoring late failure event') && webhookTs.includes('status: 500'), 'notchpay-webhook preserves SUCCESSFUL and returns 500 on DB/RPC failures');
+
+  // 5. admin-auth : PBKDF2, UTF-8 Base64URL, sessions révocables jti/logout, rotation env, SQL analytics
+  assert(adminAuthTs.includes('PBKDF2_ITERATIONS = 100_000') && adminAuthTs.includes('pbkdf2_v1$'), 'admin-auth hashes admin codes with PBKDF2-SHA256 + random salt');
+  assert(adminAuthTs.includes('utf8ToBase64Url') && adminAuthTs.includes('base64UrlToUtf8'), 'admin-auth uses UTF-8 safe Base64URL encoding');
+  assert(adminAuthTs.includes('action === "logout"') && adminAuthTs.includes('server_admin_security_state'), 'admin-auth supports real session revocation & env master revocation');
+  assert(adminAuthTs.includes('server_get_revenue_analytics'), 'admin-auth uses exact SQL analytics without 600/400 truncation');
+
+  // 6. lab-results-webhook : calcul réel drapeaux FHIR, order_code CSPRNG, rejet sans identifiant, erreur DB vérifiée
+  const labHookTs = fs.readFileSync(path.join(ROOT, 'supabase/functions/lab-results-webhook/index.ts'), 'utf8');
+  assert(labHookTs.includes('computeClinicalFlag(') && !labHookTs.includes('flag: "normal"\n      };'), 'lab-results-webhook computes real FHIR clinical flags');
+  assert(!labHookTs.includes('"PHONE-"'), 'lab-results-webhook removes shared PHONE- pseudo-code');
+  assert(labHookTs.includes('patient_notified_at: resolvedUserId ? nowIso : null'), 'lab-results-webhook sets patient_notified_at only when patient resolved');
+  assert(labHookTs.includes('orderErr') && labHookTs.includes('dmpErr'), 'lab-results-webhook checks DB insert errors strictly');
+
+  // 7. subscription-reminders : fail-closed strict + rejet rôle inconnu
+  assert(remindersTs.includes('if (!isServiceRole && !isValidCronSecret)') && !remindersTs.includes("|| 'delegates'"), 'subscription-reminders is strictly fail-closed and rejects unknown roles');
+
+  // 8. SQL v20 migration présente et complète
+  const sqlV20Path = path.join(ROOT, 'supabase/sql/supabase_schema_v20_payment_health_hardening.sql');
+  assert(fs.existsSync(sqlV20Path), 'SQL v20 payment & health security migration file exists');
+  const sqlV20 = fs.readFileSync(sqlV20Path, 'utf8');
+  assert(sqlV20.includes('DROP POLICY IF EXISTS "doctors_public_directory_read"') && sqlV20.includes('get_public_doctors_directory'), 'SQL v20 hides doctors PII and exposes non-PII public directory RPC');
+  assert(!sqlV20.includes('ON CONFLICT (id) DO UPDATE'), 'SQL v20 removes consultation overwrite via ON CONFLICT (id) DO UPDATE');
+  assert(sqlV20.includes('server_claim_doctor_payout') && sqlV20.includes('GREATEST(NOW(), COALESCE(v_current_exp, NOW()))'), 'SQL v20 implements atomic payout claim and preserves remaining days on renewal');
 }
 
 console.log('\n════════════════════════════════════════════════════════════════');
