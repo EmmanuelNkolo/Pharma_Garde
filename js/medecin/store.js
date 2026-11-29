@@ -492,14 +492,24 @@
     return [doc.specialty || 'Médecine Générale'];
   }
 
+  const DEFAULT_DOCTOR_IDS = new Set(DEFAULT_DOCTORS.map((d) => d.id));
+
+  function isDemoDoctor(doc) {
+    if (!doc) return true;
+    if (doc.is_demo === true) return true;
+    return DEFAULT_DOCTOR_IDS.has(doc.id);
+  }
+
   function normalizeDoctor(doc) {
     const specs = getDoctorSpecialties(doc);
     const regInfo = resolveRegionInfo(doc.city, doc.region);
+    const isDemo = doc.is_demo === true || DEFAULT_DOCTOR_IDS.has(doc.id);
     return Object.assign({}, doc, {
       specialty: specs[0],
       specialties: specs,
       region: doc.region || regInfo.region,
-      is_regional_capital: typeof doc.is_regional_capital === 'boolean' ? doc.is_regional_capital : regInfo.isCapital
+      is_regional_capital: typeof doc.is_regional_capital === 'boolean' ? doc.is_regional_capital : regInfo.isCapital,
+      is_demo: isDemo
     });
   }
 
@@ -1279,9 +1289,26 @@
     const o = opts || {};
     const onStatus = typeof o.onStatus === 'function' ? o.onStatus : () => {};
     const isAdmin = window.PGAdmin && PGAdmin.isAdmin();
+
+    // v22.0 : Ne JAMAIS encaisser 2 600 FCFA pour un profil médecin de démonstration !
+    if (!isAdmin) {
+      const realDoctors = getDoctors().filter((d) => !isDemoDoctor(d));
+      if (payload.preferred_doctor_id && DEFAULT_DOCTOR_IDS.has(payload.preferred_doctor_id)) {
+        throw new Error('Ce profil est une fiche de démonstration non facturable. Aucun débit n\'a été effectué.');
+      }
+      if (realDoctors.length === 0) {
+        throw new Error('Aucun médecin inscrit réel n\'est encore disponible pour une téléconsultation payante. Aucun débit n\'a été effectué.');
+      }
+    }
+
     const cleanPhone = String(payload.patient_phone || '').replace(/\D/g, '').replace(/^237/, '');
-    if (!isAdmin && !/^6\d{8}$/.test(cleanPhone)) {
-      throw new Error('Veuillez saisir un numéro MTN MoMo ou Orange Money valide (9 chiffres : 6XX XXX XXX).');
+    if (!isAdmin) {
+      if (window.Payment && typeof window.Payment.validatePhone === 'function') {
+        const v = window.Payment.validatePhone(cleanPhone, payload.payment_method || 'momo');
+        if (!v.valid) throw new Error(v.error);
+      } else if (!/^6\d{8}$/.test(cleanPhone)) {
+        throw new Error('Veuillez saisir un numéro MTN MoMo ou Orange Money valide (9 chiffres : 6XX XXX XXX).');
+      }
     }
 
     const consultId = 'CONS-' + Date.now();
@@ -1561,10 +1588,13 @@
     `;
   }
 
-  function downloadPrescriptionPDF(rxOrId) {
+  async function downloadPrescriptionPDF(rxOrId) {
     const rx = typeof rxOrId === 'string' ? getPrescriptions().find((r) => r.id === rxOrId) : rxOrId;
     if (!rx) return;
     const html = buildPrescriptionHTML(rx);
+    if (typeof window.html2pdf !== 'function' && typeof window.PGLoadHtml2Pdf === 'function') {
+      try { await window.PGLoadHtml2Pdf(); } catch (e) {}
+    }
     if (typeof window.html2pdf === 'function') {
       const wrap = document.createElement('div');
       wrap.innerHTML = html;
@@ -1605,18 +1635,15 @@
       status: 'pending',
       created_at: new Date().toISOString()
     };
+    if (window.supabase && typeof window.supabase.rpc === 'function' && !DEFAULT_DOCTOR_IDS.has(payload.doctor_id)) {
+      const { error: rpcErr } = await window.supabase.rpc('patient_book_appointment', { p_payload: appt });
+      if (rpcErr) {
+        throw new Error(rpcErr.message || 'Impossible d\'enregistrer le rendez-vous auprès du serveur.');
+      }
+    }
     const list = getAppointments().slice();
     list.unshift(appt);
     saveAppointments(list);
-    if (window.supabase) {
-      try {
-        if (typeof window.supabase.rpc === 'function') {
-          await window.supabase.rpc('patient_book_appointment', { p_payload: appt });
-        } else {
-          await window.supabase.from('doctor_appointments').insert([appt]);
-        }
-      } catch (e) {}
-    }
     return appt;
   }
 
@@ -1647,6 +1674,7 @@
     getSpecialtyDirectorySummary,
     getDoctors,
     syncDoctors,
+    isDemoDoctor,
     saveDoctorInDirectory,
     loadSession,
     saveSession,

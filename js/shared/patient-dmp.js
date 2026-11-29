@@ -63,7 +63,16 @@
   }
 
   function generatePatientCode() {
-    return 'PG-PAT-' + Math.floor(100000 + Math.random() * 900000);
+    const chars = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+    const bytes = new Uint8Array(8);
+    if (window.crypto && typeof window.crypto.getRandomValues === 'function') {
+      window.crypto.getRandomValues(bytes);
+    } else {
+      for (let i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256);
+    }
+    const pick = (i) => chars[bytes[i] % chars.length];
+    // v22.0 : 8 caractères CSPRNG (40 bits d'entropie au lieu de 6 chiffres prévisibles)
+    return 'PG-PAT-' + pick(0) + pick(1) + pick(2) + pick(3) + '-' + pick(4) + pick(5) + pick(6) + pick(7);
   }
 
   function generateShareCode() {
@@ -85,93 +94,17 @@
       ' à ' + d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
   }
 
-  // ── Compte Démo Souverain Pré-configuré (test immédiat) ─────────
-  function ensureDemoSeed() {
-    const dir = readLS(PATIENT_DIR_KEY, null);
-    if (Array.isArray(dir) && dir.length > 0) return;
-
-    const demoPatient = {
-      id: 'pat_demo_marie',
-      patient_code: 'PG-PAT-237890',
-      full_name: 'Marie Ngo Biyong',
-      birth_date: '1993-05-14',
-      gender: 'F',
-      blood_group: 'O+',
-      allergies: 'Pénicilline (urticaire)',
-      chronic_conditions: 'Aucune pathologie chronique majeure',
-      emergency_contact_name: 'Paul Biyong (Époux)',
-      emergency_contact_phone: '699112233',
-      phone: '699884422',
-      email: 'patient.demo@pharmagarde.cm',
-      pin_plain_hint: '1234',
-      pin_hash: '', // Vérifié à l'usage
-      created_at: new Date(Date.now() - 12 * 86400000).toISOString()
-    };
-    writeLS(PATIENT_DIR_KEY, [demoPatient]);
-
-    const demoRecords = [
-      {
-        id: 'dmp_rec_lab1',
-        patient_code: 'PG-PAT-237890',
-        category: 'lab_result',
-        title: 'NFS (Numération Formule Sanguine) + TDR Paludisme',
-        summary: 'Hémoglobine normale (12.8 g/dL) · TDR Paludisme Négatif · Validation biologiste.',
-        issuer_type: 'laboratory',
-        issuer_id: 'fac_cpc_dla',
-        issuer_name: 'Laboratoire d\'Analyses Médicales Pasteur Santé (Akwa)',
-        occurred_at: new Date(Date.now() - 2 * 3600 * 1000).toISOString(),
-        source_system: 'sil_webhook',
-        external_ref: 'LAB-2026-4812',
-        content_json: {
-          order_code: 'LAB-2026-4812',
-          exam_category: 'hematologie',
-          validator_name: 'Dr Biologiste Paul Essomba',
-          validator_license: 'MINSANTE-LAB-2019-014',
-          conclusion: 'Bilan hématologique satisfaisant. Recherche Plasmodium falciparum négative. Contrôle clinique conseillé si fièvre persistante.',
-          parameters: [
-            { name: 'Hémoglobine (Hb)', value: '12.8', unit: 'g/dL', ref_range: '12.0 - 16.0', flag: 'normal' },
-            { name: 'Leucocytes (GB)', value: '6.4', unit: '10³/µL', ref_range: '4.0 - 10.0', flag: 'normal' },
-            { name: 'Plaquettes', value: '245', unit: '10³/µL', ref_range: '150 - 400', flag: 'normal' },
-            { name: 'CRP (Protéine C Réactive)', value: '14.2', unit: 'mg/L', ref_range: '< 5.0', flag: 'high' },
-            { name: 'Goutte Épaisse / TDR Paludisme', value: 'Négatif', unit: '—', ref_range: 'Négatif', flag: 'normal' }
-          ]
-        },
-        integrity_hash: 'a94f82e01c7b93d542f01e7b8a34c691',
-        is_read: false,
-        created_at: new Date(Date.now() - 2 * 3600 * 1000).toISOString()
-      },
-      {
-        id: 'dmp_rec_vit1',
-        patient_code: 'PG-PAT-237890',
-        category: 'vitals',
-        title: 'Suivi Constantes Vitales (Tension & Glycémie)',
-        summary: 'TA 118/76 mmHg · Glycémie à jeun 0.91 g/L · Poids 64 kg · Température 36.8°C.',
-        issuer_type: 'patient',
-        issuer_id: 'pat_demo_marie',
-        issuer_name: 'Auto-suivi Patient (Carnet Souverain)',
-        occurred_at: new Date(Date.now() - 3 * 86400000).toISOString(),
-        source_system: 'internal',
-        external_ref: 'VIT-2026-091',
-        content_json: { tension: '118/76 mmHg', glycemie: '0.91 g/L', poids: '64 kg', temperature: '36.8 °C' },
-        integrity_hash: '7c21e5b490a388f1c4b211a9d82e504f',
-        is_read: true,
-        created_at: new Date(Date.now() - 3 * 86400000).toISOString()
-      }
-    ];
-    writeLS(RECORDS_KEY, demoRecords);
-
-    writeLS(AUDIT_KEY, [{
-      id: 'aud_init_1',
-      patient_code: 'PG-PAT-237890',
-      actor_role: 'laboratory',
-      actor_name: 'Laboratoire d\'Analyses Médicales Pasteur Santé (Akwa)',
-      action: 'PUSH_LAB_RESULT',
-      details: 'Dépôt automatisé SIL : LAB-2026-4812 (NFS + TDR Paludisme)',
-      created_at: new Date(Date.now() - 2 * 3600 * 1000).toISOString()
-    }]);
+  // v22.0 : suppression de l'amorçage automatique d'un compte démo & de `pin_plain_hint` en production
+  function purgeLegacyDemoPinHints() {
+    const dir = readLS(PATIENT_DIR_KEY, []);
+    if (!Array.isArray(dir)) return;
+    let changed = false;
+    dir.forEach((p) => {
+      if (p && 'pin_plain_hint' in p) { delete p.pin_plain_hint; changed = true; }
+    });
+    if (changed) writeLS(PATIENT_DIR_KEY, dir);
   }
-
-  ensureDemoSeed();
+  purgeLegacyDemoPinHints();
 
   function getDirectory() { return readLS(PATIENT_DIR_KEY, []); }
   function saveDirectory(list) { writeLS(PATIENT_DIR_KEY, list); }
@@ -211,7 +144,7 @@
   function isVaultUnlocked() {
     const p = getCurrentPatient();
     if (!p) return false;
-    if (!p.pin_hash && !p.pin_plain_hint) return true;
+    if (!p.pin_hash) return true;
     return sessionStorage.getItem(UNLOCK_KEY) === p.patient_code;
   }
 
@@ -224,10 +157,6 @@
     if (!p) throw new Error('Connectez-vous d\'abord à votre espace patient.');
     const cleanPin = String(pin || '').trim();
     if (!cleanPin) throw new Error('Veuillez saisir votre code PIN confidentiel.');
-    if (p.pin_plain_hint && cleanPin === p.pin_plain_hint) {
-      sessionStorage.setItem(UNLOCK_KEY, p.patient_code);
-      return true;
-    }
     const h = await sha256Hex('PG_PIN_V13::' + cleanPin);
     if (p.pin_hash && h === p.pin_hash) {
       sessionStorage.setItem(UNLOCK_KEY, p.patient_code);
@@ -239,17 +168,18 @@
   // ── Inscription & Connexion Souveraine Patient ──────────────────
   async function registerPatient(payload) {
     const fullName = String(payload.full_name || '').trim();
-    const email = String(payload.email || '').trim().toLowerCase();
+    const rawEmail = String(payload.email || '').trim().toLowerCase();
     const phone = String(payload.phone || '').replace(/\D/g, '').replace(/^237/, '');
     const password = String(payload.password || '');
     const pin = String(payload.pin || '').trim();
 
     if (fullName.length < 3) throw new Error('Votre nom complet est requis.');
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) throw new Error('Adresse email invalide.');
     if (!/^[26]\d{8}$/.test(phone)) throw new Error('Téléphone camerounais valide requis (9 chiffres).');
+    if (rawEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(rawEmail)) throw new Error('Adresse email invalide.');
     if (password.length < 8) throw new Error('Mot de passe de 8 caractères minimum requis.');
     if (!/^\d{4,6}$/.test(pin)) throw new Error('Code PIN confidentiel requis (4 à 6 chiffres).');
 
+    const authEmail = rawEmail || `pat_${phone}@patients.pharmagarde.cm`;
     const profile = {
       id: 'pat_' + Date.now(),
       patient_code: generatePatientCode(),
@@ -262,7 +192,7 @@
       emergency_contact_name: String(payload.emergency_contact_name || '').trim(),
       emergency_contact_phone: String(payload.emergency_contact_phone || '').replace(/\D/g, '').replace(/^237/, ''),
       phone,
-      email,
+      email: rawEmail,
       pin_hash: await sha256Hex('PG_PIN_V13::' + pin),
       _pwd_hash: await sha256Hex('PG_PAT_PWD_V13::' + password),
       created_at: new Date().toISOString()
@@ -271,13 +201,13 @@
     if (window.supabase) {
       try {
         if (window.supabase.auth) {
-          const { data: sData } = await window.supabase.auth.signUp({ email, password });
+          const { data: sData } = await window.supabase.auth.signUp({ email: authEmail, password });
           if (sData && sData.user && sData.user.id) {
             profile.user_id = sData.user.id;
             profile.id = sData.user.id;
           }
         }
-        const dbRow = Object.assign({}, profile);
+        const dbRow = Object.assign({}, profile, { email: rawEmail || authEmail });
         delete dbRow._pwd_hash;
         await window.supabase.from('patient_profiles').upsert([dbRow], { onConflict: 'email' });
       } catch (e) { }
@@ -285,59 +215,56 @@
 
     savePatientSession(profile);
     sessionStorage.setItem(UNLOCK_KEY, profile.patient_code);
-    logAuditEntry(profile.patient_code, 'patient', profile.full_name, 'VAULT_CREATED', 'Création du Carnet Médical Numérique Souverain');
+    logAuditEntry(profile.patient_code, 'patient', profile.full_name, 'VAULT_CREATED', 'Création du Carnet Médical Numérique');
     return profile;
   }
 
   async function loginPatient(identifier, password) {
     const cleanId = String(identifier || '').trim().toLowerCase();
     const cleanPhone = cleanId.replace(/\D/g, '').replace(/^237/, '');
-    if (!cleanId || !password) throw new Error('Identifiant (email ou téléphone) et mot de passe requis.');
+    if (!cleanId || !password) throw new Error('Email ou numéro de téléphone et mot de passe requis.');
+    if (/^pg-pat-/i.test(cleanId)) {
+      throw new Error('Pour votre sécurité, le code PG-PAT-... remis aux laboratoires ne sert pas à se connecter. Utilisez votre téléphone ou votre email.');
+    }
 
-    if (window.supabase && window.supabase.auth && cleanId.includes('@')) {
-      try {
-        const { data: authData, error } = await window.supabase.auth.signInWithPassword({ email: cleanId, password });
-        if (!error && authData && authData.user) {
-          const { data: row } = await window.supabase.from('patient_profiles').select('*').eq('user_id', authData.user.id).maybeSingle();
-          if (row) {
-            savePatientSession(row);
-            sessionStorage.setItem(UNLOCK_KEY, row.patient_code);
-            return row;
+    if (window.supabase && window.supabase.auth) {
+      const loginEmail = cleanId.includes('@') ? cleanId : (/^[26]\d{8}$/.test(cleanPhone) ? `pat_${cleanPhone}@patients.pharmagarde.cm` : '');
+      if (loginEmail) {
+        try {
+          const { data: authData, error } = await window.supabase.auth.signInWithPassword({ email: loginEmail, password });
+          if (!error && authData && authData.user) {
+            const { data: row } = await window.supabase.from('patient_profiles').select('*').eq('user_id', authData.user.id).maybeSingle();
+            if (row) {
+              if ('pin_plain_hint' in row) delete row.pin_plain_hint;
+              savePatientSession(row);
+              sessionStorage.setItem(UNLOCK_KEY, row.patient_code);
+              return row;
+            }
           }
-        }
-      } catch (e) { }
+        } catch (e) { }
+      }
     }
 
     const dir = getDirectory();
     const found = dir.find((p) =>
       (p.email && p.email.toLowerCase() === cleanId) ||
-      (p.patient_code && p.patient_code.toLowerCase() === cleanId) ||
       (cleanPhone && p.phone === cleanPhone)
     );
     if (found) {
-      if (found.id === 'pat_demo_marie') {
-        savePatientSession(found);
-        sessionStorage.setItem(UNLOCK_KEY, found.patient_code);
-        return found;
-      }
       const h = await sha256Hex('PG_PAT_PWD_V13::' + password);
       if (found._pwd_hash && found._pwd_hash === h) {
+        if ('pin_plain_hint' in found) delete found.pin_plain_hint;
         savePatientSession(found);
         sessionStorage.setItem(UNLOCK_KEY, found.patient_code);
         return found;
       }
       throw new Error('Mot de passe incorrect.');
     }
-    throw new Error('Compte patient introuvable. Inscrivez-vous ou utilisez le compte démo.');
+    throw new Error('Compte patient introuvable. Vérifiez votre téléphone / email ou créez un carnet.');
   }
 
   function loginDemoPatient() {
-    ensureDemoSeed();
-    const demo = getDirectory().find((p) => p.patient_code === 'PG-PAT-237890') || getDirectory()[0];
-    if (!demo) return null;
-    savePatientSession(demo);
-    sessionStorage.setItem(UNLOCK_KEY, demo.patient_code);
-    return demo;
+    throw new Error('Le compte de démonstration a été désactivé en production pour la confidentialité des données médicales.');
   }
 
   // ── Enregistrement & Lecture des Traces Médicales Horodatées ───
@@ -568,16 +495,22 @@
     const clean = String(shareCode || '').trim().toUpperCase();
     if (!clean) throw new Error('Veuillez saisir le code de partage remis par le patient (ex : DMP-4821-XK).');
 
-    // 1. Tentative cloud Supabase RPC sécurisée
+    // 1. Tentative cloud Supabase RPC sécurisée (rôle & nom vérifiés côté base + rate-limit)
     if (window.supabase && typeof window.supabase.rpc === 'function') {
+      let rpcRes = null;
       try {
-        const { data, error } = await window.supabase.rpc('redeem_dmp_share_code', {
+        rpcRes = await window.supabase.rpc('redeem_dmp_share_code', {
           p_share_code: clean,
           p_actor_role: actorRole || 'doctor',
           p_actor_name: actorName || 'Professionnel de santé'
         });
-        if (!error && data && data.patient) return data;
-      } catch (e) { }
+      } catch (e) { rpcRes = null; }
+      if (rpcRes && rpcRes.data) {
+        if (rpcRes.data.ok === false && rpcRes.data.error) {
+          throw new Error(rpcRes.data.error);
+        }
+        if (rpcRes.data.patient) return rpcRes.data;
+      }
     }
 
     // 2. Résolution locale souveraine (vérification stricte expiration, révocation & rôle)
@@ -668,7 +601,8 @@
       if (f === 'critical') return '<span style="background:#fee2e2;color:#b91c1c;padding:2px 7px;border-radius:999px;font-weight:800;font-size:10px;">CRITIQUE</span>';
       if (f === 'high') return '<span style="background:#fef3c7;color:#b45309;padding:2px 7px;border-radius:999px;font-weight:800;font-size:10px;">ÉLEVÉ ↑</span>';
       if (f === 'low') return '<span style="background:#dbeafe;color:#1d4ed8;padding:2px 7px;border-radius:999px;font-weight:800;font-size:10px;">BAS ↓</span>';
-      return '<span style="background:#d1fae5;color:#047857;padding:2px 7px;border-radius:999px;font-weight:800;font-size:10px;">NORMAL</span>';
+      if (f === 'normal') return '<span style="background:#d1fae5;color:#047857;padding:2px 7px;border-radius:999px;font-weight:800;font-size:10px;">NORMAL</span>';
+      return '<span style="background:#e2e8f0;color:#475569;padding:2px 7px;border-radius:999px;font-weight:700;font-size:10px;">NON ÉVALUÉ</span>';
     };
     return `
       <div style="font-family:Inter,Arial,sans-serif; color:#0f172a; padding:26px; background:#fff;">
@@ -718,7 +652,10 @@
     `;
   }
 
-  function exportHtmlAsPdf(html, filename) {
+  async function exportHtmlAsPdf(html, filename) {
+    if (typeof window.html2pdf !== 'function' && typeof window.PGLoadHtml2Pdf === 'function') {
+      try { await window.PGLoadHtml2Pdf(); } catch (e) {}
+    }
     if (typeof window.html2pdf === 'function') {
       const box = document.createElement('div');
       box.innerHTML = html;

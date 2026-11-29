@@ -196,11 +196,24 @@
     return String(pwd || '');
   }
 
+  const DEFAULT_FACILITY_IDS = new Set(DEFAULT_FACILITIES.map((f) => f.id));
+
+  function isDemoFacility(fac) {
+    if (!fac) return true;
+    if (fac.is_demo === true) return true;
+    return DEFAULT_FACILITY_IDS.has(fac.id);
+  }
+
+  function tagFacility(f) {
+    return Object.assign({}, f, { is_demo: f.is_demo === true || DEFAULT_FACILITY_IDS.has(f.id) });
+  }
+
   function getFacilities() {
     const saved = readLS(DIR_KEY, null);
-    if (Array.isArray(saved) && saved.length > 0) return saved;
-    writeLS(DIR_KEY, DEFAULT_FACILITIES);
-    return DEFAULT_FACILITIES.slice();
+    if (Array.isArray(saved) && saved.length > 0) return saved.map(tagFacility);
+    const tagged = DEFAULT_FACILITIES.map(tagFacility);
+    writeLS(DIR_KEY, tagged);
+    return tagged.slice();
   }
 
   async function syncFacilities() {
@@ -209,8 +222,8 @@
     try {
       const { data, error } = await window.supabase.from('health_facilities').select('*').order('created_at', { ascending: false }).limit(80);
       if (!error && Array.isArray(data) && data.length > 0) {
-        const merged = data.slice();
-        local.forEach((f) => { if (!merged.some((m) => m.id === f.id || m.email === f.email)) merged.push(f); });
+        const merged = data.map((f) => Object.assign({}, f, { is_demo: false }));
+        local.forEach((f) => { if (!merged.some((m) => m.id === f.id || m.email === f.email)) merged.push(tagFacility(f)); });
         writeLS(DIR_KEY, merged);
         return merged;
       }
@@ -339,6 +352,7 @@
   window.FacilityStore = {
     getFacilities,
     syncFacilities,
+    isDemoFacility,
     saveFacilityInDir,
     loadSession,
     saveSession,

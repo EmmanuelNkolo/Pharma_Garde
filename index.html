@@ -9,19 +9,20 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <title>Pharma-Garde — Votre santé, notre priorité</title>
 
-  <!-- Open Graph / WhatsApp / Facebook Share Metadata -->
+  <!-- Open Graph / WhatsApp / Facebook Share Metadata (URLs absolues requises) -->
   <meta property="og:type" content="website">
+  <meta property="og:url" content="https://pharma-garde.vercel.app/">
   <meta property="og:title" content="Pharma-Garde — Votre santé, notre priorité">
   <meta property="og:description" content="Trouvez vos médicaments dans les pharmacies proches et de garde au Cameroun. Recherche, géolocalisation, paiement mobile.">
-  <meta property="og:image" content="icon-512.png">
+  <meta property="og:image" content="https://pharma-garde.vercel.app/icon-512.png">
   <meta property="og:image:width" content="512">
   <meta property="og:image:height" content="512">
   <meta property="og:site_name" content="Pharma-Garde">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:image" content="icon-512.png">
+  <meta name="twitter:image" content="https://pharma-garde.vercel.app/icon-512.png">
 
   <!-- PWA & Mobile App Icons -->
-  <link rel="manifest" href="manifest.json?v=20.2">
+  <link rel="manifest" href="manifest.json?v=22.0">
   <link rel="icon" type="image/png" sizes="64x64" href="favicon.png">
   <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
   <link rel="icon" type="image/svg+xml" href="icon.svg">
@@ -29,25 +30,24 @@
   <meta name="msapplication-TileColor" content="#0a0f1c">
   <meta name="msapplication-TileImage" content="icon-192.png">
 
-  <!-- Fonts -->
+  <!-- Fonts & Preconnects -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
-  <!-- Pré-connexions : réduisent la latence des tuiles, du géocodage et de la base -->
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="preconnect" href="https://kcbcvdinuhckrpotngbw.supabase.co" crossorigin>
   <link rel="preconnect" href="https://a.tile.openstreetmap.org" crossorigin>
   <link rel="dns-prefetch" href="https://nominatim.openstreetmap.org">
   <link rel="dns-prefetch" href="https://overpass-api.de">
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
 
-  <!-- Leaflet Map -->
-  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <!-- Leaflet Map (version figée + intégrité SRI SHA-384) -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha384-sHL9NAb7lN7rfvG5lfHpm643Xkcjzp4jFvuavGOndn6pjVqS6ny56CAt3nsEVT4H" crossorigin="anonymous">
 
-  <!-- Design System & Modules -->
-  <link rel="stylesheet" href="css/design-system.css?v=12.0">
-  <link rel="stylesheet" href="css/pro.css?v=12.0">
-  <link rel="stylesheet" href="css/pg-share.css?v=12.0">
-  <link rel="stylesheet" href="css/admin-portal.css?v=12.0">
-  <link rel="stylesheet" href="css/wellness-v12.css?v=12.0">
-  <link rel="stylesheet" href="css/pro-polish-v15.css?v=18.1">
+  <!-- Design System & Modules (versions de cache unifiées v22.0) -->
+  <link rel="stylesheet" href="css/design-system.css?v=22.0">
+  <link rel="stylesheet" href="css/pro.css?v=22.0">
+  <link rel="stylesheet" href="css/pg-share.css?v=22.0">
+  <link rel="stylesheet" href="css/wellness-v12.css?v=22.0">
+  <link rel="stylesheet" href="css/pro-polish-v15.css?v=22.0">
 </head>
 <body>
   <div class="app-container">
@@ -68,13 +68,12 @@
     <div id="welcome-screen" class="welcome-screen-overlay hidden">
 
       <!-- Language Switch -->
-      <div class="lang-switch" style="position: absolute; top: 16px; right: 16px;">
-        <button class="lang-switch__btn active" data-lang="fr">FR</button>
-        <button class="lang-switch__btn" data-lang="en">EN</button>
+      <div class="lang-switch" style="position: absolute; top: 16px; right: 16px;" role="group" aria-label="Langue">
+        <button type="button" class="lang-switch__btn active" data-lang="fr">FR</button>
+        <button type="button" class="lang-switch__btn" data-lang="en">EN</button>
       </div>
 
       <div class="welcome-screen__inner">
-        <!-- Logo de l'application au-dessus du nom -->
         <div class="splash-logo welcome-screen__logo">
           <div class="cross"></div>
         </div>
@@ -85,82 +84,82 @@
           Trouvez vos médicaments dans les pharmacies proches de vous
         </p>
 
-        <!-- Space Selection : Grille 6 Espaces Santé Intégraux (3x2 Desktop, 2x3 Tablette, 1-col Mobile) -->
-        <div class="welcome-screen__spaces welcome-screen__spaces--6">
-          <button id="btn-espace-client" class="welcome-screen__btn">
+        <!-- Space Selection : Grille 6 Espaces Santé Intégraux (liens sémantiques accessibles, zéro onclick inline) -->
+        <nav class="welcome-screen__spaces welcome-screen__spaces--6" aria-label="Choisir votre espace Pharma-Garde">
+          <button type="button" id="btn-espace-client" class="welcome-screen__btn">
             <span class="welcome-screen__btn-badge welcome-screen__btn-badge--gold">ESPACE PATIENT</span>
             <div class="welcome-screen__btn-icon">
-              <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+              <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
             </div>
             <span class="welcome-screen__btn-title">Visiteur et Patient</span>
             <small class="welcome-screen__btn-sub">Médicaments &amp; Garde · Téléconsultation 48h · Labos &amp; Hôpitaux · Itinéraire GPS &amp; SOS</small>
           </button>
 
-          <button onclick="try{sessionStorage.removeItem('pharmagarde_pharmacy_session');localStorage.removeItem('pharmagarde_pharmacy_session');}catch(e){}window.location.href='pharmacien.html'" class="welcome-screen__btn">
+          <a href="pharmacien.html" data-clear-session="pharmagarde_pharmacy_session" class="welcome-screen__btn" style="text-decoration:none; color:inherit;">
             <span class="welcome-screen__btn-badge welcome-screen__btn-badge--gold">ESPACE PHARMACIE</span>
             <div class="welcome-screen__btn-icon">
-              <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
+              <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
             </div>
             <span class="welcome-screen__btn-title">Officine certifiée ONCP</span>
             <small class="welcome-screen__btn-sub">Demandes Patients &amp; Prix Catalogue · Planning Garde Auto · Délégués &amp; Commandes B2B</small>
-          </button>
+          </a>
 
-          <button onclick="try{sessionStorage.removeItem('pharmagarde_doctor_session_v12');localStorage.removeItem('pharmagarde_doctor_session_v12');}catch(e){}window.location.href='medecin.html'" class="welcome-screen__btn">
+          <a href="medecin.html" data-clear-session="pharmagarde_doctor_session_v12" class="welcome-screen__btn" style="text-decoration:none; color:inherit;">
             <span class="welcome-screen__btn-badge welcome-screen__btn-badge--gold">ESPACE MÉDECINS</span>
             <div class="welcome-screen__btn-icon">
-              <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M4.8 2.3A.3.3 0 1 0 5 2H4a2 2 0 0 0-2 2v5a6 6 0 0 0 6 6v0a6 6 0 0 0 6-6V4a2 2 0 0 0-2-2h-1a.2.2 0 1 0 .3.3"/><path d="M8 15v1a6 6 0 0 0 6 6v0a6 6 0 0 0 6-6v-4"/><circle cx="20" cy="10" r="2"/></svg>
+              <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M4.8 2.3A.3.3 0 1 0 5 2H4a2 2 0 0 0-2 2v5a6 6 0 0 0 6 6v0a6 6 0 0 0 6-6V4a2 2 0 0 0-2-2h-1a.2.2 0 1 0 .3.3"/><path d="M8 15v1a6 6 0 0 0 6 6v0a6 6 0 0 0 6-6v-4"/><circle cx="20" cy="10" r="2"/></svg>
             </div>
             <span class="welcome-screen__btn-title">Téléconsultation &amp; Ordonnances ONMC</span>
-            <small class="welcome-screen__btn-sub">Sessions 48h (2 500 F direct OM/MoMo) · Ordonnances Signées PDF · Horaires &amp; Rendez-Vous</small>
-          </button>
+            <small class="welcome-screen__btn-sub">Sessions 48h (reversement 2 500 F OM/MoMo) · Ordonnances PDF · Horaires &amp; Rendez-Vous</small>
+          </a>
 
-          <button onclick="try{sessionStorage.removeItem('pharmagarde_facility_session_v12');localStorage.removeItem('pharmagarde_facility_session_v12');}catch(e){}window.location.href='etablissement.html'" class="welcome-screen__btn">
+          <a href="etablissement.html" data-clear-session="pharmagarde_facility_session_v12" class="welcome-screen__btn" style="text-decoration:none; color:inherit;">
             <span class="welcome-screen__btn-badge welcome-screen__btn-badge--gold">ESPACE LABOS &amp; HÔPITAUX</span>
             <div class="welcome-screen__btn-icon">
-              <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M9 3h6"/><path d="M10 3v6.5L5.2 18A2 2 0 0 0 6.9 21h10.2a2 2 0 0 0 1.7-3L14 9.5V3"/><path d="M8.5 14h7"/></svg>
+              <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M9 3h6"/><path d="M10 3v6.5L5.2 18A2 2 0 0 0 6.9 21h10.2a2 2 0 0 0 1.7-3L14 9.5V3"/><path d="M8.5 14h7"/></svg>
             </div>
             <span class="welcome-screen__btn-title">Analyses Médicales, Hôpitaux &amp; Cliniques</span>
             <small class="welcome-screen__btn-sub">Catalogue Examens &amp; Bilans · Urgences 24/7 · Promotions Services · Géolocalisation GPS</small>
-          </button>
+          </a>
 
-          <button onclick="try{sessionStorage.removeItem('pharmagarde_delegate_session');localStorage.removeItem('pharmagarde_delegate_session');}catch(e){}window.location.href='delegue.html'" class="welcome-screen__btn">
+          <a href="delegue.html" data-clear-session="pharmagarde_delegate_session" class="welcome-screen__btn" style="text-decoration:none; color:inherit;">
             <span class="welcome-screen__btn-badge welcome-screen__btn-badge--gold">ESPACE DÉLÉGUÉS MÉDICAUX</span>
             <div class="welcome-screen__btn-icon">
-              <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="19" y1="8" x2="19" y2="14"/><line x1="22" y1="11" x2="16" y2="11"/></svg>
+              <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="19" y1="8" x2="19" y2="14"/><line x1="22" y1="11" x2="16" y2="11"/></svg>
             </div>
             <span class="welcome-screen__btn-title">Visiteur et Laboratoire</span>
             <small class="welcome-screen__btn-sub">Campagnes &amp; Tournées Optimisées · Échantillons · Ruptures Officines &amp; Rapports Pro</small>
-          </button>
+          </a>
 
-          <button onclick="try{sessionStorage.removeItem('pharmagarde_wholesaler_session');localStorage.removeItem('pharmagarde_wholesaler_session');}catch(e){}window.location.href='grossiste.html'" class="welcome-screen__btn">
+          <a href="grossiste.html" data-clear-session="pharmagarde_wholesaler_session" class="welcome-screen__btn" style="text-decoration:none; color:inherit;">
             <span class="welcome-screen__btn-badge welcome-screen__btn-badge--gold">ESPACE GROSSISTES-RÉPARTITEURS</span>
             <div class="welcome-screen__btn-icon">
-              <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M2 20a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8l-7 5V8l-7 5V4a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z"/><path d="M17 18h1"/><path d="M12 18h1"/><path d="M7 18h1"/></svg>
+              <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M2 20a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8l-7 5V8l-7 5V4a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z"/><path d="M17 18h1"/><path d="M12 18h1"/><path d="M7 18h1"/></svg>
             </div>
             <span class="welcome-screen__btn-title">Distributeurs pharmaceutiques B2B</span>
             <small class="welcome-screen__btn-sub">Catalogue HT · Pro-Forma &amp; Encours · BL QR Signés · Radar GPS des 58 Départements</small>
-          </button>
-        </div>
+          </a>
+        </nav>
 
         <!-- Actions Rapides : Partager, QR Code, Installer l'App -->
         <div class="welcome-screen__quick-actions">
-          <button type="button" class="welcome-quick-btn" id="btn-open-share-modal" onclick="PharmaShare.openModal('share')">
-            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
+          <button type="button" class="welcome-quick-btn" id="btn-open-share-modal">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
             <span>Partager à un ami</span>
           </button>
-          <button type="button" class="welcome-quick-btn welcome-quick-btn--qr" id="btn-open-qr-modal" onclick="PharmaShare.openModal('qr')">
-            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><path d="M7 17h.01"/><path d="M17 17h.01"/><path d="M7 7h.01"/><path d="M17 7h.01"/></svg>
+          <button type="button" class="welcome-quick-btn welcome-quick-btn--qr" id="btn-open-qr-modal">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><path d="M7 17h.01"/><path d="M17 17h.01"/><path d="M7 7h.01"/><path d="M17 7h.01"/></svg>
             <span>Scanner le QR Code</span>
           </button>
-          <button type="button" class="welcome-quick-btn welcome-quick-btn--install" id="btn-welcome-install" onclick="PharmaShare.promptInstall()">
-            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect width="14" height="20" x="5" y="2" rx="2" ry="2"/><path d="M12 18h.01"/></svg>
+          <button type="button" class="welcome-quick-btn welcome-quick-btn--install" id="btn-welcome-install">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><rect width="14" height="20" x="5" y="2" rx="2" ry="2"/><path d="M12 18h.01"/></svg>
             <span>Installer l'app (sur l'écran)</span>
           </button>
         </div>
 
         <p class="welcome-screen__footer">
           <span style="display: flex; align-items: center; justify-content: center; gap: 6px;">
-            <svg width="18" height="12" viewBox="0 0 640 480" xmlns="http://www.w3.org/2000/svg" style="border-radius: 2px;">
+            <svg width="18" height="12" viewBox="0 0 640 480" xmlns="http://www.w3.org/2000/svg" style="border-radius: 2px;" aria-hidden="true">
               <path fill="#007a5e" d="M0 0h213.3v480H0z"/>
               <path fill="#ce1126" d="M213.3 0h213.4v480H213.3z"/>
               <path fill="#fcd116" d="M426.7 0H640v480H426.7z"/>
@@ -169,6 +168,9 @@
             <span data-i18n="footer_line1">Application de santé publique — Cameroun</span>
           </span>
           <span data-i18n="footer_line2" style="text-align: center;">Pharmacies de garde · Médecins 48h · Labos &amp; Hôpitaux · Délégués · Grossistes B2B</span>
+          <button type="button" data-open-legal="1" style="margin-top: 6px; background: none; border: none; color: #38bdf8; font-size: 11.5px; text-decoration: underline; cursor: pointer; font-weight: 600;">
+            🔒 Politique de confidentialité &amp; Conditions d'utilisation (CGU)
+          </button>
         </p>
       </div>
     </div>
@@ -176,17 +178,22 @@
     <!-- ════════════════════════════════════════════════════════
          LOCATION MODAL
          ════════════════════════════════════════════════════════ -->
-    <div id="location-modal" class="modal-overlay">
-      <div class="modal-content" style="max-width: 380px;">
-        <div class="modal-body" style="padding: 32px; text-align: center;">
-          <div style="width: 64px; height: 64px; background: linear-gradient(135deg, rgba(16,185,129,0.15), rgba(52,211,153,0.08)); border-radius: 50%; display: flex; align-items: center; justify-content: center; margin: 0 auto 20px;">
-            <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="var(--emerald-400)" stroke-width="2"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
+    <div id="location-modal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="location-modal-title">
+      <div class="modal-content" style="max-width: 390px;">
+        <div class="modal-body" style="padding: 30px 26px; text-align: center;">
+          <div style="width: 64px; height: 64px; background: linear-gradient(135deg, rgba(16,185,129,0.15), rgba(52,211,153,0.08)); border-radius: 50%; display: flex; align-items: center; justify-content: center; margin: 0 auto 18px;">
+            <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="var(--emerald-400)" stroke-width="2" aria-hidden="true"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
           </div>
-          <h2 style="font-size: 20px; font-weight: 700; margin-bottom: 8px;" data-i18n="location_title">Votre Position</h2>
-          <p style="color: var(--text-secondary); font-size: 14px; line-height: 1.6; margin-bottom: 24px;" data-i18n="location_desc">Pour trouver les pharmacies proches, nous avons besoin de votre position. Vos données restent privées.</p>
-          <button id="btn-gps" class="btn btn--primary btn--lg btn--block">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
+          <h2 id="location-modal-title" style="font-size: 20px; font-weight: 700; margin-bottom: 8px;" data-i18n="location_title">Votre Position</h2>
+          <p style="color: var(--text-secondary); font-size: 13.5px; line-height: 1.55; margin-bottom: 16px;" data-i18n="location_desc">
+            Votre position sert à trouver les pharmacies proches et calculer votre itinéraire. Elle est transmise à nos services de cartographie (OpenStreetMap / OSRM, arrondie à ~110 m pour le quartier) et à Supabase lors d'une recherche de médicament.
+          </p>
+          <button type="button" id="btn-gps" class="btn btn--primary btn--lg btn--block">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
             <span data-i18n="btn_detect">Détecter ma position</span>
+          </button>
+          <button type="button" data-open-legal="1" style="margin-top: 12px; background: none; border: none; color: #94a3b8; font-size: 11.5px; text-decoration: underline; cursor: pointer;">
+            Consulter la Politique de confidentialité &amp; CGU
           </button>
         </div>
       </div>
@@ -201,9 +208,9 @@
          HEADER (over map)
          ════════════════════════════════════════════════════════ -->
     <header id="app-header" class="app-header hidden">
-      <!-- Home Button -->
-      <button class="btn btn--icon" id="btn-home-header" style="margin-right: 8px; color: var(--emerald-400);" onclick="location.reload()">
-        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path><polyline points="9 22 9 12 15 12 15 22"></polyline></svg>
+      <!-- Home Button (ne recharge plus la page entière) -->
+      <button type="button" class="btn btn--icon" id="btn-home-header" aria-label="Retour à l'accueil" title="Retour à l'accueil" style="margin-right: 8px; color: var(--emerald-400);">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path><polyline points="9 22 9 12 15 12 15 22"></polyline></svg>
       </button>
       <div class="app-header__logo">
         <div class="cross"></div>
@@ -213,20 +220,19 @@
         </div>
       </div>
       <div class="app-header__actions">
-        <!-- Sélecteur de rayon (piste défilante) -->
         <div class="radius-pills client-radius" role="group" aria-label="Rayon de recherche">
-          <button class="radius-pill" data-radius="2">2 km</button>
-          <button class="radius-pill active" data-radius="5">5 km</button>
-          <button class="radius-pill" data-radius="10">10 km</button>
-          <button class="radius-pill" data-radius="15">15 km</button>
-          <button class="radius-pill" data-radius="20">20 km</button>
+          <button type="button" class="radius-pill" data-radius="2">2 km</button>
+          <button type="button" class="radius-pill active" data-radius="5">5 km</button>
+          <button type="button" class="radius-pill" data-radius="10">10 km</button>
+          <button type="button" class="radius-pill" data-radius="15">15 km</button>
+          <button type="button" class="radius-pill" data-radius="20">20 km</button>
         </div>
-        <div class="lang-switch">
-          <button class="lang-switch__btn active" data-lang="fr">FR</button>
-          <button class="lang-switch__btn" data-lang="en">EN</button>
+        <div class="lang-switch" role="group" aria-label="Langue">
+          <button type="button" class="lang-switch__btn active" data-lang="fr">FR</button>
+          <button type="button" class="lang-switch__btn" data-lang="en">EN</button>
         </div>
         <span id="city-badge" class="badge badge--emerald client-city-badge" title="Votre position">
-          <svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor" style="margin-right: 4px; flex-shrink: 0;"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/></svg>
+          <svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor" style="margin-right: 4px; flex-shrink: 0;" aria-hidden="true"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/></svg>
           <span id="city-name">—</span>
         </span>
       </div>
@@ -236,48 +242,66 @@
          MAP CONTROLS
          ════════════════════════════════════════════════════════ -->
     <div id="map-controls" class="map-controls hidden">
-      <button class="map-control-btn" id="btn-fullscreen" title="Plein Écran">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg>
+      <button type="button" class="map-control-btn" id="btn-fullscreen" title="Plein Écran" aria-label="Basculer en plein écran">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg>
       </button>
-      <button class="map-control-btn" id="btn-zoom-in" title="Zoom +">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+      <button type="button" class="map-control-btn" id="btn-zoom-in" title="Zoom +" aria-label="Zoom avant">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
       </button>
-      <button class="map-control-btn" id="btn-zoom-out" title="Zoom -">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="5" y1="12" x2="19" y2="12"/></svg>
+      <button type="button" class="map-control-btn" id="btn-zoom-out" title="Zoom -" aria-label="Zoom arrière">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><line x1="5" y1="12" x2="19" y2="12"/></svg>
       </button>
-      <button class="map-control-btn" id="btn-recenter" title="Recentrer">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 2v4m0 12v4M2 12h4m12 0h4"/></svg>
+      <button type="button" class="map-control-btn" id="btn-recenter" title="Recentrer" aria-label="Recentrer sur ma position">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v4m0 12v4M2 12h4m12 0h4"/></svg>
       </button>
     </div>
 
     <!-- ════════════════════════════════════════════════════════
          SESSION TIMER
          ════════════════════════════════════════════════════════ -->
-    <div id="session-timer" class="hidden" style="position: fixed; top: calc(var(--header-height) + 10px); left: 50%; transform: translateX(-50%); z-index: 300; background: linear-gradient(135deg, rgba(5,150,105,0.95), rgba(16,185,129,0.92)); backdrop-filter: blur(10px); padding: 8px 18px; border-radius: var(--radius-full); font-size: 12px; font-weight: 700; color: white; box-shadow: 0 4px 16px rgba(16,185,129,0.35); border: 1px solid rgba(255,255,255,0.25); cursor: pointer; transition: all 0.25s ease;" title="Votre session de 24h est active"></div>
+    <div id="session-timer" class="hidden" role="button" tabindex="0" style="position: fixed; top: calc(var(--header-height) + 10px); left: 50%; transform: translateX(-50%); z-index: 300; background: linear-gradient(135deg, rgba(5,150,105,0.95), rgba(16,185,129,0.92)); backdrop-filter: blur(10px); padding: 8px 18px; border-radius: var(--radius-full); font-size: 12px; font-weight: 700; color: white; box-shadow: 0 4px 16px rgba(16,185,129,0.35); border: 1px solid rgba(255,255,255,0.25); cursor: pointer; transition: all 0.25s ease;" title="Votre session de 24h est active"></div>
 
     <!-- ════════════════════════════════════════════════════════
-         BOTTOM SHEET
+         BOTTOM SHEET (onglets Hub & barre SOS statiques : zéro décalage CLS, SOS visible partout)
          ════════════════════════════════════════════════════════ -->
     <div id="bottom-sheet" class="bottom-sheet hidden">
-      <div class="bottom-sheet__handle" id="sheet-handle" style="background:transparent; display:flex; justify-content:center; align-items:center; width:100%; height:auto; margin:0; padding:8px; cursor:pointer;">
-        <svg id="sheet-arrow-icon" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="var(--text-muted)" stroke-width="2.5"><polyline points="18 15 12 9 6 15"/></svg>
+      <div class="bottom-sheet__handle" id="sheet-handle" role="button" tabindex="0" aria-label="Déplier ou replier le panneau" style="background:transparent; display:flex; justify-content:center; align-items:center; width:100%; height:auto; margin:0; padding:8px; cursor:pointer;">
+        <svg id="sheet-arrow-icon" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="var(--text-muted)" stroke-width="2.5" aria-hidden="true"><polyline points="18 15 12 9 6 15"/></svg>
       </div>
       <div class="bottom-sheet__content">
 
-        <!-- Actions : Médicaments + Ordonnance (2 colonnes), Pharmacies de garde (pleine largeur) -->
+        <!-- Onglets Hub Santé statiques (évite le saut de mise en page JS) -->
+        <div id="patient-hub-tabs" class="patient-hub-tabs" role="tablist" aria-label="Services Santé">
+          <button type="button" role="tab" aria-selected="true" class="patient-hub-tab active" data-hub-mode="pharmacies"><span>💊</span><span>Pharmacies</span></button>
+          <button type="button" role="tab" aria-selected="false" class="patient-hub-tab" data-hub-mode="doctors"><span>🩺</span><span>Médecins</span></button>
+          <button type="button" role="tab" aria-selected="false" class="patient-hub-tab" data-hub-mode="labs"><span>🔬</span><span>Labos</span></button>
+          <button type="button" role="tab" aria-selected="false" class="patient-hub-tab" data-hub-mode="hospitals"><span>🏥</span><span>Hôpitaux</span></button>
+          <button type="button" role="tab" aria-selected="false" class="patient-hub-tab" data-hub-mode="dmp" style="position:relative;"><span>📁</span><span>Carnet</span><span id="patient-dmp-unread-badge" class="dmp-unread-pill" style="display:none;"></span></button>
+        </div>
+
+        <!-- Barre outils globale (Carnet Rappels + 🚨 SOS Urgence) : TOUJOURS visible dans tous les onglets -->
+        <div id="patient-pro-strip" style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:12px;">
+          <button type="button" id="btn-patient-carnet" class="btn btn--sm" style="background:rgba(59,130,246,0.12); color:#93c5fd; border:1px solid rgba(59,130,246,0.35); border-radius:10px; font-size:12px; font-weight:700; min-height:38px;">
+            📋 Rappels &amp; Historique
+          </button>
+          <button type="button" id="btn-sos-urgence" class="btn btn--sm" style="background:rgba(239,68,68,0.16); color:#f87171; border:1px solid rgba(239,68,68,0.48); border-radius:10px; font-size:12px; font-weight:800; min-height:38px;">
+            🚨 SOS Urgence
+          </button>
+        </div>
+
+        <!-- Actions Pharmacies : Médicaments + Ordonnance + Pharmacies de garde -->
         <div id="main-actions" class="client-actions">
-          <button id="search-btn" class="btn btn--primary btn--sm client-actions__btn">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+          <button type="button" id="search-btn" class="btn btn--primary btn--sm client-actions__btn">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
             <span data-i18n="btn_medicines">Médicaments</span>
           </button>
-          
-          <button id="btn-ordonnance" class="btn btn--secondary btn--sm client-actions__btn">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+
+          <button type="button" id="btn-ordonnance" class="btn btn--secondary btn--sm client-actions__btn">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
             <span data-i18n="btn_ordonnance">Ordonnance</span>
           </button>
-          <input type="file" id="ocr-camera-input" accept="image/*" style="display: none;">
 
-          <button id="btn-garde" class="btn btn--sm client-actions__btn client-actions__btn--garde">
+          <button type="button" id="btn-garde" class="btn btn--sm client-actions__btn client-actions__btn--garde" aria-pressed="false">
             <span aria-hidden="true">🌙</span>
             <span data-i18n="guard_pharmacies">Pharmacies de garde</span>
           </button>
@@ -293,8 +317,8 @@
             <div style="font-size: 11px; color: #94a3b8; margin-top: 2px;">Pass 24h actif · Réponses des officines</div>
           </div>
           <div style="display: flex; gap: 6px; flex-shrink: 0;">
-            <button id="btn-new-search" class="btn btn--sm btn--primary" style="padding: 6px 10px; font-size: 12px; font-weight: 600;">+ Autre produit</button>
-            <button id="btn-cancel-search" class="btn btn--sm btn--secondary" style="padding: 6px 10px; font-size: 12px; border-color: rgba(239,68,68,0.35); color: #f87171;">Fermer</button>
+            <button type="button" id="btn-new-search" class="btn btn--sm btn--primary" style="padding: 6px 10px; font-size: 12px; font-weight: 600;">+ Autre produit</button>
+            <button type="button" id="btn-cancel-search" class="btn btn--sm btn--secondary" style="padding: 6px 10px; font-size: 12px; border-color: rgba(239,68,68,0.35); color: #f87171;">Annuler</button>
           </div>
         </div>
 
@@ -316,25 +340,28 @@
         <!-- Pharmacy List -->
         <div id="pharmacy-list"></div>
 
+        <!-- Panneau Hub Santé (Médecins / Labos / Hôpitaux / Carnet DMP) -->
+        <div id="patient-care-panel" style="display: none;"></div>
+
       </div>
     </div>
 
     <!-- ════════════════════════════════════════════════════════
          SEARCH MODAL
          ════════════════════════════════════════════════════════ -->
-    <div id="search-modal" class="modal-overlay">
+    <div id="search-modal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="search-modal-title">
       <div class="modal-content">
         <div class="modal-header">
-          <h3 data-i18n="search_medicine">Rechercher un médicament</h3>
-          <button class="btn btn--icon" id="close-search-modal">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          <h3 id="search-modal-title" data-i18n="search_medicine">Rechercher un médicament</h3>
+          <button type="button" class="btn btn--icon" id="close-search-modal" aria-label="Fermer la recherche">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
           </button>
         </div>
         <div class="modal-body">
           <!-- Step 1: Medicine Input -->
           <div id="search-step-1">
             <div class="form-group" style="position: relative;">
-              <label class="form-label" data-i18n="search_medicine">Médicament</label>
+              <label class="form-label" for="medicine-input" data-i18n="search_medicine">Médicament</label>
               <div style="display: flex; gap: 8px; align-items: stretch;">
                 <input type="text" id="medicine-input" class="form-input" style="flex: 1;" maxlength="80" data-i18n-placeholder="search_placeholder" placeholder="Nom du médicament..." autocomplete="off">
                 <button type="button" id="add-medicine-btn" class="btn btn--secondary btn--sm" style="min-height: 46px; padding: 0 18px; flex-shrink: 0;">+ Ajouter</button>
@@ -344,7 +371,7 @@
             <div id="ocr-review-box" class="hidden" style="margin-top: 12px;"></div>
             <div id="medicine-tags" style="display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 12px;"></div>
             <div class="form-group" style="margin-top: 16px;">
-              <label class="form-label">Assurance (optionnel)</label>
+              <label class="form-label" for="insurance-select">Assurance (optionnel)</label>
               <select id="insurance-select" class="form-input form-select">
                 <option value="">— Sans assurance —</option>
                 <option value="CNPS">CNPS</option>
@@ -365,7 +392,7 @@
                 <option value="SABC">SABC</option>
                 <option value="Autres">Autres...</option>
               </select>
-              <input type="text" id="custom-insurance-input" class="form-input hidden" placeholder="Veuillez préciser votre assurance..." style="margin-top: 8px;">
+              <input type="text" id="custom-insurance-input" class="form-input hidden" placeholder="Veuillez préciser votre assurance..." maxlength="60" style="margin-top: 8px;">
             </div>
             <div id="search-cost" style="text-align: center; margin-top: 16px; padding: 12px; background: var(--bg-secondary); border-radius: var(--radius-md); transition: all 0.3s ease;">
               <span style="font-size: 12px; color: var(--text-muted);" data-i18n="payment_amount">Montant</span>
@@ -385,15 +412,15 @@
               <h3 style="margin-top: 8px;" data-i18n="payment_title">Paiement</h3>
               <p style="font-size: 13px; color: var(--text-secondary);">100 FCFA pour 24h de recherche illimitée</p>
             </div>
-            <div class="tab-bar" style="margin-bottom: 16px;">
-              <button class="tab-bar__item active" data-method="momo">MTN MoMo</button>
-              <button class="tab-bar__item" data-method="om">Orange Money</button>
+            <div class="tab-bar" style="margin-bottom: 16px;" role="tablist" aria-label="Opérateur Mobile Money">
+              <button type="button" class="tab-bar__item active" data-method="momo">MTN MoMo</button>
+              <button type="button" class="tab-bar__item" data-method="om">Orange Money</button>
             </div>
             <div class="form-group">
-              <label class="form-label" data-i18n="payment_phone">Numéro de téléphone</label>
-              <input type="tel" id="phone-input" class="form-input" placeholder="6XX XXX XXX">
+              <label class="form-label" for="phone-input" data-i18n="payment_phone">Numéro de téléphone</label>
+              <input type="tel" id="phone-input" class="form-input" placeholder="6XX XXX XXX" autocomplete="tel">
             </div>
-            <button id="btn-confirm-payment" class="btn btn--primary btn--block" style="margin-top: 16px;" data-i18n="payment_confirm">
+            <button type="button" id="btn-confirm-payment" class="btn btn--primary btn--block" style="margin-top: 16px;" data-i18n="payment_confirm">
               Confirmer le paiement
             </button>
             <button type="button" id="btn-back-search" class="btn btn--ghost btn--block" style="margin-top: 8px;">
@@ -411,11 +438,6 @@
             <p id="ping-status" style="color: var(--text-muted); font-size: 12px; margin-top: 8px;" data-i18n="responses_waiting">En attente des réponses...</p>
             <div id="ping-error-actions" style="display: none; flex-direction: column; gap: 8px; margin-top: 16px;"></div>
           </div>
-
-          <!-- Step 4: Results -->
-          <div id="search-step-4" class="hidden">
-            <div id="responses-list"></div>
-          </div>
         </div>
       </div>
     </div>
@@ -424,40 +446,36 @@
          CONFIRM RESERVATIONS BAR
          ════════════════════════════════════════════════════════ -->
     <div id="confirm-reservations-bar" style="display: none; position: fixed; bottom: 0; left: 0; right: 0; z-index: 600; background: var(--bg-glass); backdrop-filter: blur(16px); border-top: 1px solid var(--border-default); padding: 12px 16px; text-align: center;">
-      <button id="btn-confirm-all-reservations" class="btn btn--primary btn--block">
+      <button type="button" id="btn-confirm-all-reservations" class="btn btn--primary btn--block">
         ✅ <span>Confirmer les réservations</span>
       </button>
     </div>
 
     <!-- ════════════════════════════════════════════════════════
-         TOAST
+         OCR MODAL (Images uniquement — Tesseract ne lit pas les PDF)
          ════════════════════════════════════════════════════════ -->
-
-    <!-- ════════════════════════════════════════════════════════
-         OCR MODAL
-         ════════════════════════════════════════════════════════ -->
-    <div id="ocr-modal" class="modal-overlay" style="display: none;">
-      <div class="modal-content" style="max-width: 320px; text-align: center;">
+    <div id="ocr-modal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="ocr-modal-title" style="display: none;">
+      <div class="modal-content" style="max-width: 340px; text-align: center;">
         <div class="modal-header">
-          <h3>Scanner une Ordonnance</h3>
-          <button type="button" class="btn btn--icon" id="close-ocr-modal" aria-label="Fermer">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          <h3 id="ocr-modal-title">Scanner une Ordonnance</h3>
+          <button type="button" class="btn btn--icon" id="close-ocr-modal" aria-label="Fermer le scanner d'ordonnance">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
           </button>
         </div>
         <div class="modal-body" style="display: flex; flex-direction: column; gap: 12px; padding-bottom: 24px;">
-          <p style="font-size: 13px; color: var(--text-secondary); margin-bottom: 8px;">Choisissez la source de votre ordonnance.</p>
-          
-          <button id="ocr-btn-camera" class="btn btn--primary btn--block">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+          <p style="font-size: 13px; color: var(--text-secondary); margin-bottom: 4px;">Prenez en photo ou importez une image nette (JPG/PNG) de votre ordonnance.</p>
+
+          <button type="button" id="ocr-btn-camera" class="btn btn--primary btn--block">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
             Prendre une photo
           </button>
           <input type="file" id="ocr-input-camera" accept="image/*" capture="environment" style="display: none;">
-          
-          <button id="ocr-btn-gallery" class="btn btn--secondary btn--block">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
-            Importer un fichier
+
+          <button type="button" id="ocr-btn-gallery" class="btn btn--secondary btn--block">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+            Importer une photo (JPG / PNG)
           </button>
-          <input type="file" id="ocr-input-gallery" accept="image/*,application/pdf" style="display: none;">
+          <input type="file" id="ocr-input-gallery" accept="image/*" style="display: none;">
         </div>
       </div>
       <div id="ocr-backdrop" style="position: absolute; inset: 0; z-index: -1; background: rgba(0,0,0,0.5);"></div>
@@ -466,7 +484,7 @@
     <!-- ════════════════════════════════════════════════════════
          DETAIL PHARMACY MODAL
          ════════════════════════════════════════════════════════ -->
-    <div id="detail-modal" class="modal-overlay">
+    <div id="detail-modal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="detail-name">
       <div id="detail-backdrop" style="position: absolute; inset: 0; z-index: -1;"></div>
       <div class="modal-content" style="max-width: 440px;">
         <div class="modal-header">
@@ -474,8 +492,8 @@
             <h3 id="detail-name" style="margin: 0; font-size: 17px; font-weight: 800; color: #fff;">Pharmacie</h3>
             <div id="detail-badge" style="margin-top: 4px;"></div>
           </div>
-          <button type="button" class="btn btn--icon" id="close-detail-modal" aria-label="Fermer">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          <button type="button" class="btn btn--icon" id="close-detail-modal" aria-label="Fermer la fiche pharmacie">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
           </button>
         </div>
         <div class="modal-body" style="padding: 16px 20px 22px;">
@@ -506,37 +524,69 @@
       </div>
     </div>
 
-    <div class="toast-container">
-      <div id="toast" class="toast toast--success"><span id="toast-message"></span></div>
+    <!-- ════════════════════════════════════════════════════════
+         LEGAL / PRIVACY POLICY & CGU MODAL
+         ════════════════════════════════════════════════════════ -->
+    <div id="legal-modal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="legal-modal-title">
+      <div id="legal-backdrop" style="position: absolute; inset: 0; z-index: -1;"></div>
+      <div class="modal-content" style="max-width: 540px;">
+        <div class="modal-header">
+          <h3 id="legal-modal-title" style="margin:0; font-size:16px; font-weight:800; color:#38bdf8;">🔒 Politique de confidentialité &amp; CGU</h3>
+          <button type="button" class="btn btn--icon" id="close-legal-modal" aria-label="Fermer la politique de confidentialité">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          </button>
+        </div>
+        <div class="modal-body" style="padding: 16px 20px 22px; font-size: 12.5px; line-height: 1.55; color: #cbd5e1; max-height: 70vh; overflow-y: auto; text-align: left;">
+          <h4 style="color:#fff; margin:0 0 6px;">1. Données collectées et finalités</h4>
+          <p style="margin:0 0 10px;">
+            Pharma-Garde collecte uniquement les données nécessaires à la mise en relation avec les pharmacies, médecins ONMC et établissements de santé : position GPS (recherche de proximité), liste des médicaments recherchés, numéro Mobile Money (MTN MoMo / Orange Money pour les paiements Pass 24h et téléconsultations), et informations médicales saisies volontairement (symptômes, allergies, Carnet Médical).
+          </p>
+          <h4 style="color:#fff; margin:0 0 6px;">2. Prestataires et transferts techniques</h4>
+          <ul style="margin:0 0 10px; padding-left:18px;">
+            <li><strong>Supabase (PostgreSQL / Auth / Realtime)</strong> : hébergement sécurisé des demandes, réservations, téléconsultations et carnets médicaux avec contrôle d'accès par ligne (RLS).</li>
+            <li><strong>NotchPay</strong> : traitement sécurisé des paiements Mobile Money (100 FCFA Pass 24h ; 2 600 FCFA téléconsultation encaissés par la plateforme dont 2 500 FCFA reversés au médecin).</li>
+            <li><strong>OpenStreetMap / Nominatim / Overpass / OSRM</strong> : affichage de la carte, nom du quartier (coordonnées arrondies à ~110 m) et calcul d'itinéraire routier.</li>
+          </ul>
+          <h4 style="color:#fff; margin:0 0 6px;">3. Avertissement médical &amp; Urgences</h4>
+          <p style="margin:0 0 10px;">
+            Pharma-Garde est un outil d'orientation et de mise en relation ; l'application ne remplace pas un examen clinique en urgence. En cas d'urgence vitale (détresse respiratoire, douleur thoracique, hémorragie, perte de connaissance), appelez immédiatement les secours (SAMU 119 / Pompiers 118) ou rendez-vous aux urgences les plus proches. Les résultats d'analyses affichés doivent toujours être interprétés par un médecin ou biologiste.
+          </p>
+          <h4 style="color:#fff; margin:0 0 6px;">4. Conservation &amp; Vos droits</h4>
+          <p style="margin:0;">
+            Les recherches en pharmacie expirent automatiquement au bout de 2 heures, les codes de retrait après 60 minutes, et les partages temporaires du Carnet Médical sont révocables à tout moment en 1 clic. Sur un téléphone partagé, verrouillez votre Carnet par PIN et effacez votre historique local après usage. Contact support : <a href="mailto:Capbioconsulting@gmail.com" style="color:#38bdf8;">Capbioconsulting@gmail.com</a>.
+          </p>
+        </div>
+      </div>
+    </div>
+
+    <div class="toast-container" aria-live="polite" aria-atomic="true">
+      <div id="toast" class="toast toast--success" role="status"><span id="toast-message"></span></div>
     </div>
 
   </div>
 
-  <!-- Scripts (Versions CDN figées) -->
-  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
-  <!-- Tesseract (OCR ordonnance) est chargé à la demande par js/client/app.js -->
-  <script src="js/core/supabaseClient.js?v=12.0"></script>
-  <script src="js/shared/network.js?v=12.0"></script>
-  <script src="js/data/medicines.js?v=21.0"></script>
-  <script src="js/data/pharmacies.js?v=12.0"></script>
-  <script src="js/shared/pro-geolocation.js?v=15.1"></script>
-  <script src="js/core/core.js?v=18.0"></script>
-  <script src="js/core/i18n.js?v=15.0"></script>
-  <script src="js/core/geolocation.js?v=12.0"></script>
-  <script src="js/client/location-intel.js?v=12.0"></script>
-  <script src="js/client/pharmacy-service.js?v=21.0"></script>
-  <script src="js/client/payment.js?v=21.0"></script>
-  <script src="js/shared/pg-share.js?v=13.0"></script>
-  <script src="js/shared/push-notifications.js?v=18.0"></script>
-  <script src="js/shared/admin-portal.js?v=21.0"></script>
-  <script src="js/shared/patient-dmp.js?v=19.0"></script>
-  <script src="js/medecin/store.js?v=21.0"></script>
-  <script src="js/etablissement/store.js?v=13.0"></script>
-  <script src="js/client/patient-pro.js?v=15.1"></script>
-  <script src="js/client/patient-dmp-ui.js?v=13.0"></script>
-  <script src="js/client/patient-care.js?v=16.0"></script>
-  <script src="js/client/app.js?v=21.0"></script>
+  <!-- Scripts Tiers (Versions figées + intégrité SRI SHA-384 ; html2pdf & Tesseract chargés à la demande) -->
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha384-cxOPjt7s7Iz04uaHJceBmS+qpjv2JkIHNVcuOrM+YHwZOmJGBXI00mdUXEq65HTH" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js" integrity="sha384-GFr3yTh5lJznCbZfpTtXnwboFsxqtTQoeTZCRHhE0579KrRmlCzen5AA8ohaB5ug" crossorigin="anonymous"></script>
+
+  <!-- Core & Espace Patient (medecin/store.js, etablissement/store.js, html2pdf et admin-portal.js chargés à la demande) -->
+  <script src="js/core/supabaseClient.js?v=22.0"></script>
+  <script src="js/shared/network.js?v=22.0"></script>
+  <script src="js/data/medicines.js?v=22.0"></script>
+  <script src="js/data/pharmacies.js?v=22.0"></script>
+  <script src="js/shared/pro-geolocation.js?v=22.0"></script>
+  <script src="js/core/core.js?v=22.0"></script>
+  <script src="js/core/i18n.js?v=22.0"></script>
+  <script src="js/core/geolocation.js?v=22.0"></script>
+  <script src="js/client/location-intel.js?v=22.0"></script>
+  <script src="js/client/pharmacy-service.js?v=22.0"></script>
+  <script src="js/client/payment.js?v=22.0"></script>
+  <script src="js/shared/pg-share.js?v=22.0"></script>
+  <script src="js/shared/push-notifications.js?v=22.0"></script>
+  <script src="js/shared/patient-dmp.js?v=22.0"></script>
+  <script src="js/client/patient-pro.js?v=22.0"></script>
+  <script src="js/client/patient-dmp-ui.js?v=22.0"></script>
+  <script src="js/client/patient-care.js?v=22.0"></script>
+  <script src="js/client/app.js?v=22.0"></script>
 </body>
 </html>

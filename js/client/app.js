@@ -315,8 +315,93 @@ const App = (() => {
     loadActiveRequests();
   }
 
+  // ── Chargement différé à la demande : html2pdf (905 Ko, SRI SHA-384) & Portail Admin ──
+  let html2pdfPromise = null;
+  function loadHtml2Pdf() {
+    if (typeof window.html2pdf === 'function') return Promise.resolve();
+    if (!html2pdfPromise) {
+      html2pdfPromise = new Promise((resolve) => {
+        const s = document.createElement('script');
+        s.src = 'https://cdn.jsdelivr.net/npm/html2pdf.js@0.10.1/dist/html2pdf.bundle.min.js';
+        s.integrity = 'sha384-Yv5O+t3uE3hunW8uyrbpPW3iw6/5/Y7HitWJBLgqfMoA36NogMmy+8wWZMpn3HWc';
+        s.crossOrigin = 'anonymous';
+        s.onload = () => resolve();
+        s.onerror = () => { html2pdfPromise = null; resolve(); };
+        document.head.appendChild(s);
+      });
+    }
+    return html2pdfPromise;
+  }
+  window.PGLoadHtml2Pdf = loadHtml2Pdf;
+
+  let adminPortalPromise = null;
+  function loadAdminPortal() {
+    if (window.PGAdmin) return Promise.resolve(window.PGAdmin);
+    if (!adminPortalPromise) {
+      adminPortalPromise = new Promise((resolve) => {
+        if (!document.querySelector('link[href*="admin-portal.css"]')) {
+          const l = document.createElement('link');
+          l.rel = 'stylesheet';
+          l.href = 'css/admin-portal.css?v=22.0';
+          document.head.appendChild(l);
+        }
+        const s = document.createElement('script');
+        s.src = 'js/shared/admin-portal.js?v=22.0';
+        s.onload = () => resolve(window.PGAdmin || null);
+        s.onerror = () => { adminPortalPromise = null; resolve(null); };
+        document.head.appendChild(s);
+      });
+    }
+    return adminPortalPromise;
+  }
+
   // ── Event Bindings ─────────────────────────────────────
   function bindEvents() {
+    // Portail Admin : chargé UNIQUEMENT à la demande (session admin active, ?admin=1 ou Ctrl+Shift+A)
+    try {
+      const hasAdminSess = !!sessionStorage.getItem('pharmagarde_admin_session_v13');
+      const wantsAdmin = typeof location !== 'undefined' && /[?&]admin=1\b/.test(location.search || '');
+      if (hasAdminSess || wantsAdmin) loadAdminPortal();
+    } catch (e) {}
+    document.addEventListener('keydown', (e) => {
+      if (e.ctrlKey && e.shiftKey && String(e.key || '').toLowerCase() === 'a') {
+        if (!window.PGAdmin) {
+          e.preventDefault();
+          loadAdminPortal().then((adm) => { if (adm && typeof adm.openUnlockModal === 'function') adm.openUnlockModal(); });
+        }
+      }
+    });
+
+    // Liens d'accès aux autres espaces (nettoie proprement l'ancienne session avant navigation)
+    $$('[data-clear-session]').forEach((link) => {
+      link.addEventListener('click', () => {
+        const key = link.getAttribute('data-clear-session');
+        if (!key) return;
+        try { sessionStorage.removeItem(key); localStorage.removeItem(key); } catch (e) {}
+      });
+    });
+
+    // Actions rapides écran d'accueil (zéro onclick inline)
+    const btnShare = $('#btn-open-share-modal');
+    const btnQr = $('#btn-open-qr-modal');
+    const btnInstall = $('#btn-welcome-install');
+    if (btnShare) btnShare.addEventListener('click', () => { if (window.PharmaShare) PharmaShare.openModal('share'); });
+    if (btnQr) btnQr.addEventListener('click', () => { if (window.PharmaShare) PharmaShare.openModal('qr'); });
+    if (btnInstall) btnInstall.addEventListener('click', () => { if (window.PharmaShare) PharmaShare.promptInstall(); });
+
+    // Bouton Accueil dans l'en-tête (recentrage propre sans recharger la page entière)
+    const btnHomeHeader = $('#btn-home-header');
+    if (btnHomeHeader) btnHomeHeader.addEventListener('click', goHome);
+
+    // Politique de confidentialité & CGU
+    document.addEventListener('click', (e) => {
+      if (e.target.closest('[data-open-legal]')) openLegalModal();
+    });
+    const legalClose = $('#close-legal-modal');
+    const legalBackdrop = $('#legal-backdrop');
+    if (legalClose) legalClose.addEventListener('click', () => closeLegalModal());
+    if (legalBackdrop) legalBackdrop.addEventListener('click', () => closeLegalModal());
+
     // Welcome screen Client choice
     const btnClient = $('#btn-espace-client');
     if (btnClient) {
@@ -325,7 +410,7 @@ const App = (() => {
         showLocationModal();
         const pharmBtn = document.querySelector('.pharmacist-btn');
         if (pharmBtn) pharmBtn.style.display = 'none';
-        restoreClientSessionAndRefresh(true);
+        restoreClientSessionAndRefresh(true, true);
       });
     }
 
@@ -335,20 +420,12 @@ const App = (() => {
       btnGps.addEventListener('click', handleGPSRequest);
     }
 
-    // Navigation buttons
-    const navBack = $('#nav-back');
-    const navForward = $('#nav-forward');
-    const navHome = $('#nav-home');
-    if (navBack) navBack.addEventListener('click', goBack);
-    if (navForward) navForward.addEventListener('click', goForward);
-    if (navHome) navHome.addEventListener('click', goHome);
-
     // Radius pills
     $$('.radius-pill').forEach(pill => {
       pill.addEventListener('click', () => {
         $$('.radius-pill').forEach(p => p.classList.remove('active'));
         pill.classList.add('active');
-        currentRadius = parseInt(pill.dataset.radius);
+        currentRadius = parseInt(pill.dataset.radius, 10);
         const pos = Geolocation.getPosition();
         if (pos && leafletMap) {
           drawRadiusCircle(pos, currentRadius);
@@ -366,10 +443,6 @@ const App = (() => {
     // Camera/Ordonnance button
     const cameraBtn = document.getElementById('btn-ordonnance');
     if (cameraBtn) cameraBtn.addEventListener('click', openOCRModal);
-
-    // Demo button
-    const demoBtn = $('#demo-btn');
-    if (demoBtn) demoBtn.addEventListener('click', openDemoModal);
 
     // Search modal
     const searchClose = document.getElementById('close-search-modal');
@@ -510,40 +583,6 @@ const App = (() => {
       });
     }
 
-    // Settings
-    const settingsOpen = $('#settings-open');
-    const settingsClose = $('#settings-close');
-    const settingsBackdrop = $('#settings-backdrop');
-    if (settingsOpen) settingsOpen.addEventListener('click', openSettings);
-    if (settingsClose) settingsClose.addEventListener('click', closeSettings);
-    if (settingsBackdrop) settingsBackdrop.addEventListener('click', closeSettings);
-
-    // Settings: radius change
-    const settingsRadius = $('#settings-radius');
-    if (settingsRadius) {
-      settingsRadius.addEventListener('change', (e) => {
-        currentRadius = parseInt(e.target.value);
-        $$('.radius-pill').forEach(p => {
-          p.classList.toggle('active', parseInt(p.dataset.radius) === currentRadius);
-        });
-        updatePharmacies();
-      });
-    }
-
-    // Settings: city change
-    const settingsCity = $('#settings-city');
-    if (settingsCity) {
-      settingsCity.addEventListener('change', (e) => {
-        const city = e.target.value;
-        if (CITIES_AND_QUARTERS[city]) {
-          const center = CITIES_AND_QUARTERS[city].center;
-          Geolocation.setPosition(center.lat, center.lng);
-          setupMapWithPosition(center);
-          showToast(`📍 Position changée : ${city}`, 'success');
-        }
-      });
-    }
-
     // Detail modal
     const detailBackdrop = $('#detail-backdrop');
     const detailClose = $('#close-detail-modal');
@@ -655,16 +694,6 @@ const App = (() => {
       });
     }
 
-    // Toggle switches
-    $$('.toggle').forEach(toggle => {
-      toggle.addEventListener('click', () => {
-        toggle.classList.toggle('active');
-        if (toggle.id === 'toggle-closed') {
-          updatePharmacies();
-        }
-      });
-    });
-
     // Garde button
     const btnGarde = document.getElementById('btn-garde');
     if (btnGarde) btnGarde.addEventListener('click', () => {
@@ -679,24 +708,6 @@ const App = (() => {
 
     // OCR modal
     setupOCRModal();
-
-    // Insurance modal
-    setupInsuranceModal();
-
-    // Demo modal
-    const demoClose = $('#demo-close');
-    const demoBackdrop = $('#demo-backdrop');
-    if (demoClose) demoClose.addEventListener('click', closeDemoModal);
-    if (demoBackdrop) {
-      demoBackdrop.addEventListener('click', (e) => {
-        if (e.target === demoBackdrop) closeDemoModal();
-      });
-    }
-
-    const demoPrev = $('#demo-prev');
-    const demoNext = $('#demo-next');
-    if (demoPrev) demoPrev.addEventListener('click', () => navigateDemo(-1));
-    if (demoNext) demoNext.addEventListener('click', () => navigateDemo(1));
   }
 
   // ── Location Modal ─────────────────────────────────────
@@ -971,6 +982,12 @@ const App = (() => {
         updatePharmacies();
         return;
       }
+      if (action === 'sort-mode') {
+        if (window.PGPatientPro && typeof PGPatientPro.setSortMode === 'function') {
+          PGPatientPro.setSortMode(actionEl.getAttribute('data-sort-mode'));
+        }
+        return;
+      }
     }
 
     // 2. Clic / clavier sur la carte pharmacie -> fiche détail
@@ -1193,66 +1210,6 @@ const App = (() => {
         <button type="button" class="remove-tag" data-remove-idx="${i}" aria-label="Retirer ${escapeHtml(med)}" style="background:none; border:none; color:inherit; cursor:pointer; padding:0 2px; font:inherit;">✕</button>
       </span>
     `).join('');
-  }
-
-  // ── Insurance Modal ────────────────────────────────────
-  function setupInsuranceModal() {
-    const btnYes = $('#ins-btn-yes');
-    const btnNo = $('#ins-btn-no');
-    const btnBack = $('#ins-btn-back');
-    const btnConfirm = $('#ins-btn-confirm');
-    const backdrop = $('#insurance-backdrop');
-
-    if (btnYes) {
-      btnYes.addEventListener('click', () => {
-        $('#insurance-step-1').style.display = 'none';
-        $('#insurance-step-2').style.display = 'flex';
-      });
-    }
-
-    if (btnNo) {
-      btnNo.addEventListener('click', () => {
-        insuranceName = null;
-        closeInsuranceModal();
-        proceedToPayment();
-      });
-    }
-
-    if (btnBack) {
-      btnBack.addEventListener('click', () => {
-        $('#insurance-step-2').style.display = 'none';
-        $('#insurance-step-1').style.display = 'flex';
-      });
-    }
-
-    if (btnConfirm) {
-      btnConfirm.addEventListener('click', () => {
-        const nameInput = $('#insurance-name-input');
-        insuranceName = nameInput ? nameInput.value.trim() : null;
-        closeInsuranceModal();
-        proceedToPayment();
-      });
-    }
-
-    if (backdrop) {
-      backdrop.addEventListener('click', (e) => {
-        if (e.target === backdrop) closeInsuranceModal();
-      });
-    }
-  }
-
-  function showInsuranceModal() {
-    const modal = $('#insurance-modal');
-    if (modal) {
-      modal.style.display = 'flex';
-      $('#insurance-step-1').style.display = 'flex';
-      $('#insurance-step-2').style.display = 'none';
-    }
-  }
-
-  function closeInsuranceModal() {
-    const modal = $('#insurance-modal');
-    if (modal) modal.style.display = 'none';
   }
 
   // ── Session UI Synchronization ─────────────────────────
@@ -1845,7 +1802,7 @@ const App = (() => {
     // Sort responses: newer requests first, then by creation date of the response
     const userPosNow = Geolocation.getPosition();
     const decoratedResponses = (window.PGPatientPro && typeof PGPatientPro.sortResponses === 'function')
-      ? PGPatientPro.sortResponses(realResponses, userPosNow, findPharmacy)
+      ? PGPatientPro.sortResponses(realResponses, userPosNow, findPharmacy, { hasInsurance: Boolean(insuranceName) })
       : [...realResponses].sort((a, b) => {
           const aReqIdx = activeRequestIds.indexOf(a.request_id);
           const bReqIdx = activeRequestIds.indexOf(b.request_id);
@@ -1853,8 +1810,8 @@ const App = (() => {
           return new Date(b.created_at) - new Date(a.created_at);
         }).map(r => ({ resp: r, meta: null }));
 
-    const comparatorBar = (window.PGPatientPro && typeof PGPatientPro.renderComparatorBar === 'function' && decoratedResponses.length > 0)
-      ? PGPatientPro.renderComparatorBar(decoratedResponses.length)
+    const comparatorBar = (window.PGPatientPro && typeof PGPatientPro.renderComparatorBar === 'function' && realResponses.length > 0)
+      ? PGPatientPro.renderComparatorBar(decoratedResponses.length, realResponses.length)
       : '';
 
     // Multi-request header bar if more than 1 search request active
@@ -2345,6 +2302,7 @@ const App = (() => {
       tesseractPromise = new Promise((resolve) => {
         const s = document.createElement('script');
         s.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';
+        s.integrity = 'sha384-GJqSu7vueQ9qN0E9yLPb3Wtpd7OrgK8KmYzC8T1IysG1bcvxvIO4qtYR/D3A991F';
         s.crossOrigin = 'anonymous';
         s.onload = () => resolve();
         s.onerror = () => { tesseractPromise = null; resolve(); };
@@ -2421,63 +2379,19 @@ const App = (() => {
     }
   }
 
-  // ── Demo Modal ─────────────────────────────────────────
-  function initDemoSlides() {
-    const container = $('#demo-slides');
-    if (!container) return;
-
-    container.innerHTML = DEMO_SLIDES.map((slide, i) => `
-      <div class="demo-slide ${i === 0 ? 'active' : ''}" data-slide="${i}">
-        <div class="demo-slide-icon">${slide.icon}</div>
-        <h3>${slide.title}</h3>
-        <p>${slide.desc}</p>
-      </div>
-    `).join('');
-  }
-
-  function openDemoModal() {
-    const modal = $('#demo-modal');
+  // ── Legal / Privacy Policy Modal ───────────────────────
+  function openLegalModal() {
+    const modal = $('#legal-modal');
     if (modal) {
       modal.classList.add('active');
-      pushModalHistory('demo');
-      demoSlideIndex = 0;
-      updateDemoSlide();
+      pushModalHistory('legal');
     }
   }
 
-  function closeDemoModal(fromPopState) {
-    const modal = $('#demo-modal');
+  function closeLegalModal(fromPopState) {
+    const modal = $('#legal-modal');
     if (modal) modal.classList.remove('active');
-    if (!fromPopState) removeModalFromStack('demo');
-  }
-
-  function navigateDemo(direction) {
-    demoSlideIndex += direction;
-    if (demoSlideIndex < 0) demoSlideIndex = 0;
-    if (demoSlideIndex >= DEMO_SLIDES.length) demoSlideIndex = DEMO_SLIDES.length - 1;
-    updateDemoSlide();
-  }
-
-  function updateDemoSlide() {
-    $$('.demo-slide').forEach((slide, i) => {
-      slide.classList.toggle('active', i === demoSlideIndex);
-    });
-    
-    const progress = $('#demo-progress');
-    if (progress) progress.textContent = `${demoSlideIndex + 1} / ${DEMO_SLIDES.length}`;
-
-    const prevBtn = $('#demo-prev');
-    const nextBtn = $('#demo-next');
-    if (prevBtn) prevBtn.disabled = demoSlideIndex === 0;
-    if (nextBtn) {
-      if (demoSlideIndex === DEMO_SLIDES.length - 1) {
-        nextBtn.textContent = '✓ Terminé';
-        nextBtn.onclick = closeDemoModal;
-      } else {
-        nextBtn.textContent = 'Suivant →';
-        nextBtn.onclick = () => navigateDemo(1);
-      }
-    }
+    if (!fromPopState) removeModalFromStack('legal');
   }
 
   // ── Detail Modal ───────────────────────────────────────
@@ -2736,21 +2650,6 @@ const App = (() => {
     return pharmaciesInRadius.find(p => String(p.id) === key) || null;
   }
 
-  // ── Settings ───────────────────────────────────────────
-  function openSettings() {
-    const modal = $('#settings-modal');
-    if (modal) {
-      modal.classList.add('active');
-      pushModalHistory('settings');
-    }
-  }
-
-  function closeSettings(fromPopState) {
-    const modal = $('#settings-modal');
-    if (modal) modal.classList.remove('active');
-    if (!fromPopState) removeModalFromStack('settings');
-  }
-
   // ── Navigation & Historique Modales (Bouton Retour Android / PWA) ──
   function pushModalHistory(modalName) {
     if (!modalName || modalStack[modalStack.length - 1] === modalName) return;
@@ -2774,46 +2673,31 @@ const App = (() => {
     try {
       if (top === 'search') closeSearchModal(true);
       else if (top === 'detail') closeDetail(true);
-      else if (top === 'settings') closeSettings(true);
       else if (top === 'ocr') closeOCRModal(true);
-      else if (top === 'demo') closeDemoModal(true);
+      else if (top === 'legal') closeLegalModal(true);
     } finally {
       handlingPopState = false;
     }
-  }
-
-  function goBack() {
-    if (modalStack.length > 0) {
-      handlePopState();
-      return;
-    }
-    if (window.history && window.history.length > 1) {
-      window.history.back();
-    }
-  }
-
-  function goForward() {
-    if (window.history) window.history.forward();
   }
 
   function goHome() {
     modalStack = [];
     closeSearchModal(true);
     closeDetail(true);
-    closeSettings(true);
-    closeDemoModal(true);
     closeOCRModal(true);
-    closeInsuranceModal();
+    closeLegalModal(true);
 
-    // Recenter map
+    // Revenir à l'onglet Pharmacies et recentrer la carte (sans recharger la page entière)
+    if (window.PGPatientCare && typeof PGPatientCare.switchMode === 'function') {
+      PGPatientCare.switchMode('pharmacies');
+    }
     recenterOnUser();
     clearRoute();
 
-    // Expand bottom sheet
     const sheet = $('#bottom-sheet');
     if (sheet) sheet.classList.remove('collapsed');
 
-    showToast('🏠 Retour à l\'accueil', 'success');
+    showToast('🏠 Carte recentrée', 'success');
   }
 
   // ── Bottom Sheet ───────────────────────────────────────

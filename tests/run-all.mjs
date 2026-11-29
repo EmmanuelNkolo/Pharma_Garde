@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Pharma-Garde v20.0 — Suite de Tests Automatisés Complète (10 Suites, Zéro Dépendance)
+ * Pharma-Garde v22.0 — Suite de Tests Automatisés Complète (12 Suites, Zéro Dépendance)
  * ────────────────────────────────────────────────────────────────────────────────────
  * Exécutable localement (`node tests/run-all.mjs`) et dans GitHub Actions CI.
  */
@@ -105,6 +105,9 @@ function makeSandbox(extra = {}) {
     document: doc,
     location: { pathname: '/index.html', hostname: 'pharma-garde.vercel.app', origin: 'https://pharma-garde.vercel.app', search: '', href: 'https://pharma-garde.vercel.app/index.html' },
     navigator: { userAgent: 'PharmaGardeCI' },
+    addEventListener(ev, fn) { (listeners['win:' + ev] = listeners['win:' + ev] || []).push(fn); },
+    removeEventListener() {},
+    dispatchEvent(evt) { (listeners['win:' + evt.type] || []).forEach((fn) => fn(evt)); return true; },
     CustomEvent: class CustomEvent { constructor(t, o) { this.type = t; this.detail = o && o.detail; } },
     ...extra
   };
@@ -114,7 +117,7 @@ function makeSandbox(extra = {}) {
   return vm.createContext(win);
 }
 
-console.log('🧪 Pharma-Garde v20.0 — Suite de Tests Automatisés\n');
+console.log('🧪 Pharma-Garde v22.0 — Suite de Tests Automatisés\n');
 
 // ════════════════════════════════════════════════════════════════
 // SUITE 1 — Syntaxe JS de tous les scripts du dépôt
@@ -167,7 +170,11 @@ for (const page of htmlPages) {
   }
   assert(dups.length === 0, `${page} has no duplicate IDs (found: ${dups.join(', ')})`);
   assert(html.includes('js/core/i18n.js'), `${page} loads i18n.js`);
-  assert(html.includes('js/shared/admin-portal.js'), `${page} loads admin-portal.js`);
+  if (page === 'index.html') {
+    assert(!html.includes('js/shared/admin-portal.js'), 'index.html defers admin-portal.js (lazy-loaded on demand only)');
+  } else {
+    assert(html.includes('js/shared/admin-portal.js'), `${page} loads admin-portal.js`);
+  }
   assert(html.includes('js/shared/push-notifications.js'), `${page} loads push-notifications.js`);
   assert(html.includes('css/pro-polish-v15.css'), `${page} loads pro-polish-v15.css`);
 }
@@ -583,10 +590,10 @@ console.log('▶ Suite 8 : Rotation PWA, Anti-Coupure UI & Connexions Comptes (6
 // ════════════════════════════════════════════════════════════════
 console.log('▶ Suite 9 : Audit Sécurité v19.0 (RLS SQL, CSPRNG, Edge Functions, CSP & SW)');
 {
-  // 1. Service Worker v21.0 : couverture 100% CSS + JS, allSettled, fallback HTML strict
+  // 1. Service Worker v22.0 : couverture 100% CSS + JS, allSettled, fallback HTML strict
   const swText = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
-  assert(swText.includes('Service Worker v21.0') && !swText.includes('Service Worker v6'), 'sw.js header version matches v21.0 (no stale v6 comment)');
-  assert(swText.includes("const CACHE_NAME = 'pharma-garde-v21.0'"), 'sw.js CACHE_NAME is pharma-garde-v21.0');
+  assert(swText.includes('Service Worker v22.0') && !swText.includes('Service Worker v6'), 'sw.js header version matches v22.0 (no stale v6 comment)');
+  assert(swText.includes("const CACHE_NAME = 'pharma-garde-v22.0'"), 'sw.js CACHE_NAME is pharma-garde-v22.0');
   assert(swText.includes('Promise.allSettled('), 'sw.js uses Promise.allSettled for resilient precaching');
   assert(swText.includes('isNavigation') && swText.includes('status: 503'), 'sw.js restricts /index.html offline fallback to HTML navigations only');
 
@@ -817,6 +824,158 @@ console.log('▶ Suite 11 : Durcissement Espace Client v21.0 (SQL, Paiement, Pha
   vm.runInContext(fs.readFileSync(path.join(ROOT, 'js/data/medicines.js'), 'utf8'), medCtx);
   assert(Array.isArray(medCtx.COMMON_MEDICATIONS) && medCtx.COMMON_MEDICATIONS.length >= 60, 'medicines.js exports COMMON_MEDICATIONS for autocomplete & OCR');
   assert(medCtx.MEDICINE_ALIASES && Array.isArray(medCtx.MEDICINE_ALIASES.paracetamol), 'medicines.js exports DCI/brand MEDICINE_ALIASES');
+}
+
+// ════════════════════════════════════════════════════════════════
+// SUITE 12 — Audit Espace Client Phase 2 : index.html, patient-care,
+//            patient-pro, patient-dmp-ui, location-intel & SQL DMP (v22.0)
+// ════════════════════════════════════════════════════════════════
+console.log('▶ Suite 12 : Audit Espace Client Phase 2 v22.0 (SRI, Lazy-Load, XSS, Démos, Comparateur, SOS, DMP & Géo)');
+{
+  // 1. Migration SQL v22 : redeem_dmp_share_code durcie (rôle DB, rate-limit, minimisation métadonnées)
+  const sqlV22Path = path.join(ROOT, 'supabase/sql/supabase_schema_v22_dmp_share_hardening.sql');
+  assert(fs.existsSync(sqlV22Path), 'SQL v22 DMP share hardening migration exists');
+  const sqlV22 = fs.readFileSync(sqlV22Path, 'utf8');
+  assert(sqlV22.includes('public.redeem_dmp_share_code') && sqlV22.includes('NOT_A_HEALTH_PRO'), 'SQL v22 resolves real health professional role from DB tables');
+  assert(sqlV22.includes('dmp_redeem:') && sqlV22.includes('RATE_LIMITED'), 'SQL v22 enforces persistent DB rate-limiting on redeem_dmp_share_code');
+  assert(sqlV22.includes('v_share_clinical') && sqlV22.includes('v_share_emergency'), 'SQL v22 minimizes returned patient metadata according to allowed_categories');
+
+  // 2. index.html : SRI SHA-384, OG absolus, preconnect gstatic, lazy-load, accessibilité, OCR images only, zéro onclick
+  const idxHtml = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+  assert(idxHtml.includes('integrity="sha384-sHL9NAb7lN7rfvG5lfHpm643Xkcjzp4jFvuavGOndn6pjVqS6ny56CAt3nsEVT4H"'), 'index.html locks Leaflet CSS with SHA-384 SRI');
+  assert(idxHtml.includes('integrity="sha384-cxOPjt7s7Iz04uaHJceBmS+qpjv2JkIHNVcuOrM+YHwZOmJGBXI00mdUXEq65HTH"'), 'index.html locks Leaflet JS with SHA-384 SRI');
+  assert(idxHtml.includes('integrity="sha384-GFr3yTh5lJznCbZfpTtXnwboFsxqtTQoeTZCRHhE0579KrRmlCzen5AA8ohaB5ug"'), 'index.html locks Supabase JS with SHA-384 SRI');
+  assert(idxHtml.includes('content="https://pharma-garde.vercel.app/icon-512.png"'), 'index.html uses absolute og:image/twitter:image URLs');
+  assert(idxHtml.includes('href="https://fonts.gstatic.com" crossorigin'), 'index.html preconnects fonts.gstatic.com');
+  assert(!idxHtml.includes('html2pdf.bundle.min.js') && !idxHtml.includes('js/medecin/store.js') && !idxHtml.includes('js/etablissement/store.js'), 'index.html lazy-loads html2pdf and Pro stores on demand');
+  assert(idxHtml.includes('id="legal-modal"') && idxHtml.includes('role="dialog"') && idxHtml.includes('aria-live="polite"'), 'index.html includes privacy policy modal and ARIA roles/live regions');
+  assert(idxHtml.includes('id="patient-hub-tabs"') && idxHtml.includes('id="patient-pro-strip"'), 'index.html renders static hub tabs & persistent SOS strip (zero CLS)');
+  assert(!idxHtml.includes('application/pdf') && !idxHtml.includes('id="ocr-camera-input"') && !idxHtml.includes('id="search-step-4"') && !idxHtml.includes('id="responses-list"'), 'index.html restricts OCR picker to images and drops unused dead DOM');
+  assert(!/\sonclick\s*=/i.test(idxHtml), 'index.html has ZERO inline onclick attributes');
+
+  // 3. Zéro inline onclick/onchange dans les 4 contrôleurs JS client
+  for (const rel of ['js/client/app.js', 'js/client/patient-care.js', 'js/client/patient-pro.js', 'js/client/patient-dmp-ui.js']) {
+    const code = fs.readFileSync(path.join(ROOT, rel), 'utf8').replace(/\/\/.*/g, '');
+    assert(!/\sonclick\s*=\s*["']/i.test(code), `${rel} has ZERO inline onclick handlers`);
+    assert(!/\sonchange\s*=\s*["']/i.test(code), `${rel} has ZERO inline onchange handlers`);
+  }
+
+  // 4. Runtime location-intel.js : LRU borné, arrondi 3 décimales + langue, cache négatif
+  const locCtx = makeSandbox();
+  vm.runInContext(fs.readFileSync(path.join(ROOT, 'js/client/location-intel.js'), 'utf8'), locCtx);
+  assert(locCtx.PGLocation && typeof locCtx.PGLocation.pruneLocCache === 'function', 'location-intel.js exports PGLocation.pruneLocCache');
+  for (let i = 0; i < 22; i++) {
+    locCtx.localStorage.setItem('pg_loc_test_' + i, JSON.stringify({ ts: Date.now() - (22 - i) * 1000, data: { x: i } }));
+  }
+  locCtx.PGLocation.pruneLocCache(15);
+  let locKeys = 0;
+  for (let i = 0; i < locCtx.localStorage.length; i++) {
+    if (String(locCtx.localStorage.key(i)).startsWith('pg_loc_')) locKeys++;
+  }
+  assert(locKeys <= 15, `location-intel.js caps pg_loc_* cache entries to <= 15 (got ${locKeys})`);
+  const locSrc = fs.readFileSync(path.join(ROOT, 'js/client/location-intel.js'), 'utf8');
+  assert(locSrc.includes('toFixed(3)') && locSrc.includes('negCache') && locSrc.includes('NOMINATIM_MIN_GAP_MS'), 'location-intel.js rounds coords to 3 decimals, throttles Nominatim & uses negative cache');
+
+  // 5. Runtime patient-pro.js : comparateur honnête (pas de 2200F inventé, 0-stock en dernier, poids assurance), SOS instantané, date locale & .ics
+  const proCtx = makeSandbox();
+  proCtx.sessionStorage.setItem('pg_last_fix', JSON.stringify({ lat: 4.05, lng: 9.70 }));
+  proCtx.localStorage.setItem('pg_reg_pharmacies', JSON.stringify([
+    { id: 'p1', name: 'Pharmacie de Garde Akwa', isRegistered: true, isOnDuty: true, lat: 4.052, lng: 9.701, phone: '677001122', address: 'Akwa' }
+  ]));
+  vm.runInContext(fs.readFileSync(path.join(ROOT, 'js/client/patient-pro.js'), 'utf8'), proCtx);
+  const scoredNoPrice = proCtx.PGPatientPro.scoreResponse(
+    { pharmacy_id: 'p1', pharmacy_name: 'Ph A', medicines_status: { 'Paracétamol': 'en_stock' } },
+    { lat: 4.05, lng: 9.70 },
+    null,
+    { hasInsurance: false }
+  );
+  assert(scoredNoPrice.hasPrice === false && scoredNoPrice.estimatedPrice === null, 'patient-pro.js never invents 2200 FCFA when pharmacy omits price');
+  const scoredInsOff = proCtx.PGPatientPro.scoreResponse(
+    { pharmacy_id: 'p1', pharmacy_name: 'Ph A', medicines_status: { 'Paracétamol': 'en_stock' } },
+    { lat: 4.05, lng: 9.70 },
+    null,
+    { hasInsurance: false }
+  );
+  const scoredInsOn = proCtx.PGPatientPro.scoreResponse(
+    { pharmacy_id: 'p1', pharmacy_name: 'Ph A', medicines_status: { 'Paracétamol': 'en_stock' } },
+    { lat: 4.05, lng: 9.70 },
+    null,
+    { hasInsurance: true }
+  );
+  assert(scoredInsOff.globalScore > scoredInsOn.globalScore, 'patient-pro.js gives 0% weight to insurance when patient has no insurance');
+
+  proCtx.PGPatientPro.setSortMode('price');
+  const sortedPrices = proCtx.PGPatientPro.sortResponses([
+    { pharmacy_id: 'p0', pharmacy_name: 'Rupture', medicines_status: { 'X': 'indisponible' }, estimated_price: 500 },
+    { pharmacy_id: 'p2', pharmacy_name: 'Chère', medicines_status: { 'X': 'en_stock' }, estimated_price: 3500 },
+    { pharmacy_id: 'p1', pharmacy_name: 'Abordable', medicines_status: { 'X': 'en_stock' }, estimated_price: 1500 }
+  ], { lat: 4.05, lng: 9.70 }, null, { hasInsurance: false });
+  assert(sortedPrices[0].resp.pharmacy_name === 'Abordable' && sortedPrices[2].resp.pharmacy_name === 'Rupture', 'patient-pro.js ranks 0-stock pharmacy after priced in-stock pharmacies');
+
+  proCtx.PGPatientPro.setSortMode('availability');
+  const availFiltered = proCtx.PGPatientPro.sortResponses([
+    { pharmacy_id: 'p1', pharmacy_name: 'Partielle', medicines_status: { 'A': 'en_stock', 'B': 'indisponible' } },
+    { pharmacy_id: 'p2', pharmacy_name: 'Complète', medicines_status: { 'A': 'en_stock', 'B': 'en_stock' } }
+  ], { lat: 4.05, lng: 9.70 }, null, { hasInsurance: false });
+  assert(availFiltered.length === 1 && availFiltered[0].resp.pharmacy_name === 'Complète', 'patient-pro.js filters strictly 100% stock in availability mode');
+
+  const todayLocal = proCtx.PGPatientPro.todayStr();
+  assert(/^\d{4}-\d{2}-\d{2}$/.test(todayLocal), `patient-pro.js todayStr returns YYYY-MM-DD local date (${todayLocal})`);
+  const ics = proCtx.PGPatientPro.buildRemindersIcs([{ id: 'r1', medicine: 'Amoxicilline 500mg', dosage: '1 gélule', times: ['08:00', '20:00'], active: true }]);
+  assert(ics.includes('BEGIN:VCALENDAR') && ics.includes('RRULE:FREQ=DAILY') && ics.includes('Amoxicilline 500mg'), 'patient-pro.js generates valid daily .ics calendar export');
+  const sosFast = proCtx.PGPatientPro.findNearestGuardPharmacyFast();
+  assert(sosFast && sosFast.name === 'Pharmacie de Garde Akwa' && sosFast._sosTag === 'DE GARDE', 'patient-pro.js resolves nearest guard pharmacy instantly from cached data + pg_last_fix');
+
+  // 6. Runtime patient-dmp.js & patient-dmp-ui.js : zéro démo/pin_plain_hint, téléphone seul, rejet login par code, flag Neutre par défaut
+  const dmpCtx2 = makeSandbox();
+  vm.runInContext(fs.readFileSync(path.join(ROOT, 'js/shared/patient-dmp.js'), 'utf8'), dmpCtx2);
+  vm.runInContext(fs.readFileSync(path.join(ROOT, 'js/client/patient-dmp-ui.js'), 'utf8'), dmpCtx2);
+  assert(dmpCtx2.PGPatientDMP.getCurrentPatient() === null, 'patient-dmp.js does NOT auto-seed demo patient');
+  const phoneOnlyPat = await dmpCtx2.PGPatientDMP.registerPatient({ full_name: 'Jean Essomba', phone: '677554433', password: 'Password123!', pin: '2468' });
+  assert(/^PG-PAT-[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(phoneOnlyPat.patient_code), `patient-dmp.js generates 8-char CSPRNG code without email (${phoneOnlyPat.patient_code})`);
+  assert(!('pin_plain_hint' in phoneOnlyPat), 'patient-dmp.js never stores plaintext pin_plain_hint');
+  await dmpCtx2.PGPatientDMP.logoutPatient();
+  let codeLoginBlocked = false;
+  try {
+    await dmpCtx2.PGPatientDMP.loginPatient(phoneOnlyPat.patient_code, 'Password123!');
+  } catch (e) {
+    codeLoginBlocked = /téléphone|email/i.test(String(e.message || e));
+  }
+  assert(codeLoginBlocked === true, 'patient-dmp.js rejects login using public patient_code (PG-PAT-...)');
+  const ftMissing = dmpCtx2.PGPatientDmpUI.flagTag('');
+  const ftNormal = dmpCtx2.PGPatientDmpUI.flagTag('normal');
+  const ftCrit = dmpCtx2.PGPatientDmpUI.flagTag('critical_high');
+  assert(ftMissing.includes('Non évalué') && !ftMissing.includes('Normal'), 'patient-dmp-ui.js renders missing/unknown lab flag as neutral "Non évalué" (never Normal)');
+  assert(ftNormal.includes('Normal') && /critique/i.test(ftCrit), 'patient-dmp-ui.js distinguishes verified normal vs critical lab flags');
+  const dmpUiCodeOnly = fs.readFileSync(path.join(ROOT, 'js/client/patient-dmp-ui.js'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*/g, '');
+  assert(!dmpUiCodeOnly.includes('enterDemo') && !dmpUiCodeOnly.includes('pin_plain_hint') && dmpUiCodeOnly.includes('AUTO_LOCK_MS'), 'patient-dmp-ui.js removes demo shortcut & enforces inactivity auto-lock');
+
+  // 7. Runtime medecin/store.js & etablissement/store.js : détection démos & blocage paiement 2600F sur médecin fictif
+  const careStoreCtx = makeSandbox();
+  vm.runInContext(fs.readFileSync(path.join(ROOT, 'js/medecin/store.js'), 'utf8'), careStoreCtx);
+  vm.runInContext(fs.readFileSync(path.join(ROOT, 'js/etablissement/store.js'), 'utf8'), careStoreCtx);
+  const demoDoc = careStoreCtx.MedecinStore.getDoctors()[0];
+  const demoFac = careStoreCtx.FacilityStore.getFacilities()[0];
+  assert(careStoreCtx.MedecinStore.isDemoDoctor(demoDoc) === true, 'MedecinStore.isDemoDoctor() identifies built-in demo doctors');
+  assert(careStoreCtx.FacilityStore.isDemoFacility(demoFac) === true, 'FacilityStore.isDemoFacility() identifies built-in demo facilities');
+  let demoPayBlocked = false;
+  try {
+    await careStoreCtx.MedecinStore.initiatePatientConsultation({
+      doctorId: demoDoc.id,
+      patientName: 'Test Patient',
+      patientPhone: '677001122',
+      operator: 'momo',
+      symptoms: 'Fièvre'
+    });
+  } catch (e) {
+    demoPayBlocked = /démonstration|aucun médecin/i.test(String(e.message || e));
+  }
+  assert(demoPayBlocked === true, 'MedecinStore.initiatePatientConsultation hard-blocks charging 2600 FCFA for demo doctors');
+
+  // 8. patient-care.js : badge ONMC conditionnel, mention urgence/consentement, chat draft préservé, modales RDV dédiées
+  const careSrc = fs.readFileSync(path.join(ROOT, 'js/client/patient-care.js'), 'utf8');
+  assert(careSrc.includes("verification_status === 'verified'") && careSrc.includes('SAMU 119') && careSrc.includes('tc-consent'), 'patient-care.js enforces conditional ONMC badge, emergency notice & consent');
+  assert(careSrc.includes('chatDrafts') && careSrc.includes('openBookApptModal') && careSrc.includes('openFacilityBookModal'), 'patient-care.js preserves chat drafts and provides real date/exam RDV modals');
 }
 
 console.log('\n════════════════════════════════════════════════════════════════');

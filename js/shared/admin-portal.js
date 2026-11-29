@@ -62,7 +62,7 @@
     try {
       const saved = JSON.parse(localStorage.getItem(ADMINS_KEY) || 'null');
       if (Array.isArray(saved) && saved.length > 0) return saved;
-    } catch (e) {}
+    } catch (e) { }
     const rootAdmin = [{
       id: 'adm_founder',
       full_name: 'Administrateur Principal (Fondateur)',
@@ -78,7 +78,7 @@
   }
 
   function saveAdminsRegistry(list) {
-    try { localStorage.setItem(ADMINS_KEY, JSON.stringify(list)); } catch (e) {}
+    try { localStorage.setItem(ADMINS_KEY, JSON.stringify(list)); } catch (e) { }
   }
 
   // ── Registre Certifications ONCP / DPML ────────────────────────
@@ -86,7 +86,7 @@
     try { return JSON.parse(localStorage.getItem(VERIFY_KEY) || '{}'); } catch (e) { return {}; }
   }
   function saveVerificationMap(map) {
-    try { localStorage.setItem(VERIFY_KEY, JSON.stringify(map)); } catch (e) {}
+    try { localStorage.setItem(VERIFY_KEY, JSON.stringify(map)); } catch (e) { }
   }
   function getVerificationStatus(role, id) {
     const map = getVerificationMap();
@@ -128,7 +128,7 @@
         details: String(details || '')
       });
       localStorage.setItem(AUDIT_KEY, JSON.stringify(list.slice(0, 150)));
-    } catch (e) {}
+    } catch (e) { }
   }
 
   function getAuditLogs() {
@@ -160,10 +160,10 @@
       state.fails = (state.fails || 0) + 1;
       if (state.fails >= 5) { state.until = Date.now() + 60000; state.fails = 0; }
       sessionStorage.setItem(LOCK_KEY, JSON.stringify(state));
-    } catch (e) {}
+    } catch (e) { }
   }
 
-  function clearAuthFailures() { try { sessionStorage.removeItem(LOCK_KEY); } catch (e) {} }
+  function clearAuthFailures() { try { sessionStorage.removeItem(LOCK_KEY); } catch (e) { } }
 
   async function authenticate(masterCode, adminEmail) {
     const lockedSec = checkBruteForceLock();
@@ -195,9 +195,9 @@
           try {
             const j = await error.context.json();
             if (j && j.error) serverErrMsg = String(j.error);
-          } catch (e) {}
+          } catch (e) { }
         }
-      } catch (e) {}
+      } catch (e) { }
     }
 
     // 2. Vérification Supabase Auth + `platform_admins` (si email + mot de passe Supabase fournis)
@@ -218,7 +218,7 @@
             if (row) matchedAdmin = row;
           }
         }
-      } catch (e) {}
+      } catch (e) { }
     }
 
     // 3. Repli hors-ligne uniquement si une empreinte personnalisée a déjà été configurée par l'admin sur ce poste
@@ -266,8 +266,8 @@
       try {
         window.supabase.functions.invoke('admin-auth', {
           body: { action: 'logout', token: sess.token, space: currentPageSpace() }
-        }).catch(() => {});
-      } catch (e) {}
+        }).catch(() => { });
+      } catch (e) { }
     }
     logAudit('ADMIN_LOGOUT', 'Verrouillage et révocation session Administrateur');
     sessionStorage.removeItem(SESSION_KEY);
@@ -482,14 +482,14 @@
           verified_at: newStatus === 'verified' ? new Date().toISOString() : null,
           verified_by: (sess && sess.email) || 'super_admin'
         }).eq('id', id);
-      } catch (e) {}
+      } catch (e) { }
     }
     // Synchroniser aussi les registres locaux Médecins & Établissements
     if (role === 'doctor' && window.MedecinStore && typeof MedecinStore.saveDoctorInDirectory === 'function') {
-      try { MedecinStore.saveDoctorInDirectory({ id, verification_status: newStatus }); } catch (e) {}
+      try { MedecinStore.saveDoctorInDirectory({ id, verification_status: newStatus }); } catch (e) { }
     }
     if (role === 'facility' && window.FacilityStore && typeof FacilityStore.saveFacilityInDir === 'function') {
-      try { FacilityStore.saveFacilityInDir({ id, verification_status: newStatus }); } catch (e) {}
+      try { FacilityStore.saveFacilityInDir({ id, verification_status: newStatus }); } catch (e) { }
     }
     logAudit('ONCP_ONMC_VERIFICATION', `${role} ${name} (${id}) -> ${newStatus}`);
     const labels = { verified: '✓ Certifié ONCP/ONMC/DPML', pending: '⏳ Mis en attente', rejected: '🚫 Rejeté / Suspendu' };
@@ -653,10 +653,10 @@
             <div class="pg-admin-kpi">
               <div style="font-weight:800; color:#fbbf24; font-size:13px; margin-bottom:10px;">🧭 Répartition par Source de Revenus</div>
               ${[
-                { k: 'Pass 24h Patients (100F)', v: bd.client_pass_24h?.amount || 0, c: bd.client_pass_24h?.count || 0, col: '#34d399' },
-                { k: 'Téléconsultations Médecins (2 600F)', v: bd.doctor_consultation?.amount || 0, c: bd.doctor_consultation?.count || 0, col: '#60a5fa', extra: bd.doctor_consultation?.platform_fee_est ? ` · Comm. PG ~${fmtFcfa(bd.doctor_consultation.platform_fee_est)}` : '' },
-                { k: 'Abonnements Pro (5 espaces)', v: bd.subscription?.amount || 0, c: bd.subscription?.count || 0, col: '#fbbf24' }
-              ].map((row) => `
+            { k: 'Pass 24h Patients (100F)', v: bd.client_pass_24h?.amount || 0, c: bd.client_pass_24h?.count || 0, col: '#34d399' },
+            { k: 'Téléconsultations Médecins (2 600F)', v: bd.doctor_consultation?.amount || 0, c: bd.doctor_consultation?.count || 0, col: '#60a5fa', extra: bd.doctor_consultation?.platform_fee_est ? ` · Comm. PG ~${fmtFcfa(bd.doctor_consultation.platform_fee_est)}` : '' },
+            { k: 'Abonnements Pro (5 espaces)', v: bd.subscription?.amount || 0, c: bd.subscription?.count || 0, col: '#fbbf24' }
+          ].map((row) => `
                 <div style="margin-bottom:9px;">
                   <div style="display:flex; justify-content:space-between; font-size:11.5px; margin-bottom:3px;">
                     <span style="color:#e2e8f0; font-weight:700;">${row.k}</span>
@@ -692,10 +692,10 @@
                 <thead><tr><th>Date</th><th>Référence</th><th>Type</th><th>Montant</th><th>Tél.</th><th>Statut</th></tr></thead>
                 <tbody>
                   ${txs.length === 0 ? '<tr><td colspan="6" style="text-align:center;color:#94a3b8;">Aucune transaction enregistrée.</td></tr>' : txs.map((tx) => {
-                    const ok = /^(successful|complete|completed|paid)$/i.test(String(tx.status || ''));
-                    const fail = /^(failed|canceled|cancelled|expired)$/i.test(String(tx.status || ''));
-                    const col = ok ? '#34d399' : (fail ? '#f87171' : '#fbbf24');
-                    return `<tr>
+            const ok = /^(successful|complete|completed|paid)$/i.test(String(tx.status || ''));
+            const fail = /^(failed|canceled|cancelled|expired)$/i.test(String(tx.status || ''));
+            const col = ok ? '#34d399' : (fail ? '#f87171' : '#fbbf24');
+            return `<tr>
                       <td style="font-size:11px; color:#94a3b8;">${esc(new Date(tx.created_at || Date.now()).toLocaleString('fr-FR'))}</td>
                       <td style="font-family:monospace; font-size:11px;">${esc(String(tx.reference || '').slice(0, 22))}</td>
                       <td>${typeLabel(tx.type)}</td>
@@ -703,7 +703,7 @@
                       <td style="font-size:11px;">${esc(tx.phone || '—')}</td>
                       <td><span style="color:${col}; font-weight:800;">${esc(tx.status)}</span></td>
                     </tr>`;
-                  }).join('')}
+          }).join('')}
                 </tbody>
               </table>
             </div>
@@ -768,7 +768,7 @@
           (fac.data || []).forEach((x) => queue.push({ role: 'facility', roleLabel: x.facility_type === 'laboratory' ? '🔬 Labo' : '🏥 Hôpital', id: x.id, name: x.name, license: x.authorization_number || 'MINSANTE', meta: x.city || '', status: x.verification_status || getVerificationStatus('facility', x.id) }));
           (del.data || []).forEach((x) => queue.push({ role: 'delegate', roleLabel: '💼 Délégué', id: x.id, name: `${x.first_name || ''} ${x.last_name || ''}`.trim() || 'Délégué', license: x.pro_card_number || 'Carte Pro', meta: x.phone || '', status: x.verification_status || getVerificationStatus('delegate', x.id) }));
           (ws.data || []).forEach((x) => queue.push({ role: 'wholesaler', roleLabel: '🏭 Grossiste', id: x.id, name: x.company_name, license: x.license_number || 'DPML', meta: x.city || '', status: x.verification_status || getVerificationStatus('wholesaler', x.id) }));
-        } catch (e) {}
+        } catch (e) { }
       }
       if (window.MedecinStore && typeof MedecinStore.getDoctors === 'function') {
         MedecinStore.getDoctors().forEach((d) => {
@@ -811,10 +811,10 @@
             <thead><tr><th>Acteur</th><th>Nom &amp; Zone</th><th>Agrément ONCP / DPML</th><th>Statut</th><th>Décision Admin</th></tr></thead>
             <tbody>
               ${queue.length === 0 ? '<tr><td colspan="5" style="text-align:center;color:#94a3b8;">Aucun dossier trouvé.</td></tr>' : queue.map((q) => {
-                const stHtml = q.status === 'verified'
-                  ? '<span style="color:#34d399; font-weight:800;">✓ Certifié</span>'
-                  : (q.status === 'rejected' ? '<span style="color:#f87171; font-weight:800;">🚫 Rejeté</span>' : '<span style="color:#fbbf24; font-weight:800;">⏳ En attente</span>');
-                return `<tr>
+        const stHtml = q.status === 'verified'
+          ? '<span style="color:#34d399; font-weight:800;">✓ Certifié</span>'
+          : (q.status === 'rejected' ? '<span style="color:#f87171; font-weight:800;">🚫 Rejeté</span>' : '<span style="color:#fbbf24; font-weight:800;">⏳ En attente</span>');
+        return `<tr>
                   <td><strong>${q.roleLabel}</strong></td>
                   <td><strong>${esc(q.name)}</strong><div style="font-size:11px;color:#94a3b8;">${esc(q.meta)}</div></td>
                   <td style="font-family:monospace; color:#93c5fd;">${esc(q.license)}</td>
@@ -827,7 +827,7 @@
                     </div>
                   </td>
                 </tr>`;
-              }).join('')}
+      }).join('')}
             </tbody>
           </table>
         </div>
@@ -849,7 +849,7 @@
         try {
           const { data } = await window.supabase.from('pharmacies').select('id, name, city, quarter, phone, status, is_open, is_on_duty, lat, lng').order('created_at', { ascending: false }).limit(60);
           rows = data || [];
-        } catch (e) {}
+        } catch (e) { }
       }
       if (!rows.length) { body.innerHTML = '<div style="text-align:center; padding:24px; color:#94a3b8;">Aucune officine trouvée dans Supabase.</div>'; return; }
       body.innerHTML = `
@@ -859,8 +859,8 @@
             <thead><tr><th>Officine</th><th>Ville / Quartier</th><th>Statut</th><th>Actions Admin</th></tr></thead>
             <tbody id="pg-adm-ph-tbody">
               ${rows.map((p) => {
-                const st = p.is_on_duty ? '🌙 Garde' : (p.is_open !== false ? '🟢 Ouverte' : '🔴 Fermée');
-                return `<tr data-search="${esc((p.name + ' ' + (p.city || '') + ' ' + (p.quarter || '')).toLowerCase())}">
+        const st = p.is_on_duty ? '🌙 Garde' : (p.is_open !== false ? '🟢 Ouverte' : '🔴 Fermée');
+        return `<tr data-search="${esc((p.name + ' ' + (p.city || '') + ' ' + (p.quarter || '')).toLowerCase())}">
                   <td><strong>${esc(p.name)}</strong> ${verifiedBadge('pharmacy', p.id)}<div style="font-size:11px; color:#94a3b8;">${esc(p.phone || '')}</div></td>
                   <td>${esc(p.city || '—')} ${p.quarter ? '· ' + esc(p.quarter) : ''}</td>
                   <td>${st}</td>
@@ -873,7 +873,7 @@
                     </div>
                   </td>
                 </tr>`;
-              }).join('')}
+      }).join('')}
             </tbody>
           </table>
         </div>
@@ -936,8 +936,8 @@
                     <td style="font-size:11px; color:#94a3b8;">${esc(new Date(a.created_at || Date.now()).toLocaleDateString('fr-FR'))}</td>
                     <td>
                       ${a.is_founder
-                        ? '<span style="font-size:11px; color:#64748b;">Protégé</span>'
-                        : `<button type="button" class="btn btn--sm" data-del-adm="${esc(a.id)}" style="padding:4px 9px; font-size:11px; background:rgba(239,68,68,0.14); color:#f87171; border:1px solid rgba(239,68,68,0.35);">🗑️ Supprimer</button>`}
+          ? '<span style="font-size:11px; color:#64748b;">Protégé</span>'
+          : `<button type="button" class="btn btn--sm" data-del-adm="${esc(a.id)}" style="padding:4px 9px; font-size:11px; background:rgba(239,68,68,0.14); color:#f87171; border:1px solid rgba(239,68,68,0.35);">🗑️ Supprimer</button>`}
                     </td>
                   </tr>
                 `).join('')}
@@ -987,7 +987,7 @@
               access_code_hash: entry.access_code_hash,
               added_by: entry.added_by
             }], { onConflict: 'email' });
-          } catch (e) {}
+          } catch (e) { }
         }
 
         logAudit('ADMIN_ADDED', `${name} <${email}> (${role})`);
@@ -1022,7 +1022,7 @@
               } else {
                 await window.supabase.from('platform_admins').delete().eq('email', target.email);
               }
-            } catch (e) {}
+            } catch (e) { }
           }
           logAudit('ADMIN_DELETED', `${target.full_name} <${target.email}>`);
           notify(`🗑️ Accès administrateur de ${target.full_name} supprimé.`, 'info');
@@ -1112,7 +1112,7 @@
               if (rotData.admin && rotData.admin.expiresAt) sess.expiresAt = rotData.admin.expiresAt;
               sessionStorage.setItem(SESSION_KEY, JSON.stringify(sess));
             }
-          } catch (e) {}
+          } catch (e) { }
         }
         localStorage.setItem(HASH_KEY, h);
         const list = getAdminsRegistry();
