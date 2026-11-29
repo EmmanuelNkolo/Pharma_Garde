@@ -142,6 +142,20 @@ async function fetchNotchPayStatus(reference: string, apiKey: string) {
   };
 }
 
+function getPassStartMs(row: any, fallbackMs = Date.now()): number {
+  const candidates = [
+    row?.metadata?.confirmed_at,
+    row?.updated_at,
+    row?.created_at,
+  ];
+  for (const c of candidates) {
+    if (!c) continue;
+    const ms = new Date(c).getTime();
+    if (!isNaN(ms) && ms > 0) return ms;
+  }
+  return fallbackMs;
+}
+
 // Recherche indexée stricte par `(phone, session_id)` — zéro scan `limit(300)`, zéro fallback `requests`
 async function findScopedClientPass(
   supabase: any,
@@ -150,7 +164,8 @@ async function findScopedClientPass(
   notchPub: string
 ) {
   if (!supabase || cleanedPhone.length !== 9 || sessionId.length < 20) return null;
-  const sinceIso = new Date(Date.now() - SESSION_DURATION_MS).toISOString();
+  // Fenêtre large 48h sur created_at pour inclure un paiement initié plus tôt mais confirmé < 24h
+  const lookbackIso = new Date(Date.now() - 2 * SESSION_DURATION_MS).toISOString();
 
   // 1. Paiement Pass 24h déjà confirmé pour CETTE session + CE numéro (indexé sur metadata->>phone)
   const { data: paidRows } = await supabase
@@ -159,20 +174,26 @@ async function findScopedClientPass(
     .eq("metadata->>phone", cleanedPhone)
     .eq("metadata->>session_id", sessionId)
     .eq("metadata->>type", "client_pass_24h")
-    .gte("created_at", sinceIso)
+    .gte("created_at", lookbackIso)
     .gte("amount", PASS_24H_AMOUNT_XAF)
-    .order("created_at", { ascending: false })
+    .order("updated_at", { ascending: false })
     .limit(5);
 
   if (Array.isArray(paidRows) && paidRows.length > 0) {
-    const paid = paidRows.find((p: any) => isPaidStatus(p.status));
+    const paid = paidRows.find((p: any) => {
+      if (!isPaidStatus(p.status)) return false;
+      const startMs = getPassStartMs(p);
+      return startMs + SESSION_DURATION_MS > Date.now();
+    });
     if (paid) {
-      const createdMs = new Date(paid.created_at || paid.updated_at || Date.now()).getTime();
+      const startMs = getPassStartMs(paid);
+      const startIso = new Date(startMs).toISOString();
       return {
         active: true,
         reference: paid.reference,
-        created_at: new Date(createdMs).toISOString(),
-        expires_at: new Date(createdMs + SESSION_DURATION_MS).toISOString(),
+        created_at: startIso,
+        confirmed_at: startIso,
+        expires_at: new Date(startMs + SESSION_DURATION_MS).toISOString(),
         phone: cleanedPhone,
         source: "payments_scoped",
       };
@@ -190,27 +211,29 @@ async function findScopedClientPass(
         try {
           const live = await fetchNotchPayStatus(pending.reference, notchPub);
           if (live.mappedStatus === "SUCCESSFUL" && live.amount >= PASS_24H_AMOUNT_XAF) {
-            const confirmedIso = pending.created_at || live.createdAt || new Date().toISOString();
+            const confirmedIso = pending.metadata?.confirmed_at || new Date().toISOString();
             await supabase.from("payments").upsert({
               reference: pending.reference,
               status: "SUCCESSFUL",
               amount: live.amount,
               operator: pending.metadata?.method || "XAF",
-              updated_at: new Date().toISOString(),
+              updated_at: confirmedIso,
               metadata: {
                 ...(pending.metadata || {}),
                 phone: cleanedPhone,
                 session_id: sessionId,
                 type: "client_pass_24h",
+                confirmed_at: confirmedIso,
                 raw_status: live.rawStatus,
               },
             }, { onConflict: "reference" });
-            const createdMs = new Date(confirmedIso).getTime();
+            const startMs = new Date(confirmedIso).getTime();
             return {
               active: true,
               reference: pending.reference,
-              created_at: new Date(createdMs).toISOString(),
-              expires_at: new Date(createdMs + SESSION_DURATION_MS).toISOString(),
+              created_at: confirmedIso,
+              confirmed_at: confirmedIso,
+              expires_at: new Date(startMs + SESSION_DURATION_MS).toISOString(),
               phone: cleanedPhone,
               source: "notchpay_live_recovered",
             };
@@ -280,22 +303,24 @@ Deno.serve(async (req: Request) => {
 
         const rowType = String(existingRow?.metadata?.type || "client_pass_24h").toLowerCase();
         if (existingRow && rowType === "client_pass_24h" && isPaidStatus(existingRow.status) && Number(existingRow.amount || 0) >= PASS_24H_AMOUNT_XAF) {
-          const createdMs = new Date(existingRow.created_at || existingRow.updated_at || Date.now()).getTime();
-          const expMs = createdMs + SESSION_DURATION_MS;
+          const startMs = getPassStartMs(existingRow);
+          const startIso = new Date(startMs).toISOString();
+          const expMs = startMs + SESSION_DURATION_MS;
           if (expMs > Date.now()) {
             const resolvedPhone = cleanedPhone || normalizePhone(existingRow.metadata?.phone);
             const signed = await signPassToken({
               ref: existingRow.reference,
               phone: resolvedPhone,
               sid: sessionId || existingRow.metadata?.session_id || "",
-              iat_iso: new Date(createdMs).toISOString(),
+              iat_iso: startIso,
               exp: expMs
             }, supabaseServiceKey);
             return jsonResp({
               success: true,
               active: true,
               reference: existingRow.reference,
-              created_at: new Date(createdMs).toISOString(),
+              created_at: startIso,
+              confirmed_at: startIso,
               expires_at: new Date(expMs).toISOString(),
               phone: resolvedPhone,
               pass_token: signed,
@@ -311,20 +336,22 @@ Deno.serve(async (req: Request) => {
             const isPassTx = !liveType || liveType === "client_pass_24h";
             if (live.mappedStatus === "SUCCESSFUL" && isPassTx && live.amount >= PASS_24H_AMOUNT_XAF) {
               const resolvedPhone = cleanedPhone || live.phone;
-              const createdMs = new Date(live.createdAt || Date.now()).getTime();
-              const expMs = createdMs + SESSION_DURATION_MS;
+              const confirmedIso = existingRow?.metadata?.confirmed_at || new Date().toISOString();
+              const startMs = new Date(confirmedIso).getTime();
+              const expMs = startMs + SESSION_DURATION_MS;
               if (expMs > Date.now()) {
                 await supabase.from("payments").upsert({
                   reference: pendingRef,
                   status: "SUCCESSFUL",
                   amount: live.amount,
                   operator: existingRow?.metadata?.method || "XAF",
-                  updated_at: new Date().toISOString(),
+                  updated_at: confirmedIso,
                   metadata: {
                     ...(existingRow?.metadata || {}),
                     phone: resolvedPhone,
                     session_id: sessionId || existingRow?.metadata?.session_id || undefined,
                     type: "client_pass_24h",
+                    confirmed_at: confirmedIso,
                     raw_status: live.rawStatus,
                     notch_reference: pendingRef,
                   },
@@ -334,14 +361,15 @@ Deno.serve(async (req: Request) => {
                   ref: pendingRef,
                   phone: resolvedPhone,
                   sid: sessionId || "",
-                  iat_iso: new Date(createdMs).toISOString(),
+                  iat_iso: confirmedIso,
                   exp: expMs
                 }, supabaseServiceKey);
                 return jsonResp({
                   success: true,
                   active: true,
                   reference: pendingRef,
-                  created_at: new Date(createdMs).toISOString(),
+                  created_at: confirmedIso,
+                  confirmed_at: confirmedIso,
                   expires_at: new Date(expMs).toISOString(),
                   phone: resolvedPhone,
                   pass_token: signed,
@@ -527,6 +555,7 @@ Deno.serve(async (req: Request) => {
         return jsonResp({ success: false, error: "Référence invalide." }, 400);
       }
       const cleanedPhone = normalizePhone(phone);
+      const dbOnly = reqData?.db_only === true;
 
       const { data: existingRow } = await supabase
         .from("payments")
@@ -539,23 +568,47 @@ Deno.serve(async (req: Request) => {
         if (rowType !== "client_pass_24h" || Number(existingRow.amount || 0) < PASS_24H_AMOUNT_XAF) {
           return jsonResp({ success: false, error: "Transaction non valide pour un Pass 24h." }, 403);
         }
-        const createdMs = new Date(existingRow.created_at || existingRow.updated_at || Date.now()).getTime();
+        const startMs = getPassStartMs(existingRow);
+        const startIso = new Date(startMs).toISOString();
         const resolvedPhone = cleanedPhone || normalizePhone(existingRow.metadata?.phone);
         const signed = await signPassToken({
           ref: existingRow.reference,
           phone: resolvedPhone,
           sid: sessionId || existingRow.metadata?.session_id || "",
-          iat_iso: new Date(createdMs).toISOString(),
-          exp: createdMs + SESSION_DURATION_MS
+          iat_iso: startIso,
+          exp: startMs + SESSION_DURATION_MS
         }, supabaseServiceKey);
         return jsonResp({
           success: true,
           status: "SUCCESSFUL",
           raw_status: existingRow.status,
           reference: existingRow.reference,
-          created_at: existingRow.created_at,
+          created_at: startIso,
+          confirmed_at: startIso,
           phone: resolvedPhone,
           pass_token: signed,
+          source: "db_webhook",
+        }, 200);
+      }
+
+      if (existingRow && isFailedStatus(existingRow.status)) {
+        return jsonResp({
+          success: true,
+          status: "FAILED",
+          raw_status: existingRow.status,
+          reference: existingRow.reference,
+          source: "db_webhook",
+        }, 200);
+      }
+
+      // v21.0 : les vérifications intermédiaires lisent la DB (alimentée par le webhook NotchPay) sans surcharger l'API externe
+      if (dbOnly) {
+        return jsonResp({
+          success: true,
+          status: "PENDING",
+          raw_status: existingRow?.status || "pending",
+          reference,
+          db_only: true,
         }, 200);
       }
 
@@ -567,19 +620,23 @@ Deno.serve(async (req: Request) => {
         return jsonResp({ success: false, error: "Montant ou type de transaction invalide pour un Pass 24h." }, 403);
       }
 
+      const nowIso = new Date().toISOString();
+      const confirmedIso = existingRow?.metadata?.confirmed_at || nowIso;
+
       if ((live.mappedStatus === "SUCCESSFUL" || live.mappedStatus === "FAILED") && !(existingRow && isPaidStatus(existingRow.status))) {
         await supabase.from("payments").upsert({
           reference,
           status: live.mappedStatus,
           amount: live.amount || existingRow?.amount || PASS_24H_AMOUNT_XAF,
           operator: existingRow?.metadata?.method || "XAF",
-          updated_at: new Date().toISOString(),
+          updated_at: nowIso,
           metadata: {
             ...(existingRow?.metadata || {}),
             phone: resolvedPhone || undefined,
             session_id: sessionId.length >= 20 ? sessionId : (existingRow?.metadata?.session_id || undefined),
             notch_reference: reference,
             type: txType || "client_pass_24h",
+            confirmed_at: live.mappedStatus === "SUCCESSFUL" ? confirmedIso : existingRow?.metadata?.confirmed_at,
             raw_status: live.rawStatus,
           },
         }, { onConflict: "reference" });
@@ -587,13 +644,13 @@ Deno.serve(async (req: Request) => {
 
       let signed: string | undefined;
       if (live.mappedStatus === "SUCCESSFUL") {
-        const createdMs = new Date(existingRow?.created_at || live.createdAt || Date.now()).getTime();
+        const startMs = new Date(confirmedIso).getTime();
         signed = await signPassToken({
           ref: reference,
           phone: resolvedPhone,
           sid: sessionId || existingRow?.metadata?.session_id || "",
-          iat_iso: new Date(createdMs).toISOString(),
-          exp: createdMs + SESSION_DURATION_MS
+          iat_iso: confirmedIso,
+          exp: startMs + SESSION_DURATION_MS
         }, supabaseServiceKey);
       }
 
@@ -602,9 +659,11 @@ Deno.serve(async (req: Request) => {
         status: live.mappedStatus,
         raw_status: live.rawStatus,
         reference,
-        created_at: existingRow?.created_at || live.createdAt,
+        created_at: live.mappedStatus === "SUCCESSFUL" ? confirmedIso : (existingRow?.created_at || live.createdAt),
+        confirmed_at: live.mappedStatus === "SUCCESSFUL" ? confirmedIso : undefined,
         phone: resolvedPhone,
         pass_token: signed,
+        source: "notchpay_live",
       }, 200);
     }
 

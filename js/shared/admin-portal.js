@@ -298,7 +298,7 @@
       await GrossisteApp.adminEnter(customTarget);
       notify('👑 Accès Administrateur Espace Grossiste B2B activé', 'success');
     } else if (space === 'client') {
-      if (window.Payment && typeof Payment.createSession === 'function') Payment.createSession('ADMIN_PASS_' + Date.now(), '694929909');
+      if (window.Payment && typeof Payment.createSession === 'function') Payment.createSession('ADMIN_PASS_' + Date.now(), Payment.getSavedClientPhone ? Payment.getSavedClientPhone() : '');
       const ws = document.getElementById('welcome-screen');
       if (ws && !ws.classList.contains('hidden')) { const btn = document.getElementById('btn-espace-client'); if (btn) btn.click(); }
       if (window.App && typeof App.updateSessionUI === 'function') App.updateSessionUI();
@@ -309,7 +309,7 @@
   function applySpacePrivileges() {
     if (!isAdmin()) return;
     if (currentPageSpace() === 'client' && window.Payment && !Payment.hasActiveSession()) {
-      Payment.createSession('ADMIN_PASS_' + Date.now(), '694929909');
+      Payment.createSession('ADMIN_PASS_' + Date.now(), Payment.getSavedClientPhone ? Payment.getSavedClientPhone() : '');
     }
   }
 

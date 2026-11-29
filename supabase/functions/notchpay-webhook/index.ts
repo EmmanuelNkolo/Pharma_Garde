@@ -125,12 +125,16 @@ Deno.serve(async (req: Request) => {
 
       if (isCompleted) {
         const paidAmount = Number(txData.amount || 0);
+        const nowIso = new Date().toISOString();
+        const confirmedAt = existingPay?.metadata?.confirmed_at || nowIso;
         const enrichedMetadata = {
           ...(existingPay?.metadata || {}),
           phone: cleanPhone || existingPay?.metadata?.phone || txData?.metadata?.phone || undefined,
+          session_id: existingPay?.metadata?.session_id || txData?.metadata?.session_id || undefined,
           merchant_reference: merchantRef || existingPay?.metadata?.merchant_reference || undefined,
           notch_reference: notchRef || undefined,
           type: isSubPayment ? "subscription" : (txData?.metadata?.type || existingPay?.metadata?.type || "client_pass_24h"),
+          confirmed_at: confirmedAt,
           raw_status: txStatus
         };
 
@@ -141,7 +145,7 @@ Deno.serve(async (req: Request) => {
             status: "SUCCESSFUL",
             amount: paidAmount,
             operator: txData.channel || txData.currency || "XAF",
-            updated_at: new Date().toISOString(),
+            updated_at: nowIso,
             metadata: enrichedMetadata
           }, { onConflict: "reference" });
 

@@ -45,10 +45,11 @@ const Payment = (() => {
     return (error && error.message) || fallback || 'Erreur serveur de paiement';
   }
 
-  // ── Phone number validation ────────────────────────────
+  // ── Phone number validation (Cameroun — préfixes officiels ART) ──
   const PHONE_PATTERNS = {
-    momo: /^6[5678]\d{7}$/, // MTN: 65x, 66x, 67x, 68x
-    om: /^6[59]\d{7}$/,     // Orange: 65x, 69x
+    momo: /^(65[0-4]|67\d|68\d)\d{6}$/, // MTN MoMo : 650–654, 67x, 68x (exclut Nexttel 66x et Orange 655–659)
+    om: /^(65[5-9]|69\d)\d{6}$/,        // Orange Money : 655–659, 69x
+    nexttel: /^66\d{7}$/,               // Nexttel : 66x (non pris en charge par MoMo / OM)
   };
 
   /**
@@ -67,13 +68,17 @@ const Payment = (() => {
 
     if (cleaned.length !== 9) return { valid: false, error: 'Le numéro doit contenir 9 chiffres' };
 
+    if (PHONE_PATTERNS.nexttel.test(cleaned)) {
+      return { valid: false, error: 'Les numéros Nexttel (66x) ne sont pas pris en charge par MTN MoMo / Orange Money.' };
+    }
+
     if (method === 'momo') {
       if (!PHONE_PATTERNS.momo.test(cleaned)) {
-        return { valid: false, error: 'Ce numéro ne semble pas être un numéro MTN (67x, 65x, 68x)' };
+        return { valid: false, error: 'Ce numéro n\'est pas un numéro MTN MoMo (650–654, 67x, 68x)' };
       }
     } else if (method === 'om') {
       if (!PHONE_PATTERNS.om.test(cleaned)) {
-        return { valid: false, error: 'Ce numéro ne semble pas être un numéro Orange (69x, 65x)' };
+        return { valid: false, error: 'Ce numéro n\'est pas un numéro Orange Money (655–659, 69x)' };
       }
     }
 
@@ -183,9 +188,14 @@ const Payment = (() => {
 
   /**
    * Internal: Read session object from localStorage, sessionStorage, or cookie
+   * v21.0 : borne strictement l'expiration à timestamp + 24h (anti-prolongation locale)
+   * et privilégie les sessions munies d'un jeton serveur `passToken`.
+   * NB : L'autorisation réelle de création de demande est vérifiée côté serveur (SQL).
    */
   function getSessionRaw() {
     let best = null;
+    let bestScore = -1;
+    const now = Date.now();
     const candidates = [];
 
     try {
@@ -204,26 +214,34 @@ const Payment = (() => {
     for (let i = 0; i < candidates.length; i++) {
       const c = candidates[i];
       if (!c || (!c.expiresAt && !c.timestamp)) continue;
-      const exp = c.expiresAt ? Number(c.expiresAt) : (Number(c.timestamp) + SESSION_DURATION);
-      if (isNaN(exp)) continue;
-      if (!best || exp > Number(best.expiresAt || (Number(best.timestamp) + SESSION_DURATION))) {
-        best = c;
+      const ts = Number(c.timestamp || 0);
+      // Rejeter toute horodatation forgée dans le futur (> +5 min)
+      if (ts > now + 5 * 60 * 1000) continue;
+      const rawExp = c.expiresAt ? Number(c.expiresAt) : (ts + SESSION_DURATION);
+      if (isNaN(rawExp)) continue;
+      // Borner strictement l'expiration à au plus 24h après le timestamp (et jamais > now + 24h)
+      const boundedExp = ts > 0
+        ? Math.min(rawExp, ts + SESSION_DURATION, now + SESSION_DURATION)
+        : Math.min(rawExp, now + SESSION_DURATION);
+      const hasToken = typeof c.passToken === 'string' && c.passToken.indexOf('PGPASS.') === 0;
+      const normalized = Object.assign({}, c, { expiresAt: boundedExp });
+      const score = (hasToken ? 1e15 : 0) + boundedExp;
+      if (score > bestScore) {
+        bestScore = score;
+        best = normalized;
       }
     }
 
     // Re-mirror valid session across storages if found only in one layer (e.g. cookie or sessionStorage)
-    if (best) {
-      const exp = best.expiresAt ? Number(best.expiresAt) : (Number(best.timestamp) + SESSION_DURATION);
-      if (exp > Date.now()) {
-        try {
-          if (!localStorage.getItem(SESSION_KEY)) {
-            localStorage.setItem(SESSION_KEY, JSON.stringify(best));
-          }
-          if (best.phone && !localStorage.getItem(PHONE_KEY)) {
-            localStorage.setItem(PHONE_KEY, normalizePhone(best.phone));
-          }
-        } catch (e) {}
-      }
+    if (best && best.expiresAt > now) {
+      try {
+        if (!localStorage.getItem(SESSION_KEY)) {
+          localStorage.setItem(SESSION_KEY, JSON.stringify(best));
+        }
+        if (best.phone && !localStorage.getItem(PHONE_KEY)) {
+          localStorage.setItem(PHONE_KEY, normalizePhone(best.phone));
+        }
+      } catch (e) {}
     }
 
     return best;
@@ -325,8 +343,9 @@ const Payment = (() => {
         remainingHours: 24,
         remainingMinutes: 0,
         formatted: '👑 Admin Illimité',
-        phone: getSavedClientPhone() || '694929909',
-        transactionId: 'SUPER_ADMIN_PASS'
+        phone: getSavedClientPhone() || '',
+        transactionId: 'SUPER_ADMIN_PASS',
+        passToken: ''
       };
     }
     const active = hasActiveSession();
@@ -338,7 +357,8 @@ const Payment = (() => {
         remainingMinutes: 0,
         formatted: 'Expiré',
         phone: getSavedClientPhone(),
-        transactionId: ''
+        transactionId: '',
+        passToken: ''
       };
     }
 
@@ -363,7 +383,8 @@ const Payment = (() => {
       remainingMinutes,
       formatted,
       phone,
-      transactionId: session.transactionId || ''
+      transactionId: session.transactionId || '',
+      passToken: session.passToken || ''
     };
   }
 
@@ -375,9 +396,10 @@ const Payment = (() => {
     const pending = getPendingTx();
     if (!pending || !pending.reference) return false;
 
-    const statusCheck = await checkPaymentStatus(pending.reference, pending.phone);
+    const statusCheck = await checkPaymentStatus(pending.reference, pending.phone, { dbOnly: false });
     if (statusCheck.status === 'SUCCESSFUL') {
-      const ts = statusCheck.createdAt ? new Date(statusCheck.createdAt).getTime() : Date.now();
+      const refIso = statusCheck.confirmedAt || statusCheck.createdAt;
+      const ts = refIso ? new Date(refIso).getTime() : Date.now();
       createSession(pending.reference, pending.phone || statusCheck.phone || '', ts, statusCheck.passToken || '');
       return true;
     }
@@ -415,7 +437,8 @@ const Payment = (() => {
       });
 
       if (!error && data && data.success && data.active) {
-        const paymentTime = data.created_at ? new Date(data.created_at).getTime() : Date.now();
+        const refIso = data.confirmed_at || data.created_at;
+        const paymentTime = refIso ? new Date(refIso).getTime() : Date.now();
         const finalPhone = normalizePhone(data.phone || cleaned || (pending && pending.phone));
         createSession(data.reference || 'SES_REMOTE', finalPhone, paymentTime, data.pass_token || savedPassToken);
         return true;
@@ -522,7 +545,8 @@ const Payment = (() => {
 
       // Server-side anti-double-charge confirmed an existing 24h pass
       if (data.success && data.already_active) {
-        const ts = data.created_at ? new Date(data.created_at).getTime() : Date.now();
+        const refIso = data.confirmed_at || data.created_at;
+        const ts = refIso ? new Date(refIso).getTime() : Date.now();
         createSession(data.reference || 'SES_ACTIVE', cleaned, ts, data.pass_token || '');
         const info = getSessionInfo();
         return {
@@ -584,6 +608,8 @@ const Payment = (() => {
 
   /**
    * Poll payment status until confirmed or timed out
+   * v21.0 : lit d'abord l'état DB (mis à jour en temps réel par le webhook NotchPay)
+   * et n'interroge l'API NotchPay en direct qu'un cycle sur trois + vérification finale.
    */
   async function pollPaymentStatus(reference, amount, defaultMessage = 'Veuillez patienter...', clientPhone = '') {
     const cleaned = normalizePhone(clientPhone || getSavedClientPhone());
@@ -592,21 +618,27 @@ const Payment = (() => {
     let confirmedPassToken = '';
     let finalMessage = defaultMessage;
 
-    let delayMs = 2500;
+    let delayMs = 3000;
     let totalElapsed = 0;
+    let tick = 0;
     const MAX_TIMEOUT = 120000; // 2 minutes
 
     while (totalElapsed < MAX_TIMEOUT) {
       await new Promise(r => setTimeout(r, delayMs));
       totalElapsed += delayMs;
+      tick++;
 
-      const statusCheck = await checkPaymentStatus(reference, cleaned);
+      // Interroger NotchPay en direct uniquement toutes les 3 itérations ou au dernier passage
+      const isFinalTick = totalElapsed >= MAX_TIMEOUT;
+      const shouldQueryLive = isFinalTick || (tick % 3 === 0);
+      const statusCheck = await checkPaymentStatus(reference, cleaned, { dbOnly: !shouldQueryLive });
 
       if (statusCheck.status === 'SUCCESSFUL') {
         isPaid = true;
         confirmedPassToken = statusCheck.passToken || '';
-        if (statusCheck.createdAt) {
-          const parsed = new Date(statusCheck.createdAt).getTime();
+        const refIso = statusCheck.confirmedAt || statusCheck.createdAt;
+        if (refIso) {
+          const parsed = new Date(refIso).getTime();
           if (!isNaN(parsed)) confirmedTs = parsed;
         }
         finalMessage = 'Paiement de 100 FCFA confirmé avec succès ! Pass 24h activé 🎉';
@@ -616,7 +648,7 @@ const Payment = (() => {
         return { success: false, error: 'Désolé, le paiement a échoué (Annulé ou solde insuffisant).' };
       }
 
-      delayMs = Math.min(6000, delayMs * 1.35);
+      delayMs = Math.min(8000, Math.round(delayMs * 1.35));
     }
 
     if (isPaid) {
@@ -639,12 +671,13 @@ const Payment = (() => {
   }
 
   /**
-   * Check payment status via Supabase DB or Edge Function
+   * Check payment status via Supabase Edge Function (DB webhook state first, optional NotchPay live)
    */
-  async function checkPaymentStatus(reference, clientPhone) {
+  async function checkPaymentStatus(reference, clientPhone, opts) {
     try {
       if (!window.supabase || !window.supabase.functions) return { status: 'ERROR', error: 'Supabase manquant' };
       const cleaned = normalizePhone(clientPhone || getSavedClientPhone());
+      const dbOnly = Boolean(opts && opts.dbOnly === true);
 
       // Vérification exclusivement côté serveur (Edge Function `notchpay-payment` service_role)
       const { data, error } = await window.supabase.functions.invoke('notchpay-payment', {
@@ -652,7 +685,8 @@ const Payment = (() => {
           action: 'status',
           reference: reference,
           phone: cleaned,
-          session_id: getClientSessionId()
+          session_id: getClientSessionId(),
+          db_only: dbOnly
         }
       });
 
@@ -662,7 +696,8 @@ const Payment = (() => {
       if (rawSt === 'complete' || rawSt === 'completed' || rawSt === 'successful' || rawSt === 'paid') {
         return {
           status: 'SUCCESSFUL',
-          createdAt: data.created_at,
+          createdAt: data.confirmed_at || data.created_at,
+          confirmedAt: data.confirmed_at || data.created_at,
           phone: normalizePhone(data.phone || cleaned),
           passToken: data.pass_token || '',
           data: data.data

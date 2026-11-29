@@ -583,10 +583,10 @@ console.log('▶ Suite 8 : Rotation PWA, Anti-Coupure UI & Connexions Comptes (6
 // ════════════════════════════════════════════════════════════════
 console.log('▶ Suite 9 : Audit Sécurité v19.0 (RLS SQL, CSPRNG, Edge Functions, CSP & SW)');
 {
-  // 1. Service Worker v20.0 : couverture 100% CSS + JS, allSettled, fallback HTML strict
+  // 1. Service Worker v21.0 : couverture 100% CSS + JS, allSettled, fallback HTML strict
   const swText = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
-  assert(swText.includes('Service Worker v20.0') && !swText.includes('Service Worker v6'), 'sw.js header version matches v20.0 (no stale v6 comment)');
-  assert(swText.includes("const CACHE_NAME = 'pharma-garde-v20.0'"), 'sw.js CACHE_NAME is pharma-garde-v20.0');
+  assert(swText.includes('Service Worker v21.0') && !swText.includes('Service Worker v6'), 'sw.js header version matches v21.0 (no stale v6 comment)');
+  assert(swText.includes("const CACHE_NAME = 'pharma-garde-v21.0'"), 'sw.js CACHE_NAME is pharma-garde-v21.0');
   assert(swText.includes('Promise.allSettled('), 'sw.js uses Promise.allSettled for resilient precaching');
   assert(swText.includes('isNavigation') && swText.includes('status: 503'), 'sw.js restricts /index.html offline fallback to HTML navigations only');
 
@@ -713,6 +713,110 @@ console.log('▶ Suite 10 : Durcissement Paiements, Payout Atomique, Labo FHIR, 
   assert(sqlV20.includes('DROP POLICY IF EXISTS "doctors_public_directory_read"') && sqlV20.includes('get_public_doctors_directory'), 'SQL v20 hides doctors PII and exposes non-PII public directory RPC');
   assert(!sqlV20.includes('ON CONFLICT (id) DO UPDATE'), 'SQL v20 removes consultation overwrite via ON CONFLICT (id) DO UPDATE');
   assert(sqlV20.includes('server_claim_doctor_payout') && sqlV20.includes('GREATEST(NOW(), COALESCE(v_current_exp, NOW()))'), 'SQL v20 implements atomic payout claim and preserves remaining days on renewal');
+}
+
+// ════════════════════════════════════════════════════════════════
+// SUITE 11 — Audit Espace Client : Pass 24h Serveur, Horaires Douala,
+//            Privacy/XSS, Réservations Persistantes, OCR & PWA (v21.0)
+// ════════════════════════════════════════════════════════════════
+console.log('▶ Suite 11 : Durcissement Espace Client v21.0 (SQL, Paiement, Pharmacies, Privacy/XSS & OCR)');
+{
+  // 1. SQL v21 migration : Pass 24h serveur, annulation RPC, RLS rôle+rayon
+  const sqlV21Path = path.join(ROOT, 'supabase/sql/supabase_schema_v21_client_space_hardening.sql');
+  assert(fs.existsSync(sqlV21Path), 'SQL v21 client space hardening migration exists');
+  const sqlV21 = fs.readFileSync(sqlV21Path, 'utf8');
+  assert(sqlV21.includes('is_pharmacy_in_request_radius') && sqlV21.includes('requests_pharmacy_select'), 'SQL v21 restricts requests_pharmacy_select to pharmacies within geographic radius');
+  assert(sqlV21.includes('p_payment_ref') && sqlV21.includes('Pass 24h actif (100 FCFA) requis'), 'SQL v21 enforces Pass 24h server-side inside patient_create_request');
+  assert(sqlV21.includes('patient_cancel_requests') && sqlV21.includes("status = 'cancelled'"), 'SQL v21 provides server-side patient_cancel_requests RPC');
+  assert(sqlV21.includes('confirmed_at'), 'SQL v21 calculates Pass 24h validity from confirmation timestamp');
+
+  // 2. Edge Functions NotchPay : confirmed_at + db_only
+  const npPayV21 = fs.readFileSync(path.join(ROOT, 'supabase/functions/notchpay-payment/index.ts'), 'utf8');
+  const npHookV21 = fs.readFileSync(path.join(ROOT, 'supabase/functions/notchpay-webhook/index.ts'), 'utf8');
+  assert(npPayV21.includes('getPassStartMs') && npPayV21.includes('confirmed_at') && npPayV21.includes('db_only'), 'notchpay-payment uses confirmed_at pass start and supports db_only polling');
+  assert(npHookV21.includes('confirmed_at') && npHookV21.includes('session_id'), 'notchpay-webhook records confirmed_at and preserves session_id');
+
+  // 3. Zéro numéro admin codé en dur dans les contrôleurs métier
+  for (const rel of ['js/client/payment.js', 'js/shared/admin-portal.js', 'js/medecin/store.js', 'js/pharmacie/pharmacien.js', 'js/delegue/delegue.js']) {
+    const code = fs.readFileSync(path.join(ROOT, rel), 'utf8');
+    assert(!code.includes('694929909'), `${rel} does not hardcode admin phone number`);
+  }
+
+  // 4. Runtime payment.js : préfixes Cameroun ART (exclusion Nexttel 66x) & anti-prolongation locale
+  const payCtx = makeSandbox();
+  vm.runInContext(fs.readFileSync(path.join(ROOT, 'js/client/payment.js'), 'utf8'), payCtx);
+  assert(payCtx.Payment.validatePhone('660112233', 'momo').valid === false, 'Nexttel 66x rejected for MTN MoMo');
+  assert(payCtx.Payment.validatePhone('660112233', 'om').valid === false, 'Nexttel 66x rejected for Orange Money');
+  assert(payCtx.Payment.validatePhone('655112233', 'momo').valid === false, 'Orange 655x rejected for MTN MoMo');
+  assert(payCtx.Payment.validatePhone('655112233', 'om').valid === true, 'Orange 655x accepted for Orange Money');
+  assert(payCtx.Payment.validatePhone('650112233', 'momo').valid === true, 'MTN 650x accepted for MTN MoMo');
+  assert(payCtx.Payment.validatePhone('677112233', 'momo').valid === true, 'MTN 677x accepted for MTN MoMo');
+  assert(payCtx.Payment.validatePhone('680112233', 'momo').valid === true, 'MTN 680x accepted for MTN MoMo');
+  assert(payCtx.Payment.validatePhone('699112233', 'om').valid === true, 'Orange 699x accepted for Orange Money');
+
+  // Tentative de prolongation frauduleuse via localStorage (expiresAt +10 ans ou timestamp futur)
+  const pastTs = Date.now() - 25 * 3600 * 1000;
+  payCtx.localStorage.setItem('pharmagarde_payment_session', JSON.stringify({
+    transactionId: 'FAKE', phone: '699112233', timestamp: pastTs, expiresAt: Date.now() + 9999999999
+  }));
+  assert(payCtx.Payment.hasActiveSession() === false, 'Tampered expiresAt beyond timestamp+24h cannot extend expired Pass');
+  payCtx.localStorage.setItem('pharmagarde_payment_session', JSON.stringify({
+    transactionId: 'FAKE2', phone: '699112233', timestamp: Date.now() + 3600 * 1000, expiresAt: Date.now() + 25 * 3600 * 1000
+  }));
+  assert(payCtx.Payment.hasActiveSession() === false, 'Tampered future timestamp is rejected by getSessionRaw');
+
+  // 5. Runtime pharmacy-service.js : horaires Douala UTC+1, dédup 220m, cache LRU borné, zéro select('*')
+  const psSrc = fs.readFileSync(path.join(ROOT, 'js/client/pharmacy-service.js'), 'utf8');
+  assert(!psSrc.includes("select('*')"), 'pharmacy-service.js uses explicit column projection instead of select("*")');
+  const psCtx = makeSandbox();
+  vm.runInContext(fs.readFileSync(path.join(ROOT, 'js/client/pharmacy-service.js'), 'utf8'), psCtx);
+  const evDay = psCtx.PGPharmacyService.evaluateOpeningHours('08h00 - 20h00', new Date('2026-11-29T10:00:00Z')); // 11:00 Douala
+  assert(evDay.isOpen === true && evDay.hoursVerified === true, 'evaluateOpeningHours detects open at 11:00 Douala');
+  const evNight = psCtx.PGPharmacyService.evaluateOpeningHours('08h00 - 20h00', new Date('2026-11-29T22:00:00Z')); // 23:00 Douala
+  assert(evNight.isOpen === false && evNight.hoursVerified === true, 'evaluateOpeningHours detects closed at 23:00 Douala');
+  const evOvernight = psCtx.PGPharmacyService.evaluateOpeningHours('20h00 - 08h00', new Date('2026-11-29T01:00:00Z')); // 02:00 Douala
+  assert(evOvernight.isOpen === true && evOvernight.hoursVerified === true, 'evaluateOpeningHours handles overnight 20h-08h range at 02:00 Douala');
+  const evUnk = psCtx.PGPharmacyService.evaluateOpeningHours('');
+  assert(evUnk.isOpen === null && evUnk.hoursVerified === false, 'evaluateOpeningHours returns unknown when hours missing');
+
+  const mergedDistinct = psCtx.PGPharmacyService.merge([[
+    { id: 'a', name: 'Pharmacie du Centre', lat: 4.0400, lng: 9.7000 },
+    { id: 'b', name: 'Pharmacie du Centre', lat: 4.0470, lng: 9.7000 } // ~780 m -> distinct
+  ]]);
+  assert(mergedDistinct.length === 2, 'merge() preserves two same-named pharmacies 780 m apart');
+  const mergedDup = psCtx.PGPharmacyService.merge([[
+    { id: 'a', name: 'Pharmacie du Centre', lat: 4.0400, lng: 9.7000 },
+    { id: 'b', name: 'Pharmacie Centre', lat: 4.0408, lng: 9.7005 } // ~100 m -> duplicate
+  ]]);
+  assert(mergedDup.length === 1, 'merge() deduplicates same-named pharmacy within 220 m');
+
+  // Cache LRU OSM borné
+  for (let i = 0; i < 10; i++) {
+    psCtx.localStorage.setItem('pg_osm_zone_' + i, JSON.stringify({ ts: Date.now() - (10 - i) * 1000, data: [] }));
+  }
+  psCtx.PGPharmacyService.pruneOsmCache(6);
+  let osmKeysLeft = 0;
+  for (let i = 0; i < psCtx.localStorage.length; i++) {
+    if (String(psCtx.localStorage.key(i)).startsWith('pg_osm_')) osmKeysLeft++;
+  }
+  assert(osmKeysLeft <= 6, `pruneOsmCache caps OSM localStorage entries to <= 6 (got ${osmKeysLeft})`);
+
+  // 6. app.js & medicines.js : zéro XSS / onclick inline, zéro fuite PGS_ session_id, annulation, réservations persistantes, OCR & Retour PWA
+  const appJsV21 = fs.readFileSync(path.join(ROOT, 'js/client/app.js'), 'utf8');
+  assert(!/onclick\s*=\s*["']/.test(appJsV21.replace(/\/\/.*/g, '')), 'js/client/app.js has ZERO inline onclick attributes (XSS hardened)');
+  assert(!appJsV21.includes('ID Session :'), 'js/client/app.js never displays secret session_id on screen');
+  assert(appJsV21.includes('patient_cancel_requests'), 'js/client/app.js cancels requests server-side');
+  assert(appJsV21.includes('p_payment_ref'), 'js/client/app.js passes p_payment_ref to patient_create_request');
+  assert(appJsV21.includes('pharma_my_reservations') && appJsV21.includes('openSavedReservations'), 'js/client/app.js persists active withdrawal codes across reload');
+  assert(appJsV21.includes('Geolocation.stopWatching()'), 'js/client/app.js pauses GPS watchPosition when tab is hidden');
+  assert(appJsV21.includes('history.pushState') && appJsV21.includes("addEventListener('popstate'"), 'js/client/app.js handles Android Back button via pushState/popstate');
+  assert(appJsV21.includes('extractMedicinesFromOcrText') && appJsV21.includes('ocr-review-box'), 'js/client/app.js validates OCR medicines via interactive confirmation checkboxes');
+  assert(!appJsV21.includes('function generateReservationCode') && !appJsV21.includes('function showConfirmStep') && !appJsV21.includes('function navigateTo('), 'js/client/app.js removes dead code');
+
+  const medCtx = makeSandbox();
+  vm.runInContext(fs.readFileSync(path.join(ROOT, 'js/data/medicines.js'), 'utf8'), medCtx);
+  assert(Array.isArray(medCtx.COMMON_MEDICATIONS) && medCtx.COMMON_MEDICATIONS.length >= 60, 'medicines.js exports COMMON_MEDICATIONS for autocomplete & OCR');
+  assert(medCtx.MEDICINE_ALIASES && Array.isArray(medCtx.MEDICINE_ALIASES.paracetamol), 'medicines.js exports DCI/brand MEDICINE_ALIASES');
 }
 
 console.log('\n════════════════════════════════════════════════════════════════');

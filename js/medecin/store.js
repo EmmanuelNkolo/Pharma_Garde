@@ -1163,7 +1163,7 @@
       id: consultId,
       patient_session_id: getPatientSessionId(),
       patient_alias: (payload.patient_alias || 'Patient').trim(),
-      patient_phone: cleanPhone || '694929909',
+      patient_phone: cleanPhone || '',
       patient_age: Number(payload.patient_age) || null,
       patient_sex: payload.patient_sex || '',
       specialty_requested: (!payload.specialty || payload.specialty === 'any') ? 'Aléatoire (Médecin Disponible)' : payload.specialty,

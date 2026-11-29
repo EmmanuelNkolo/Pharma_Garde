@@ -2766,7 +2766,7 @@
       first_name: 'Administrateur',
       last_name: 'Pharma-Garde',
       email: 'admin@pharmagarde.cm',
-      phone: '694929909',
+      phone: '',
       pro_card_number: 'DM-ADMIN-237',
       _isAdminPreview: true
     };
