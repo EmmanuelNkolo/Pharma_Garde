@@ -245,7 +245,8 @@
       let done = false;
 
       const stop = () => { if (stream) stream.getTracks().forEach(t => t.stop()); stream = null; };
-      const finish = (val) => { if (done) return; done = true; stop(); overlay.remove(); resolve(val); };
+      const closeModal = () => { stop(); overlay.remove(); };
+      const finish = (val) => { if (done) return; done = true; closeModal(); resolve(val); };
       const start = async () => {
         stop();
         try {
@@ -253,8 +254,10 @@
           video.srcObject = stream;
           video.classList.toggle('pg-cam__mirror', facing === 'user');
         } catch (e) {
-          finish(null);
-          fallback();
+          if (done) return;
+          done = true;
+          closeModal();
+          resolve(await pickFromGallery());
         }
       };
 
@@ -264,7 +267,12 @@
         const a = act.getAttribute('data-cam');
         if (a === 'close') finish(null);
         if (a === 'flip') { facing = facing === 'user' ? 'environment' : 'user'; start(); }
-        if (a === 'gallery') { finish(null); resolve(await pickFromGallery()); }
+        if (a === 'gallery') {
+          if (done) return;
+          done = true;
+          closeModal();
+          resolve(await pickFromGallery());
+        }
         if (a === 'shot') {
           const w = video.videoWidth, h = video.videoHeight;
           if (!w || !h) return;
@@ -497,24 +505,29 @@
   }
 
   async function probeChat() {
-    if (Chat.available !== null) return Chat.available;
+    if (Chat.available === true) return true;
     const client = sb();
-    if (!client) { Chat.available = false; return false; }
+    if (!client) return false;
     try {
       const { error } = await client.from('direct_messages').select('id', { head: true, count: 'exact' }).limit(1);
-      Chat.available = !(error && isMissingTable(error));
-      if (!Chat.available) console.warn('[Pharma-Garde] Messagerie interne inactive : exécutez supabase_schema_v8_profiles_messaging.sql');
-    } catch (e) { Chat.available = false; }
-    return Chat.available;
+      if (error && isMissingTable(error)) {
+        Chat.available = false;
+        console.warn('[Pharma-Garde] Messagerie interne inactive : exécutez supabase_schema_v8_profiles_messaging.sql');
+        return false;
+      }
+      if (!error) { Chat.available = true; return true; }
+      return false; // Erreur réseau/auth transitoire : autoriser un retry ultérieur
+    } catch (e) { return false; }
   }
 
   async function fetchThread(pharmacyId, delegateId) {
     if (!(await probeChat())) return [];
-    const { data, error } = await sb().from('direct_messages').select('*')
+    const { data, error } = await sb().from('direct_messages')
+      .select('id, pharmacy_id, delegate_id, sender_role, body, created_at, read_at')
       .eq('pharmacy_id', pharmacyId).eq('delegate_id', delegateId)
-      .order('created_at', { ascending: true }).limit(500);
+      .order('created_at', { ascending: false }).limit(200);
     if (error) { console.warn('fetchThread', error); return []; }
-    return data || [];
+    return (data || []).reverse();
   }
 
   /** Tous les messages de l'utilisateur (pour la liste des conversations / badges). */
@@ -562,11 +575,18 @@
 
   /** Écoute temps réel de tous les messages concernant l'utilisateur. */
   async function listen(myRole, myId, cb) {
-    if (typeof cb === 'function') Chat._listeners.push(cb);
-    if (Chat._channel || !(await probeChat())) return;
+    if (typeof cb === 'function' && !Chat._listeners.includes(cb)) Chat._listeners.push(cb);
+    const key = myRole + '_' + myId;
+    if (Chat._channel && Chat._channelKey === key) return;
+    if (Chat._channel) {
+      try { sb().removeChannel(Chat._channel); } catch (e) {}
+      Chat._channel = null;
+    }
+    if (!(await probeChat())) return;
     const col = myRole === 'pharmacy' ? 'pharmacy_id' : 'delegate_id';
     try {
-      Chat._channel = sb().channel('pg_dm_' + myRole + '_' + myId)
+      Chat._channelKey = key;
+      Chat._channel = sb().channel('pg_dm_' + key)
         .on('postgres_changes', { event: '*', schema: 'public', table: 'direct_messages', filter: col + '=eq.' + myId }, (payload) => {
           Chat._listeners.forEach(fn => { try { fn(payload); } catch (e) { console.warn(e); } });
         })
@@ -577,6 +597,7 @@
   function stopListening() {
     if (Chat._channel && sb()) { try { sb().removeChannel(Chat._channel); } catch (e) {} }
     Chat._channel = null;
+    Chat._channelKey = null;
     Chat._listeners = [];
   }
 

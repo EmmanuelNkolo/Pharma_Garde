@@ -96,6 +96,7 @@ function postToPharmaGarde(payload, contentType) {
         res.on('data', (c) => { data += c; });
         res.on('end', () => resolve({ ok: res.statusCode >= 200 && res.statusCode < 300, status: res.statusCode, body: data }));
       });
+      req.on('timeout', () => { req.destroy(); resolve({ ok: false, error: 'timeout' }); });
       req.on('error', (err) => resolve({ ok: false, error: err.message }));
       req.write(bodyStr);
       req.end();
@@ -105,7 +106,11 @@ function postToPharmaGarde(payload, contentType) {
   });
 }
 
+let isScanning = false;
 async function scanExportFolder() {
+  if (isScanning) return { processed: 0, skipped_reentrant: true };
+  isScanning = true;
+  try {
   lastSyncAt = new Date().toISOString();
   if (!fs.existsSync(WATCH_DIR)) return { processed: 0 };
   const files = fs.readdirSync(WATCH_DIR).filter((f) => /\.(json|hl7|txt|csv)$/i.test(f));
@@ -139,7 +144,7 @@ async function scanExportFolder() {
         const params = [];
         for (let i = 1; i < lines.length; i++) {
           const cols = lines[i].split(sep).map((c) => c.trim().replace(/^["']|["']$/g, ''));
-          if (cols[0]) params.push({ name: cols[0], value: cols[1] || '', unit: cols[2] || '', ref_range: cols[3] || '', flag: (cols[4] || 'normal').toLowerCase() });
+          if (cols[0]) params.push({ name: cols[0], value: cols[1] || '', unit: cols[2] || '', ref_range: cols[3] || '', flag: (cols[4] || 'unknown').toLowerCase() });
         }
         const payload = {
           patient_code: file.split('_')[0].toUpperCase(),
@@ -152,9 +157,12 @@ async function scanExportFolder() {
         recentResults.unshift({ file, protocol: 'CSV', patient_code: payload.patient_code, exam_name: payload.exam_name, received_at: new Date().toISOString(), pushed: !!pushRes.ok });
       }
 
-      sentHashes.add(sig);
-      processed++;
-      console.log(`[SIL/SIH] Résultat traité : ${file} (Cloud: ${pushRes && pushRes.ok ? 'TRANSMIS & PATIENT NOTIFIÉ' : 'LOCAL'})`);
+      // Ne marquer comme envoyé que si le webhook cloud a confirmé HTTP 2xx (évite toute perte de résultat !)
+      if (pushRes && pushRes.ok === true) {
+        sentHashes.add(sig);
+        processed++;
+      }
+      console.log(`[SIL/SIH] Résultat traité : ${file} (Cloud: ${pushRes && pushRes.ok ? 'TRANSMIS & PATIENT NOTIFIÉ' : 'ÉCHEC / EN ATTENTE DE RETRY'})`);
     } catch (e) {
       console.warn(`[SIL/SIH] Erreur fichier ${file}:`, e.message);
     }
@@ -162,30 +170,38 @@ async function scanExportFolder() {
   if (processed > 0) saveSentHashes();
   recentResults = recentResults.slice(0, 100);
   return { processed, total_indexed: recentResults.length };
+  } finally {
+    isScanning = false;
+  }
 }
 
 loadConfig();
 
+const SIL_ALLOWED_ORIGIN = process.env.PG_ALLOWED_ORIGIN || 'https://pharma-garde.vercel.app';
+const SIL_BIND_HOST = process.env.PG_BIND_HOST || '127.0.0.1';
+const silRuntimeToken = String(process.env.PG_SIL_LOCAL_TOKEN || config.local_token || crypto.randomBytes(24).toString('hex')).trim();
+
 const server = http.createServer(async (req, res) => {
-  res.setHeader('Access-Control-Allow-Origin', '*');
+  const reqOrigin = String(req.headers.origin || '');
+  res.setHeader('Access-Control-Allow-Origin', (reqOrigin === SIL_ALLOWED_ORIGIN || /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(reqOrigin)) ? reqOrigin : SIL_ALLOWED_ORIGIN);
+  res.setHeader('Vary', 'Origin');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Connector-Token');
   if (req.method === 'OPTIONS') { res.writeHead(204); res.end(); return; }
 
-  if (config.local_token) {
-    const auth = req.headers['x-connector-token'] || (req.headers.authorization || '').replace(/^Bearer\s+/i, '');
-    if (auth !== config.local_token) {
-      res.writeHead(401, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ success: false, error: 'Token connecteur invalide' }));
-      return;
-    }
+  const auth = String(req.headers['x-connector-token'] || (req.headers.authorization || '').replace(/^Bearer\s+/i, '')).trim();
+  const ba = Buffer.from(auth), bb = Buffer.from(silRuntimeToken);
+  if (ba.length !== bb.length || !crypto.timingSafeEqual(ba, bb)) {
+    res.writeHead(401, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ success: false, error: 'Token connecteur invalide' }));
+    return;
   }
 
   if (req.url === '/health' && req.method === 'GET') {
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({
       success: true,
-      service: 'Pharma-Garde SIL/SIH Universal Connector v13.0',
+      service: 'Pharma-Garde SIL/SIH Universal Connector v23.0',
       software_vendor: config.software_vendor,
       facility_name: config.facility_name,
       total_results: recentResults.length,
@@ -200,7 +216,7 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  if (req.url === '/api/sync-now' && (req.method === 'POST' || req.method === 'GET')) {
+  if (req.url === '/api/sync-now' && req.method === 'POST') {
     const summary = await scanExportFolder();
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ success: true, ...summary, last_sync: lastSyncAt }));
@@ -211,8 +227,8 @@ const server = http.createServer(async (req, res) => {
   res.end(JSON.stringify({ success: false, error: 'Route inconnue' }));
 });
 
-server.listen(PORT, '0.0.0.0', () => {
-  console.log(`\n🧬 Pharma-Garde SIL/SIH Connector v13.0 actif sur http://0.0.0.0:${PORT}`);
+server.listen(PORT, SIL_BIND_HOST, () => {
+  console.log(`\n🧬 Pharma-Garde SIL/SIH Connector v23.0 actif sur http://${SIL_BIND_HOST}:${PORT}`);
   console.log(`   Dossier surveillé : ${WATCH_DIR}`);
   console.log(`   Logiciel cible    : ${config.software_vendor.toUpperCase()}`);
   scanExportFolder();

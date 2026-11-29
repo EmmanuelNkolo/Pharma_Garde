@@ -1,4 +1,5 @@
 @echo off
+cd /d "%~dp0"
 chcp 65001 > nul
 title Pharma-Garde - Connecteur Universel d'Officine
 color 0A

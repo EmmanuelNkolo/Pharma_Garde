@@ -8,7 +8,7 @@
   <title>Pharma-Garde — Espace Pharmacie</title>
 
   <!-- PWA & Mobile App Icons -->
-  <link rel="manifest" href="manifest.json?v=20.2">
+  <link rel="manifest" href="manifest.json?v=23.0">
   <link rel="icon" type="image/png" sizes="64x64" href="favicon.png">
   <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
   <link rel="icon" type="image/svg+xml" href="icon.svg">
@@ -19,22 +19,26 @@
   <!-- Open Graph -->
   <meta property="og:type" content="website">
   <meta property="og:title" content="Pharma-Garde — Espace Pharmacie">
-  <meta property="og:image" content="icon-512.png">
+  <meta property="og:url" content="https://pharma-garde.vercel.app/pharmacien.html">
+  <meta property="og:description" content="Pharma-Garde — Espace Pharmacie. Gérez votre officine, répondez aux demandes patients et suivez vos réapprovisionnements.">
+  <meta property="og:image" content="https://pharma-garde.vercel.app/icon-512.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:image" content="https://pharma-garde.vercel.app/icon-512.png">
 
   <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="preconnect" href="https://unpkg.com" crossorigin>
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
-  <link rel="stylesheet" href="css/design-system.css?v=12.0">
-  <link rel="stylesheet" href="css/pro.css?v=12.0">
-  <link rel="stylesheet" href="css/pharma-auth.css?v=15.1">
-  <link rel="stylesheet" href="css/pg-connect.css?v=12.0">
-  <link rel="stylesheet" href="css/pg-share.css?v=12.0">
-  <link rel="stylesheet" href="css/espace-pharmacie-v2.css?v=12.0">
-  <link rel="stylesheet" href="css/admin-portal.css?v=12.0">
-  <link rel="stylesheet" href="css/wellness-v12.css?v=12.0">
-  <link rel="stylesheet" href="css/pro-polish-v15.css?v=18.1">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha384-sHL9NAb7lN7rfvG5lfHpm643Xkcjzp4jFvuavGOndn6pjVqS6ny56CAt3nsEVT4H" crossorigin="anonymous">
+  <link rel="stylesheet" href="css/design-system.css?v=23.0">
+  <link rel="stylesheet" href="css/pro.css?v=23.0">
+  <link rel="stylesheet" href="css/pharma-auth.css?v=23.0">
+  <link rel="stylesheet" href="css/pg-connect.css?v=23.0">
+  <link rel="stylesheet" href="css/pg-share.css?v=23.0">
+  <link rel="stylesheet" href="css/espace-pharmacie-v2.css?v=23.0">
+  <link rel="stylesheet" href="css/wellness-v12.css?v=23.0">
+  <link rel="stylesheet" href="css/pro-polish-v15.css?v=23.0">
 </head>
 <body>
   <div class="app-container">
@@ -43,7 +47,7 @@
     <div id="login-screen" class="pa-screen">
       <div class="pa-wrap">
         <div class="pa-topbar">
-          <a href="index.html" class="btn btn--ghost btn--sm" onclick="try{sessionStorage.removeItem('pharmagarde_pharmacy_session');localStorage.removeItem('pharmagarde_pharmacy_session');}catch(e){}">
+          <a href="index.html" class="btn btn--ghost btn--sm" data-ph-action="clear-session-back">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="15 18 9 12 15 6"/></svg>
             <span data-i18n="back">Retour</span>
           </a>
@@ -59,7 +63,7 @@
         </div>
 
         <!-- ─────────── LOGIN ─────────── -->
-        <form id="login-form" class="glass-card pa-card" novalidate autocomplete="on" onsubmit="return false;">
+        <form id="login-form" class="glass-card pa-card" novalidate autocomplete="on">
           <div class="pa-head">
             <div class="pa-icon">🏥</div>
             <h1 class="pa-title">Connexion Pharmacie</h1>
@@ -90,7 +94,7 @@
         </form>
 
         <!-- ─────────── REGISTER ─────────── -->
-        <form id="register-form" class="glass-card pa-card hidden" novalidate autocomplete="on" onsubmit="return false;">
+        <form id="register-form" class="glass-card pa-card hidden" novalidate autocomplete="on">
           <div class="pa-head">
             <div class="pa-icon">⚕️</div>
             <h2 class="pa-title">Inscription Pharmacie</h2>
@@ -251,7 +255,7 @@
 
           <label class="pa-terms">
             <input type="checkbox" id="reg-terms">
-            <span>Je certifie être habilité(e) à représenter cette officine et j'accepte les conditions d'utilisation de Pharma-Garde. <span style="color:#f87171;">*</span></span>
+            <span>Je certifie être habilité(e) à représenter cette officine et j'accepte les <button type="button" data-ph-action="open-legal" style="background:none;border:none;padding:0;color:#38bdf8;text-decoration:underline;cursor:pointer;font:inherit;">conditions d'utilisation et la politique de confidentialité</button> de Pharma-Garde. <span style="color:#f87171;">*</span></span>
           </label>
 
           <button type="button" id="btn-register" class="btn btn--primary btn--block" style="margin-top: 16px;">Inscrire ma pharmacie</button>
@@ -264,7 +268,7 @@
         </form>
 
         <!-- ─────────── RESET PASSWORD ─────────── -->
-        <form id="reset-form" class="glass-card pa-card hidden" novalidate onsubmit="return false;">
+        <form id="reset-form" class="glass-card pa-card hidden" novalidate>
           <div class="pa-head">
             <div class="pa-icon">🔑</div>
             <h2 class="pa-title">Mot de passe oublié</h2>
@@ -289,7 +293,7 @@
       <header class="pharm-header">
         <!-- Gauche : Retour Accueil + Logo + Titre App + Espace Pharmacie en Or -->
         <div class="pharm-header__left">
-          <a href="index.html" class="pg-home" title="Retour à l'accueil" aria-label="Retour à l'accueil" onclick="try{sessionStorage.removeItem('pharmagarde_pharmacy_session');localStorage.removeItem('pharmagarde_pharmacy_session');}catch(e){}">
+          <a href="index.html" class="pg-home" title="Retour à l'accueil" aria-label="Retour à l'accueil" data-ph-action="clear-session-back">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="15 18 9 12 15 6"/></svg>
           </a>
           <div class="pg-logo">
@@ -310,13 +314,13 @@
 
         <!-- Centre-Droit : Boutons de Statut Intégrés dans la Barre de Tâche -->
         <div class="pharm-header__status-group">
-          <button id="header-status-open" class="header-status-btn status-open active" onclick="PharmDash.toggleStatus('open')" title="Pharmacie Ouverte">
+          <button type="button" id="header-status-open" class="header-status-btn status-open active" data-ph-action="toggle-status" data-status="open" aria-pressed="true" title="Pharmacie Ouverte">
             <span class="dot-status dot-open"></span> <span data-i18n="pharm_status_open">Ouverte</span>
           </button>
-          <button id="header-status-guard" class="header-status-btn status-guard" onclick="PharmDash.toggleStatus('guard')" title="Pharmacie de Garde">
+          <button type="button" id="header-status-guard" class="header-status-btn status-guard" data-ph-action="toggle-status" data-status="guard" aria-pressed="false" title="Pharmacie de Garde">
             <span class="dot-status dot-guard"></span> <span data-i18n="pharm_status_guard">Garde</span>
           </button>
-          <button id="header-status-closed" class="header-status-btn status-closed" onclick="PharmDash.toggleStatus('closed')" title="Pharmacie Fermée">
+          <button type="button" id="header-status-closed" class="header-status-btn status-closed" data-ph-action="toggle-status" data-status="closed" aria-pressed="false" title="Pharmacie Fermée">
             <span class="dot-status dot-closed"></span> <span data-i18n="pharm_status_closed">Fermée</span>
           </button>
         </div>
@@ -326,7 +330,7 @@
           <div id="pharmacy-sub-badge-slot" data-pg-sub-badge="true"></div>
           <!-- Cloche d'Alerte Intelligente & Centre de Notifications -->
           <div class="pharm-notif-bell-wrap" id="pharm-notif-wrap">
-            <button type="button" class="pharm-notif-bell" id="pharm-notif-bell-btn" onclick="PharmDash.toggleNotifications()" title="Alertes &amp; Notifications">
+            <button type="button" class="pharm-notif-bell" id="pharm-notif-bell-btn" data-ph-action="toggle-notifications" aria-label="Alertes et notifications" title="Alertes &amp; Notifications">
               <span>🔔</span>
               <span class="pharm-notif-badge" id="pharm-notif-badge" style="display: none;">0</span>
             </button>
@@ -335,7 +339,7 @@
                 <div class="pharm-notif-title">
                   <span>🔔</span> <span>Centre d'Alertes Pharmacie</span>
                 </div>
-                <button type="button" class="btn btn--sm" style="font-size:11px; padding:3px 8px; background:rgba(255,255,255,0.06); color:#fff; border:1px solid rgba(255,255,255,0.15);" onclick="PharmDash.markAllNotificationsRead()">Tout marquer lu</button>
+                <button type="button" class="btn btn--sm" style="font-size:11px; padding:3px 8px; background:rgba(255,255,255,0.06); color:#fff; border:1px solid rgba(255,255,255,0.15);" data-ph-action="mark-all-notifs-read">Tout marquer lu</button>
               </div>
               <div class="pharm-notif-body" id="pharm-notif-list">
                 <!-- Notifications insérées dynamiquement -->
@@ -350,7 +354,7 @@
           <button type="button" class="btn btn--icon" id="btn-fullscreen" title="Plein écran">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg>
           </button>
-                    <button type="button" class="pg-icon-btn" id="btn-dev-support-header" title="Assistance Développeur (+237 694 929 909)" onclick="PGConnect.openSupport('Espace Pharmacie')">
+                    <button type="button" class="pg-icon-btn" id="btn-dev-support-header" title="Assistance Développeur" aria-label="Assistance Développeur" data-ph-action="open-support">
             🛟
           </button>
           <button type="button" class="btn btn--icon" id="settings-open" title="Paramètres de l'officine">
@@ -362,7 +366,7 @@
       <!-- ═══════════════ NAVIGATION MAÎTRE : LES 3 GRANDS ESPACES ═══════════════ -->
       <nav class="pharm-spaces-nav" aria-label="Espaces Métier Pharmacie">
         <!-- 1. Espace Patients & Clients -->
-        <button type="button" class="pharm-space-tab active" id="tab-space-clients" onclick="PharmDash.switchSpace('clients')">
+        <button type="button" class="pharm-space-tab active" id="tab-space-clients" data-ph-action="switch-space" data-space="clients">
           <span class="pharm-space-tab__icon">👥</span>
           <div style="text-align:left; line-height:1.2;">
             <div>Espace Patients &amp; Clients</div>
@@ -372,7 +376,7 @@
         </button>
 
         <!-- 2. Espace Délégués Médicaux -->
-        <button type="button" class="pharm-space-tab" id="tab-space-delegates" onclick="PharmDash.switchSpace('delegates')">
+        <button type="button" class="pharm-space-tab" id="tab-space-delegates" data-ph-action="switch-space" data-space="delegates">
           <span class="pharm-space-tab__icon">💼</span>
           <div style="text-align:left; line-height:1.2;">
             <div>Espace Délégués Médicaux</div>
@@ -382,7 +386,7 @@
         </button>
 
         <!-- 3. Espace Gestion & Pilotage Pharmacie -->
-        <button type="button" class="pharm-space-tab" id="tab-space-management" onclick="PharmDash.switchSpace('management')">
+        <button type="button" class="pharm-space-tab" id="tab-space-management" data-ph-action="switch-space" data-space="management">
           <span class="pharm-space-tab__icon">⚙️</span>
           <div style="text-align:left; line-height:1.2;">
             <div>Espace Gestion &amp; Pilotage</div>
@@ -392,7 +396,7 @@
         </button>
 
         <!-- 4. Espace Grossistes & Commandes B2B -->
-        <button type="button" class="pharm-space-tab" id="tab-space-wholesalers" onclick="PharmDash.switchSpace('wholesalers')">
+        <button type="button" class="pharm-space-tab" id="tab-space-wholesalers" data-ph-action="switch-space" data-space="wholesalers">
           <span class="pharm-space-tab__icon">🏭</span>
           <div style="text-align:left; line-height:1.2;">
             <div>Espace Grossistes &amp; B2B</div>
@@ -405,6 +409,8 @@
       <!-- ═══════════════ CONTENU DES 4 GRANDS ESPACES ═══════════════ -->
       <div style="padding: 16px 16px 100px; max-width: 1400px; margin: 0 auto;">
         <div id="pharmacy-reminder-slot"></div>
+
+        <div id="pharmacy-verification-banner" style="display:none; margin:0 0 14px; padding:10px 14px; border-radius:12px; background:rgba(245,158,11,0.12); border:1px solid rgba(245,158,11,0.45); color:#fde68a; font-size:12.5px; line-height:1.45;"></div>
 
         <!-- ════════════════════════════════════════════════════════════════
              ESPACE 1 : ESPACE PATIENTS & CLIENTS
@@ -421,10 +427,10 @@
               </p>
             </div>
             <div style="display:flex; gap:8px; flex-wrap:wrap;">
-              <button type="button" class="btn btn--secondary" onclick="PharmDash.openPatientDmp()" style="border-color:rgba(45,212,191,0.5); color:#2dd4bf; font-weight:800; gap:8px;">
+              <button type="button" class="btn btn--secondary" data-ph-action="open-patient-dmp" style="border-color:rgba(45,212,191,0.5); color:#2dd4bf; font-weight:800; gap:8px;">
                 <span>📂</span> <span>Carnet Patient (Code Partage)</span>
               </button>
-              <button type="button" class="btn btn--secondary" onclick="PharmDash.openUniversalVerification('patient')" style="border-color:rgba(16,185,129,0.5); color:#34d399; font-weight:800; gap:8px;">
+              <button type="button" class="btn btn--secondary" data-ph-action="open-verify" data-verify-mode="patient" style="border-color:rgba(16,185,129,0.5); color:#34d399; font-weight:800; gap:8px;">
                 <span>🔍</span> <span>Vérifier Code Patient (PG-XXXX)</span>
               </button>
             </div>
@@ -442,10 +448,10 @@
               </div>
             </div>
             <div class="pharm-mode-switch-group">
-              <button type="button" class="pharm-mode-switch-btn active" id="btn-mode-auto" onclick="PharmDash.setResponseMode('auto')">
+              <button type="button" class="pharm-mode-switch-btn active" id="btn-mode-auto" data-ph-action="set-response-mode" data-mode="auto">
                 ⚡ Automatique (Connecteur)
               </button>
-              <button type="button" class="pharm-mode-switch-btn" id="btn-mode-manual" onclick="PharmDash.setResponseMode('manual')">
+              <button type="button" class="pharm-mode-switch-btn" id="btn-mode-manual" data-ph-action="set-response-mode" data-mode="manual">
                 ✍️ Manuel (Validation)
               </button>
             </div>
@@ -453,15 +459,15 @@
 
           <!-- Sous-onglets internes de l'Espace Patients -->
           <div class="pharm-subtabs">
-            <button type="button" class="pharm-subtab-btn active" id="subtab-client-requests" onclick="PharmDash.switchClientSubtab('requests')">
+            <button type="button" class="pharm-subtab-btn active" id="subtab-client-requests" data-ph-action="client-subtab" data-subtab="requests">
               <span>📥</span> Demandes Actives (Délai 24h)
               <span id="requests-count-badge" style="margin-left:4px; font-size:11px; font-weight:800; padding:2px 7px; border-radius:999px; background:rgba(16,185,129,0.25); color:#34d399;">0 en attente</span>
             </button>
-            <button type="button" class="pharm-subtab-btn" id="subtab-client-reservations" onclick="PharmDash.switchClientSubtab('reservations')">
+            <button type="button" class="pharm-subtab-btn" id="subtab-client-reservations" data-ph-action="client-subtab" data-subtab="reservations">
               <span>🔒</span> Réservations en Cours (60 min)
               <span id="active-reservations-count" style="margin-left:4px; font-size:11px; font-weight:800; padding:2px 7px; border-radius:999px; background:rgba(251,191,36,0.2); color:#fbbf24;">0 active(s)</span>
             </button>
-            <button type="button" class="pharm-subtab-btn" id="subtab-client-history" onclick="PharmDash.switchClientSubtab('history')">
+            <button type="button" class="pharm-subtab-btn" id="subtab-client-history" data-ph-action="client-subtab" data-subtab="history">
               <span>📜</span> Historique &amp; Demandes Archivées
             </button>
           </div>
@@ -496,10 +502,10 @@
               </h3>
               <!-- Filtres temporels -->
               <div class="time-filter-pills">
-                <button class="time-pill-btn active" id="hist-filter-today" onclick="PharmDash.loadHistory('today')">📅 Aujourd'hui</button>
-                <button class="time-pill-btn" id="hist-filter-week" onclick="PharmDash.loadHistory('week')">🗓️ Cette Semaine</button>
-                <button class="time-pill-btn" id="hist-filter-month" onclick="PharmDash.loadHistory('month')">📆 Ce Mois</button>
-                <button class="time-pill-btn" id="hist-filter-year" onclick="PharmDash.loadHistory('year')">📈 Cette Année</button>
+                <button type="button" class="time-pill-btn active" id="hist-filter-today" data-ph-action="load-history" data-period="today">📅 Aujourd'hui</button>
+                <button type="button" class="time-pill-btn" id="hist-filter-week" data-ph-action="load-history" data-period="week">🗓️ Cette Semaine</button>
+                <button type="button" class="time-pill-btn" id="hist-filter-month" data-ph-action="load-history" data-period="month">📆 Ce Mois</button>
+                <button type="button" class="time-pill-btn" id="hist-filter-year" data-ph-action="load-history" data-period="year">📈 Cette Année</button>
               </div>
             </div>
             <div id="history-list"></div>
@@ -521,10 +527,10 @@
               </p>
             </div>
             <div style="display:flex; gap:10px; flex-wrap:wrap;">
-              <button type="button" class="btn btn--primary" id="btn-space2-stock-alert" onclick="PharmDash.openStockHub('broadcast')" style="background:linear-gradient(135deg, #fbbf24, #d97706); color:#000; font-weight:800; border:none; gap:6px;">
+              <button type="button" class="btn btn--primary" id="btn-space2-stock-alert" data-ph-action="open-stock-hub" data-tab="broadcast" style="background:linear-gradient(135deg, #fbbf24, #d97706); color:#000; font-weight:800; border:none; gap:6px;">
                 <span>📢</span> <span>Lancer Alerte Rupture vers Délégués</span>
               </button>
-              <button type="button" class="btn btn--secondary" onclick="PharmDash.openUniversalVerification('delegate')" style="border-color:rgba(96,165,250,0.5); color:#60a5fa; font-weight:800; gap:6px;">
+              <button type="button" class="btn btn--secondary" data-ph-action="open-verify" data-verify-mode="delegate" style="border-color:rgba(96,165,250,0.5); color:#60a5fa; font-weight:800; gap:6px;">
                 <span>🪪</span> <span>Vérifier Matricule Délégué (DM-XXXX)</span>
               </button>
             </div>
@@ -532,13 +538,13 @@
 
           <!-- Sous-onglets internes de l'Espace Délégués -->
           <div class="pharm-subtabs">
-            <button type="button" class="pharm-subtab-btn active" id="subtab-del-visits" onclick="PharmDash.switchDelegateSubtab('visits')">
+            <button type="button" class="pharm-subtab-btn active" id="subtab-del-visits" data-ph-action="delegate-subtab" data-subtab="visits">
               <span>🤝</span> Demandes de Rendez-vous &amp; Visites
             </button>
-            <button type="button" class="pharm-subtab-btn" id="subtab-del-promos" onclick="PharmDash.switchDelegateSubtab('promos')">
+            <button type="button" class="pharm-subtab-btn" id="subtab-del-promos" data-ph-action="delegate-subtab" data-subtab="promos">
               <span>🎁</span> Promotions &amp; Offres des Laboratoires
             </button>
-            <button type="button" class="pharm-subtab-btn" id="subtab-del-alerts" onclick="PharmDash.switchDelegateSubtab('alerts')">
+            <button type="button" class="pharm-subtab-btn" id="subtab-del-alerts" data-ph-action="delegate-subtab" data-subtab="alerts">
               <span>📢</span> Alertes Ruptures Diffusées
             </button>
           </div>
@@ -560,7 +566,7 @@
                 <h4 style="font-size:14px; font-weight:800; color:#fbbf24; text-transform:uppercase;">
                   📢 Ruptures Signalées aux Délégués Médicaux du Secteur
                 </h4>
-                <button type="button" class="btn btn--sm" style="background:rgba(251,191,36,0.15); color:#fbbf24; border:1px solid rgba(251,191,36,0.4);" onclick="PharmDash.openStockHub('broadcast')">
+                <button type="button" class="btn btn--sm" style="background:rgba(251,191,36,0.15); color:#fbbf24; border:1px solid rgba(251,191,36,0.4);" data-ph-action="open-stock-hub" data-tab="broadcast">
                   + Nouvelle Alerte
                 </button>
               </div>
@@ -594,16 +600,16 @@
 
           <!-- Sous-onglets internes de l'Espace Gestion -->
           <div class="pharm-subtabs">
-            <button type="button" class="pharm-subtab-btn active" id="subtab-mgmt-stats" onclick="PharmDash.switchManagementSubtab('stats')">
+            <button type="button" class="pharm-subtab-btn active" id="subtab-mgmt-stats" data-ph-action="mgmt-subtab" data-subtab="stats">
               <span>📊</span> Statistiques &amp; Produits Vedettes
             </button>
-            <button type="button" class="pharm-subtab-btn" id="subtab-mgmt-stock" onclick="PharmDash.switchManagementSubtab('stock')">
+            <button type="button" class="pharm-subtab-btn" id="subtab-mgmt-stock" data-ph-action="mgmt-subtab" data-subtab="stock">
               <span>📋</span> Gestion Inventaire &amp; Stocks
             </button>
-            <button type="button" class="pharm-subtab-btn" id="subtab-mgmt-insurance" onclick="PharmDash.switchManagementSubtab('insurance')">
+            <button type="button" class="pharm-subtab-btn" id="subtab-mgmt-insurance" data-ph-action="mgmt-subtab" data-subtab="insurance">
               <span>🛡️</span> Conventions d'Assurances
             </button>
-            <button type="button" class="pharm-subtab-btn" id="subtab-mgmt-connector" onclick="PharmDash.switchManagementSubtab('connector')">
+            <button type="button" class="pharm-subtab-btn" id="subtab-mgmt-connector" data-ph-action="mgmt-subtab" data-subtab="connector">
               <span>⚡</span> Connecteur Automatique (Daemon)
             </button>
           </div>
@@ -616,17 +622,17 @@
                 <span>📈</span> Tableau de Bord Analytique Pro &amp; Rapports Officiels
               </div>
               <div style="display:flex; gap:8px; flex-wrap:wrap;">
-                <button type="button" class="btn btn--sm" style="background:rgba(16,185,129,0.16); color:#34d399; border:1px solid rgba(16,185,129,0.45); font-weight:800;" onclick="PharmDash.exportStatsPDF()">
+                <button type="button" class="btn btn--sm" style="background:rgba(16,185,129,0.16); color:#34d399; border:1px solid rgba(16,185,129,0.45); font-weight:800;" data-ph-action="export-stats-pdf">
                   📄 Rapport PDF
                 </button>
-                <button type="button" class="btn btn--sm" style="background:rgba(59,130,246,0.16); color:#60a5fa; border:1px solid rgba(59,130,246,0.45); font-weight:800;" onclick="PharmDash.exportStatsCSV()">
+                <button type="button" class="btn btn--sm" style="background:rgba(59,130,246,0.16); color:#60a5fa; border:1px solid rgba(59,130,246,0.45); font-weight:800;" data-ph-action="export-stats-csv">
                   📥 Export CSV
                 </button>
               </div>
             </div>
 
             <!-- 4 KPI Principaux Cohérents -->
-            <div style="display:grid; grid-template-columns:repeat(4, 1fr); gap:12px; margin-bottom:18px;">
+            <div class="pharm-kpi-grid">
               <div class="pharm-card" style="padding:14px; text-align:center; border-color:rgba(16,185,129,0.35);">
                 <div style="font-size:30px; font-weight:900; color:#34d399;" id="stat-total-received">0</div>
                 <div style="font-size:11px; font-weight:800; color:var(--text-secondary); text-transform:uppercase;">Demandes Reçues</div>
@@ -646,7 +652,7 @@
             </div>
 
             <!-- Graphiques Chart.js Pro -->
-            <div style="display:grid; grid-template-columns:2fr 1fr; gap:14px; margin-bottom:14px;">
+            <div class="pharm-charts-grid">
               <div class="pharm-card" style="padding:14px;">
                 <div style="font-size:12.5px; font-weight:800; color:#34d399; text-transform:uppercase; margin-bottom:8px;">
                   📈 Évolution Demandes, Réponses &amp; Achats (7 jours)
@@ -690,10 +696,10 @@
                   🏆 Top 10 des Médicaments les Plus Sollicités
                 </h4>
                 <div style="display:flex; gap:6px;">
-                  <button class="time-pill-btn active" id="btn-top-today" style="padding:4px 10px; font-size:11px;" onclick="PharmDash.renderTopMeds('today')">Jour</button>
-                  <button class="time-pill-btn" id="btn-top-week" style="padding:4px 10px; font-size:11px;" onclick="PharmDash.renderTopMeds('week')">Semaine</button>
-                  <button class="time-pill-btn" id="btn-top-month" style="padding:4px 10px; font-size:11px;" onclick="PharmDash.renderTopMeds('month')">Mois</button>
-                  <button class="time-pill-btn" id="btn-top-year" style="padding:4px 10px; font-size:11px;" onclick="PharmDash.renderTopMeds('year')">Année</button>
+                  <button type="button" class="time-pill-btn active" id="btn-top-today" style="padding:4px 10px; font-size:11px;" data-ph-action="render-top-meds" data-period="today">Jour</button>
+                  <button type="button" class="time-pill-btn" id="btn-top-week" style="padding:4px 10px; font-size:11px;" data-ph-action="render-top-meds" data-period="week">Semaine</button>
+                  <button type="button" class="time-pill-btn" id="btn-top-month" style="padding:4px 10px; font-size:11px;" data-ph-action="render-top-meds" data-period="month">Mois</button>
+                  <button type="button" class="time-pill-btn" id="btn-top-year" style="padding:4px 10px; font-size:11px;" data-ph-action="render-top-meds" data-period="year">Année</button>
                 </div>
               </div>
               <div id="stat-top-meds-container"></div>
@@ -716,13 +722,13 @@
             <div class="pharm-card">
               <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px; flex-wrap:wrap; gap:10px;">
                 <div style="display:flex; gap:10px; flex:1; min-width:260px;">
-                  <input type="text" id="stock-search-mgmt" class="form-input" placeholder="🔍 Rechercher un médicament dans l'inventaire..." oninput="PharmDash.filterStockProducts(this.value)">
+                  <input type="text" id="stock-search-mgmt" class="form-input" placeholder="🔍 Rechercher un médicament dans l'inventaire..." data-ph-input="filter-stock" aria-label="Rechercher un médicament dans l'inventaire">
                 </div>
                 <div style="display:flex; gap:8px; flex-wrap:wrap;">
-                  <button type="button" class="btn btn--secondary" onclick="PharmDash.autoOrderAllRupturesB2B()" style="white-space:nowrap; border-color:rgba(251,191,36,0.45); color:#fbbf24; font-weight:800;">
+                  <button type="button" class="btn btn--secondary" data-ph-action="auto-order-ruptures" style="white-space:nowrap; border-color:rgba(251,191,36,0.45); color:#fbbf24; font-weight:800;">
                     ⚡ Auto-Commander Toutes Mes Ruptures B2B (1-Clic)
                   </button>
-                  <button class="btn btn--primary" onclick="PharmDash.quickAddStockProduct()" style="white-space:nowrap; background:linear-gradient(135deg, #10b981, #059669); font-weight:800;">
+                  <button type="button" class="btn btn--primary" data-ph-action="quick-add-stock" style="white-space:nowrap; background:linear-gradient(135deg, #10b981, #059669); font-weight:800;">
                     + Ajouter un Médicament
                   </button>
                 </div>
@@ -751,7 +757,7 @@
                 <h4 style="font-size:14px; font-weight:800; color:#fbbf24; text-transform:uppercase;">
                   🛡️ Conventions d'Assurances Agréées par l'Officine
                 </h4>
-                <button type="button" class="btn btn--sm" style="background:rgba(16,185,129,0.15); color:#10b981; border:1px solid rgba(16,185,129,0.4);" onclick="PharmDash.saveInsuranceConventions()">
+                <button type="button" class="btn btn--sm" style="background:rgba(16,185,129,0.15); color:#10b981; border:1px solid rgba(16,185,129,0.4);" data-ph-action="save-insurances">
                   💾 Sauvegarder les Conventions
                 </button>
               </div>
@@ -767,7 +773,7 @@
 
           <!-- Sous-panneau 3D : Connecteur Automatique Officine (Daemon & Multi-Bases Universel) -->
           <div id="subpanel-mgmt-connector" style="display:none;">
-            <div class="pharm-connector-dashboard" style="display:grid; grid-template-columns:1fr 1fr; gap:16px;">
+            <div class="pharm-connector-dashboard">
               
               <!-- 1. Configuration de la Liaison Serveur / Base de Données -->
               <div class="pharm-card" style="grid-column:1 / -1;">
@@ -781,10 +787,10 @@
                     </p>
                   </div>
                   <div style="display:flex; gap:8px;">
-                    <button type="button" class="btn btn--sm" style="background:rgba(59,130,246,0.15); color:#60a5fa; border:1px solid rgba(59,130,246,0.4); font-weight:700;" onclick="PharmDash.testConnectorConnection()">
+                    <button type="button" class="btn btn--sm" style="background:rgba(59,130,246,0.15); color:#60a5fa; border:1px solid rgba(59,130,246,0.4); font-weight:700;" data-ph-action="test-connector">
                       🔌 Tester la Connexion
                     </button>
-                    <button type="button" class="btn btn--sm" style="background:linear-gradient(135deg, #10b981, #059669); color:#fff; font-weight:800;" onclick="PharmDash.saveConnectorConfigUI()">
+                    <button type="button" class="btn btn--sm" style="background:linear-gradient(135deg, #10b981, #059669); color:#fff; font-weight:800;" data-ph-action="save-connector">
                       💾 Enregistrer la Liaison
                     </button>
                   </div>
@@ -828,7 +834,7 @@
                     <label style="font-size:11.5px; font-weight:700; color:var(--text-secondary); display:block; margin-bottom:4px;">
                       Clé d'Authentification / Token (Optionnel)
                     </label>
-                    <input type="password" id="connector-api-key" class="form-input" placeholder="Laisser vide si aucun mot de passe" style="background:#0f172a; border-color:rgba(255,255,255,0.12); color:#fff; font-size:12.5px;">
+                    <input type="password" id="connector-api-key" class="form-input" autocomplete="new-password" data-lpignore="true" placeholder="Laisser vide si aucun mot de passe" style="background:#0f172a; border-color:rgba(255,255,255,0.12); color:#fff; font-size:12.5px;">
                   </div>
                 </div>
 
@@ -847,19 +853,19 @@
                   <h4 style="font-size:14px; font-weight:800; color:#34d399; margin:0; display:flex; align-items:center; gap:6px;">
                     <span>⚡</span> Journal d'Activité en Direct (Daemon)
                   </h4>
-                  <button type="button" class="btn btn--sm" style="background:rgba(16,185,129,0.15); color:#10b981; border:1px solid rgba(16,185,129,0.35); font-weight:700;" onclick="PharmDash.triggerImmediateSync()">
+                  <button type="button" class="btn btn--sm" style="background:rgba(16,185,129,0.15); color:#10b981; border:1px solid rgba(16,185,129,0.35); font-weight:700;" data-ph-action="sync-connector">
                     🔄 Synchroniser Stock
                   </button>
                 </div>
 
-                <div style="display:grid; grid-template-columns:repeat(3, 1fr); gap:8px; margin-bottom:12px;">
+                <div class="pharm-connector-stats">
                   <div style="background:rgba(0,0,0,0.3); padding:8px 10px; border-radius:8px; border:1px solid rgba(255,255,255,0.06);">
                     <div style="font-size:10.5px; color:var(--text-muted);">Fréquence</div>
                     <div style="font-size:13px; font-weight:800; color:#fff;">Toutes les 1h</div>
                   </div>
                   <div style="background:rgba(0,0,0,0.3); padding:8px 10px; border-radius:8px; border:1px solid rgba(255,255,255,0.06);">
                     <div style="font-size:10.5px; color:var(--text-muted);">Prochaine Synchro</div>
-                    <div style="font-size:13px; font-weight:800; color:#fbbf24;" id="connector-countdown-text">59 min 40s</div>
+                    <div style="font-size:13px; font-weight:800; color:#fbbf24;" id="connector-countdown-text">--:--</div>
                   </div>
                   <div style="background:rgba(0,0,0,0.3); padding:8px 10px; border-radius:8px; border:1px solid rgba(255,255,255,0.06);">
                     <div style="font-size:10.5px; color:var(--text-muted);">Réponses Auto</div>
@@ -868,9 +874,7 @@
                 </div>
 
                 <div class="pharm-console-log" id="connector-console-log" style="height:200px;">
-                  <div><span class="time">[10:00:00]</span> <span class="info">Connecteur Universel Pharma-Garde initialisé.</span></div>
-                  <div><span class="time">[10:00:01]</span> Liaison configurée pour interrogation directe de base ou serveur local.</div>
-                  <div><span class="time">[10:00:02]</span> Scrutation horaire et détection des ruptures actives.</div>
+                  <div><span class="info">En attente de test ou de synchronisation avec le connecteur local…</span></div>
                 </div>
               </div>
 
@@ -885,9 +889,9 @@
                   <p style="font-size:12px; color:var(--text-secondary); line-height:1.4; margin-bottom:12px;">
                     Vous pouvez aussi synchroniser tout le stock de l'officine en 1 clic sans installer de serveur en chargeant un fichier d'export de votre logiciel de caisse :
                   </p>
-                  <div style="display:flex; gap:8px; align-items:center;">
-                    <input type="file" id="connector-file-input" accept=".csv,.json" style="display:none;" onchange="PharmDash.importStockFromFile(this)">
-                    <button type="button" class="btn btn--primary btn--sm" style="background:linear-gradient(135deg, #3b82f6, #1d4ed8); flex:1; font-weight:700;" onclick="document.getElementById('connector-file-input').click()">
+                  <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+                    <input type="file" id="connector-file-input" accept=".csv,.json" style="display:none;" data-ph-change="import-stock-file">
+                    <button type="button" class="btn btn--primary btn--sm" style="background:linear-gradient(135deg, #3b82f6, #1d4ed8); flex:1; font-weight:700;" data-ph-action="trigger-file-input">
                       📂 Sélectionner Fichier Stock (.CSV ou .JSON)
                     </button>
                     <a href="data:text/csv;charset=utf-8,Medicament%3BQuantite%3BPrix%3BAssurances%0AParacetamol%20500mg%3B120%3B500%3BAscoma%7CActiva%0ADoliprane%201000mg%3B80%3B1200%3BAscoma%7CAXA%0AAzithromycine%20500mg%3B0%3B4200%3BAscoma" download="modele_stock_officine.csv" class="btn btn--secondary btn--sm" title="Télécharger un modèle CSV">
@@ -939,10 +943,10 @@
               </p>
             </div>
             <div style="display:flex; gap:8px; flex-wrap:wrap;">
-              <button type="button" class="btn btn--primary btn--sm" onclick="PharmDash.autoOrderAllRupturesB2B()" style="background:linear-gradient(135deg,#fbbf24,#d97706); color:#0f172a; font-weight:900; border:none;">
+              <button type="button" class="btn btn--primary btn--sm" data-ph-action="auto-order-ruptures" style="background:linear-gradient(135deg,#fbbf24,#d97706); color:#0f172a; font-weight:900; border:none;">
                 ⚡ Commander Toutes Mes Ruptures en 1 Clic (Auto B2B)
               </button>
-              <button type="button" class="btn btn--secondary btn--sm" onclick="PharmDash.loadWholesalersHub()" style="border-color:rgba(16,185,129,0.45); color:#34d399; font-weight:800;">
+              <button type="button" class="btn btn--secondary btn--sm" data-ph-action="reload-wholesalers" style="border-color:rgba(16,185,129,0.45); color:#34d399; font-weight:800;">
                 🔄 Actualiser Catalogues &amp; Commandes
               </button>
             </div>
@@ -950,14 +954,14 @@
 
           <!-- Sous-onglets internes du Pôle Grossistes -->
           <div class="pharm-subtabs">
-            <button type="button" class="pharm-subtab-btn active" id="subtab-wh-catalog" onclick="PharmDash.switchWholesalerSubtab('catalog')">
+            <button type="button" class="pharm-subtab-btn active" id="subtab-wh-catalog" data-ph-action="wh-subtab" data-subtab="catalog">
               <span>📦</span> Catalogue B2B &amp; Réappro 1-Clic
             </button>
-            <button type="button" class="pharm-subtab-btn" id="subtab-wh-orders" onclick="PharmDash.switchWholesalerSubtab('orders')">
+            <button type="button" class="pharm-subtab-btn" id="subtab-wh-orders" data-ph-action="wh-subtab" data-subtab="orders">
               <span>🛒</span> Suivi de mes Commandes B2B
               <span id="pharm-wh-orders-badge" style="margin-left:4px; font-size:11px; font-weight:800; padding:2px 7px; border-radius:999px; background:rgba(251,191,36,0.2); color:#fbbf24;">0</span>
             </button>
-            <button type="button" class="pharm-subtab-btn" id="subtab-wh-campaigns" onclick="PharmDash.switchWholesalerSubtab('campaigns')">
+            <button type="button" class="pharm-subtab-btn" id="subtab-wh-campaigns" data-ph-action="wh-subtab" data-subtab="campaigns">
               <span>📢</span> Arrivages &amp; Promotions Grossistes
             </button>
           </div>
@@ -966,11 +970,11 @@
           <div id="subpanel-wh-catalog">
             <div class="pharm-card" style="margin-bottom:14px;">
               <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center;">
-                <input type="text" id="pharm-wh-search" class="form-input" placeholder="🔍 Rechercher un produit, DCI, laboratoire ou code CIP..." style="flex:1; min-width:220px;" oninput="PharmDash.filterWholesalerCatalog()">
-                <select id="pharm-wh-select" class="form-input form-select" style="max-width:240px;" onchange="PharmDash.filterWholesalerCatalog()">
+                <input type="text" id="pharm-wh-search" class="form-input" placeholder="🔍 Rechercher un produit, DCI, laboratoire ou code CIP..." style="flex:1; min-width:220px;" data-ph-input="filter-wh-catalog">
+                <select id="pharm-wh-select" class="form-input form-select" style="max-width:240px;" data-ph-change="filter-wh-catalog">
                   <option value="all">🏭 Tous les grossistes</option>
                 </select>
-                <select id="pharm-wh-status" class="form-input form-select" style="max-width:190px;" onchange="PharmDash.filterWholesalerCatalog()">
+                <select id="pharm-wh-status" class="form-input form-select" style="max-width:190px;" data-ph-change="filter-wh-catalog">
                   <option value="all">Tous les statuts</option>
                   <option value="in_stock">🟢 En stock</option>
                   <option value="low_stock">🟡 Stock tendu</option>
@@ -998,7 +1002,7 @@
     <!-- ════════════════════ MODALES PROFESSIONNELLES ════════════════════ -->
 
     <!-- 1. HUB GESTION STOCK & ALERTE RUPTURE (2 RÔLES) -->
-    <div id="stock-hub-modal" class="modal-overlay">
+    <div id="stock-hub-modal" class="modal-overlay" role="dialog" aria-modal="true" aria-label="Inventaire et alertes rupture">
       <div class="modal-content modal-content--lg">
         <div class="modal-header">
           <div style="display: flex; align-items: center; gap: 8px;">
@@ -1008,21 +1012,21 @@
               <p style="font-size: 11.5px; color: var(--text-muted);">Consultez votre inventaire ou diffusez une alerte aux délégués médicaux.</p>
             </div>
           </div>
-          <button class="btn btn--icon" onclick="PharmDash.closeStockHub()"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
+          <button type="button" class="btn btn--icon" data-ph-action="close-stock-hub" aria-label="Fermer l'inventaire"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
         </div>
 
         <!-- Onglets du Hub : [1. État du Stock] / [2. Diffuser Alerte Délégués] -->
         <div style="display: flex; gap: 8px; padding: 12px 20px; border-bottom: 1px solid var(--border-default); background: rgba(0,0,0,0.2);">
-          <button class="time-pill-btn active" id="hub-tab-inventory" onclick="PharmDash.switchHubTab('inventory')">📋 Inventaire Produits en Stock</button>
-          <button class="time-pill-btn" id="hub-tab-broadcast" onclick="PharmDash.switchHubTab('broadcast')">📢 Lancer Alerte Rupture vers Délégués</button>
+          <button type="button" class="time-pill-btn active" id="hub-tab-inventory" data-ph-action="hub-tab" data-tab="inventory">📋 Inventaire Produits en Stock</button>
+          <button type="button" class="time-pill-btn" id="hub-tab-broadcast" data-ph-action="hub-tab" data-tab="broadcast">📢 Lancer Alerte Rupture vers Délégués</button>
         </div>
 
         <div class="modal-body" style="padding: 16px 20px;">
           <!-- Vue 1 : Tableau du Stock -->
           <div id="hub-view-inventory">
             <div style="display: flex; gap: 10px; margin-bottom: 14px;">
-              <input type="text" id="stock-search-input" class="form-input" placeholder="🔍 Rechercher un produit dans la base..." oninput="PharmDash.filterStockProducts(this.value)">
-              <button class="btn btn--primary" onclick="PharmDash.quickAddStockProduct()" style="white-space: nowrap;">+ Ajouter Produit</button>
+              <input type="text" id="stock-search-input" class="form-input" placeholder="🔍 Rechercher un produit dans la base..." data-ph-input="filter-stock" aria-label="Rechercher un médicament dans l'inventaire">
+              <button type="button" class="btn btn--primary" data-ph-action="quick-add-stock" style="white-space: nowrap;">+ Ajouter Produit</button>
             </div>
             <div class="pharm-table-wrap">
               <table class="pharm-table">
@@ -1070,7 +1074,7 @@
               <label class="form-label">MESSAGE COMPLÉMENTAIRE</label>
               <textarea id="stock-alert-message" class="form-input" rows="3" placeholder="Ex: Besoin urgent de réapprovisionnement pour les patients du secteur."></textarea>
             </div>
-            <button id="btn-send-stock-alert" class="btn btn--primary btn--block" style="margin-top: 20px; background: linear-gradient(135deg, #10b981, #059669); font-weight: 800; font-size: 15px;" onclick="PharmDash.sendStockAlert()">
+            <button type="button" id="btn-send-stock-alert" class="btn btn--primary btn--block" style="margin-top: 20px; background: linear-gradient(135deg, #10b981, #059669); font-weight: 800; font-size: 15px;" data-ph-action="send-stock-alert">
               Envoyer l'alerte
             </button>
           </div>
@@ -1079,7 +1083,7 @@
     </div>
 
     <!-- 2. VÉRIFICATION UNIVERSELLE DE CODE (PATIENT / DÉLÉGUÉ) -->
-    <div id="code-verify-modal" class="modal-overlay">
+    <div id="code-verify-modal" class="modal-overlay" role="dialog" aria-modal="true" aria-label="Vérification de code">
       <div class="modal-content modal-content--sm" style="text-align: center; padding: 28px;">
         <div style="font-size: 44px; margin-bottom: 10px;">🔍</div>
         <h3 style="font-size: 18px; font-weight: 800; color: #fbbf24; margin-bottom: 6px;">Vérification Universelle</h3>
@@ -1088,19 +1092,19 @@
         </p>
         <input type="text" id="verify-code-input" class="form-input" placeholder="Ex: PG-8472" style="text-align: center; font-size: 22px; font-weight: 900; letter-spacing: 3px; text-transform: uppercase;" maxlength="12">
         <div style="display: flex; gap: 10px; margin-top: 16px;">
-          <button class="btn btn--secondary" style="flex: 1;" onclick="this.closest('.modal-overlay').classList.remove('active')">Fermer</button>
-          <button class="btn btn--primary" style="flex: 1; background: linear-gradient(135deg, #10b981, #059669);" onclick="PharmDash.verifyCodeUniversal(document.getElementById('verify-code-input').value)">Vérifier</button>
+          <button type="button" class="btn btn--secondary" style="flex: 1;" data-ph-action="close-modal">Fermer</button>
+          <button type="button" class="btn btn--primary" style="flex: 1; background: linear-gradient(135deg, #10b981, #059669);" data-ph-action="run-verify-code">Vérifier</button>
         </div>
         <div id="verify-result-box" style="margin-top: 18px; text-align: left; display: none;"></div>
       </div>
     </div>
 
     <!-- 3. MODALE REPLANIFICATION DE VISITE DÉLÉGUÉ -->
-    <div id="reschedule-visit-modal" class="modal-overlay">
+    <div id="reschedule-visit-modal" class="modal-overlay" role="dialog" aria-modal="true" aria-label="Replanifier une visite">
       <div class="modal-content modal-content--sm" style="padding: 24px;">
         <div class="modal-header" style="padding: 0 0 12px; margin-bottom: 12px; border-bottom: 1px solid var(--border-default);">
           <h3 style="font-size: 16px; font-weight: 800; color: #fbbf24;">Modifier Date &amp; Heure de Visite</h3>
-          <button class="btn btn--icon" onclick="this.closest('.modal-overlay').classList.remove('active')"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
+          <button type="button" class="btn btn--icon" data-ph-action="close-modal" aria-label="Fermer"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
         </div>
         <input type="hidden" id="reschedule-visit-id">
         <div class="form-group">
@@ -1111,37 +1115,37 @@
           <label class="form-label">Nouvelle Heure Proposée *</label>
           <input type="time" id="reschedule-visit-time" class="form-input">
         </div>
-        <button class="btn btn--primary btn--block" style="margin-top: 16px;" onclick="PharmDash.submitRescheduleVisit()">
+        <button type="button" class="btn btn--primary btn--block" style="margin-top: 16px;" data-ph-action="submit-reschedule">
           Envoyer la contre-proposition au délégué
         </button>
       </div>
     </div>
 
     <!-- 4. MODALE DE CONFIRMATION DE RÉPONSE PATIENT -->
-    <div id="confirm-response-modal" class="modal-overlay" style="display: none;">
+    <div id="confirm-response-modal" class="modal-overlay" role="dialog" aria-modal="true" aria-label="Confirmer la réponse au patient" style="display: none;">
       <div class="modal-content modal-content--sm" style="padding: 24px;">
         <h3 style="font-size: 17px; font-weight: 800; color: #fbbf24; margin-bottom: 12px;">Confirmer la Réponse au Patient</h3>
         <p style="font-size: 13px; color: var(--text-muted); margin-bottom: 14px;">Vérifiez le statut de chaque médicament avant l'envoi immédiat :</p>
         <div id="confirm-response-body" style="margin-bottom: 18px;"></div>
         <div style="display: flex; gap: 10px;">
-          <button class="btn btn--secondary" style="flex: 1;" onclick="document.getElementById('confirm-response-modal').style.display='none'">Corriger</button>
-          <button class="btn btn--primary" style="flex: 1; background: linear-gradient(135deg, #10b981, #059669);" onclick="PharmDash.executeSendResponse()">Confirmer &amp; Envoyer</button>
+          <button type="button" class="btn btn--secondary" style="flex: 1;" data-ph-action="close-confirm-response">Corriger</button>
+          <button type="button" id="btn-confirm-send-response" class="btn btn--primary" style="flex: 1; background: linear-gradient(135deg, #10b981, #059669);" data-ph-action="execute-send-response">Confirmer &amp; Envoyer</button>
         </div>
       </div>
     </div>
 
     <!-- 5. MODALE COMMANDE B2B GROSSISTE EN 1 CLIC -->
-    <div id="b2b-order-modal" class="modal-overlay">
+    <div id="b2b-order-modal" class="modal-overlay" role="dialog" aria-modal="true" aria-label="Commande B2B Grossiste">
       <div class="modal-content modal-content--sm" style="padding: 24px;">
         <div class="modal-header" style="padding: 0 0 12px; margin-bottom: 14px; border-bottom: 1px solid var(--border-default);">
           <h3 style="font-size: 16px; font-weight: 800; color: #34d399;">🛒 Commande B2B Grossiste</h3>
-          <button class="btn btn--icon" onclick="document.getElementById('b2b-order-modal').classList.remove('active')"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
+          <button type="button" class="btn btn--icon" data-ph-action="close-modal" aria-label="Fermer la commande B2B"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
         </div>
         <input type="hidden" id="b2b-modal-item-id">
         <div id="b2b-modal-product-summary" style="background:rgba(15,23,42,0.8); border:1px solid rgba(16,185,129,0.3); border-radius:10px; padding:12px; margin-bottom:14px; font-size:13px;"></div>
         <div class="form-group">
           <label class="form-label">Quantité à commander (boîtes) *</label>
-          <input type="number" id="b2b-modal-qty" class="form-input" min="1" value="10" oninput="PharmDash.updateB2BModalTotal()">
+          <input type="number" id="b2b-modal-qty" class="form-input" min="1" value="10" data-ph-input="b2b-modal-qty">
         </div>
         <div class="form-group">
           <label class="form-label">Instructions de livraison / Urgence</label>
@@ -1152,67 +1156,84 @@
           <span id="b2b-modal-total" style="font-size:17px; font-weight:900; color:#fbbf24;">0 FCFA</span>
         </div>
         <div style="display:flex; gap:10px;">
-          <button type="button" class="btn btn--secondary" style="flex:1;" onclick="document.getElementById('b2b-order-modal').classList.remove('active')">Annuler</button>
-          <button type="button" class="btn btn--primary" style="flex:1; background:linear-gradient(135deg,#10b981,#059669); font-weight:800;" onclick="PharmDash.submitB2BOrderModal()">✅ Envoyer Commande</button>
+          <button type="button" class="btn btn--secondary" style="flex:1;" data-ph-action="close-modal">Annuler</button>
+          <button type="button" class="btn btn--primary" style="flex:1; background:linear-gradient(135deg,#10b981,#059669); font-weight:800;" id="btn-submit-b2b-order" data-ph-action="submit-b2b-order">✅ Envoyer Commande</button>
         </div>
       </div>
     </div>
 
     <!-- Toast -->
-    <div class="toast-container">
-      <div id="toast" class="toast toast--success"><span id="toast-message"></span></div>
+    <div class="toast-container" aria-live="polite" aria-atomic="true">
+      <div id="toast" class="toast toast--success" role="status"><span id="toast-message"></span></div>
     </div>
 
     <!-- Settings Panel -->
-    <div id="settings-panel" style="display: none; position: fixed; top: 0; right: 0; bottom: 0; width: 100%; max-width: 400px; background: var(--bg-card); border-left: 1px solid var(--border-default); z-index: 2000; box-shadow: -8px 0 40px rgba(0,0,0,0.4); overflow-y: auto; padding: 24px; animation: modalSlideIn 0.3s ease;">
+    <div id="settings-panel" role="dialog" aria-modal="true" aria-label="Paramètres de l'officine" style="display: none; position: fixed; top: 0; right: 0; bottom: 0; width: 100%; max-width: 400px; background: var(--bg-card); border-left: 1px solid var(--border-default); z-index: 2000; box-shadow: -8px 0 40px rgba(0,0,0,0.4); overflow-y: auto; padding: 24px; animation: modalSlideIn 0.3s ease;">
       <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px;">
         <h3 style="font-size: 18px; font-weight: 700;">⚙️ <span data-i18n="pharm_settings">Paramètres</span></h3>
-        <button class="btn btn--icon" id="settings-close"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
+        <button type="button" class="btn btn--icon" id="settings-close" aria-label="Fermer les paramètres"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
       </div>
       <div class="form-group"><label class="form-label" data-i18n="pharm_name">Nom de l'officine</label><input type="text" id="settings-name" class="form-input"></div>
       <div class="form-group"><label class="form-label" data-i18n="pharm_address">Adresse</label><input type="text" id="settings-address" class="form-input"></div>
       <div class="form-group"><label class="form-label" data-i18n="pharm_phone">Téléphone</label><input type="text" id="settings-phone" class="form-input"></div>
       <div class="form-group"><label class="form-label">WhatsApp</label><input type="text" id="settings-whatsapp" class="form-input"></div>
-      <div class="form-group"><label class="form-label">Horaires</label><input type="text" id="settings-hours" class="form-input" placeholder="08:00 - 21:00"></div>
-      <button id="settings-save" class="btn btn--primary btn--block" style="margin-top: 16px;" data-i18n="save">Enregistrer</button>
+      <div class="form-group"><label class="form-label" for="settings-city">Ville</label><input type="text" id="settings-city" class="form-input" placeholder="Ex: Douala, Yaoundé..."></div>
+      <div class="form-group"><label class="form-label" for="settings-quarter">Quartier</label><input type="text" id="settings-quarter" class="form-input" placeholder="Ex: Akwa, Bonapriso..."></div>
+      <div class="form-group">
+        <label class="form-label">Position GPS de l'officine</label>
+        <div style="display:flex; gap:8px; align-items:center;">
+          <input type="text" id="settings-gps-display" class="form-input" readonly placeholder="Non définie" style="flex:1; font-size:12px;">
+          <button type="button" id="settings-detect-gps" class="btn btn--secondary btn--sm" data-ph-action="settings-detect-gps" style="white-space:nowrap;">📍 Détecter</button>
+        </div>
+        <input type="hidden" id="settings-lat">
+        <input type="hidden" id="settings-lng">
+      </div>
+      <div class="form-group"><label class="form-label" for="settings-hours">Horaires</label><input type="text" id="settings-hours" class="form-input" placeholder="08:00 - 21:00"></div>
+      <button type="button" id="settings-save" class="btn btn--primary btn--block" style="margin-top: 16px;" data-i18n="save">Enregistrer</button>
       <hr style="border-color: var(--border-default); margin: 24px 0;">
       <!-- Assistance Développeur Pharma-Garde -->
       <div id="pharmacy-support-container" style="margin-top: 16px; margin-bottom: 16px;"></div>
-      <button type="button" class="btn btn--secondary btn--block" onclick="PharmaShare.openModal('share')" style="margin-bottom: 10px;">
+      <button type="button" class="btn btn--secondary btn--block" data-ph-action="open-share" style="margin-bottom: 10px;">
         <span>🔗</span> <span>Partager l'application &amp; QR Code</span>
       </button>
-      <button id="btn-logout" class="btn btn--secondary btn--block" data-i18n="pharm_logout">Déconnexion</button>
+      <button type="button" id="btn-logout" class="btn btn--secondary btn--block" data-i18n="pharm_logout">Déconnexion</button>
     </div>
 
+
+    <!-- 6. MODALE CGU & CONFIDENTIALITÉ -->
+    <div id="legal-modal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="legal-modal-title">
+      <div class="modal-content" style="max-width:560px; padding:22px;">
+        <div class="modal-header" style="padding:0 0 12px; margin-bottom:14px; border-bottom:1px solid var(--border-default);">
+          <h3 id="legal-modal-title" style="margin:0; font-size:16px; font-weight:800; color:#34d399;">🔒 Conditions d'utilisation &amp; Confidentialité (Officines)</h3>
+          <button type="button" class="btn btn--icon" data-ph-action="close-modal" aria-label="Fermer">✕</button>
+        </div>
+        <div style="font-size:12.5px; color:var(--text-secondary); line-height:1.55; max-height:60vh; overflow-y:auto;">
+          <p><strong>1. Responsabilité officinale :</strong> L'inscription sur Pharma-Garde est réservée aux officines régulièrement autorisées au Cameroun (n° ONPC vérifié). Le pharmacien titulaire reste seul responsable de la disponibilité déclarée, des prix communiqués et de la délivrance des médicaments.</p>
+          <p><strong>2. Données patients &amp; DMP :</strong> Les demandes patients sont anonymisées (distance approximative uniquement, sans coordonnées GPS exactes). Tout accès au Carnet Médical Numérique (DMP) d'un patient est temporaire, soumis à son code d'autorisation et journalisé.</p>
+          <p><strong>3. Poste partagé :</strong> Déconnectez-vous en fin de service. Les clés de session sont effacées à la déconnexion.</p>
+          <p style="margin:0;">Contact support : <a href="mailto:Capbioconsulting@gmail.com" style="color:#38bdf8;">Capbioconsulting@gmail.com</a>.</p>
+        </div>
+      </div>
+    </div>
   </div>
 
-  <!-- Scripts (Versions CDN figées + Modules v9.5) -->
-  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
-  <script src="js/data/pharmacies.js?v=12.0"></script>
-  <script src="js/data/medicines.js?v=12.0"></script>
-  <script src="js/core/supabaseClient.js?v=12.0"></script>
-  <script src="js/core/core.js?v=18.0"></script>
-  <script src="js/core/i18n.js?v=15.0"></script>
-  <script src="js/core/geolocation.js?v=12.0"></script>
-  <script src="js/shared/pg-connect.js?v=12.0"></script>
-  <script src="js/shared/pg-share.js?v=12.0"></script>
-  <script src="js/shared/network.js?v=12.0"></script>
-  <script src="js/shared/subscription.js?v=20.0"></script>
-  <script src="js/shared/charts.js?v=12.0"></script>
-  <script src="js/shared/reports.js?v=12.0"></script>
-  <script src="js/shared/pro-geolocation.js?v=15.1"></script>
-  <script src="js/grossiste/auth.js?v=12.0"></script>
-  <script src="js/grossiste/catalog.js?v=12.0"></script>
-  <script src="js/grossiste/orders.js?v=12.0"></script>
-  <script src="js/grossiste/campaigns.js?v=12.0"></script>
-  <script src="js/pharmacie/pharmacien.js?v=19.0"></script>
-  <script src="js/pharmacie/pharmacie-spaces-controller.js?v=13.0"></script>
-  <script src="js/pharmacie/pharmacy-pro.js?v=16.0"></script>
-  <script src="js/shared/patient-dmp.js?v=19.0"></script>
-  <script src="js/shared/push-notifications.js?v=18.0"></script>
-  <script src="js/shared/admin-portal.js?v=20.0"></script>
+  <!-- Scripts (SRI SHA-384 sur CDN critiques ; Chart.js, html2pdf, grossiste/*, patient-dmp & admin-portal chargés à la demande) -->
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha384-cxOPjt7s7Iz04uaHJceBmS+qpjv2JkIHNVcuOrM+YHwZOmJGBXI00mdUXEq65HTH" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js" integrity="sha384-GFr3yTh5lJznCbZfpTtXnwboFsxqtTQoeTZCRHhE0579KrRmlCzen5AA8ohaB5ug" crossorigin="anonymous"></script>
+  <script src="js/data/pharmacies.js?v=23.0"></script>
+  <script src="js/data/medicines.js?v=23.0"></script>
+  <script src="js/core/supabaseClient.js?v=23.0"></script>
+  <script src="js/core/core.js?v=23.0"></script>
+  <script src="js/core/i18n.js?v=23.0"></script>
+  <script src="js/core/geolocation.js?v=23.0"></script>
+  <script src="js/shared/pg-connect.js?v=23.0"></script>
+  <script src="js/shared/pg-share.js?v=23.0"></script>
+  <script src="js/shared/network.js?v=23.0"></script>
+  <script src="js/shared/subscription.js?v=23.0"></script>
+  <script src="js/shared/pro-geolocation.js?v=23.0"></script>
+  <script src="js/shared/push-notifications.js?v=23.0"></script>
+  <script src="js/pharmacie/pharmacien.js?v=23.0"></script>
+  <script src="js/pharmacie/pharmacie-spaces-controller.js?v=23.0"></script>
+  <script src="js/pharmacie/pharmacy-pro.js?v=23.0"></script>
 </body>
 </html>

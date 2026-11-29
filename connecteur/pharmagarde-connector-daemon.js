@@ -141,25 +141,47 @@ function runHourlySync() {
 // Initialisation
 loadConfig();
 reloadStockFromSource();
-setInterval(runHourlySync, SYNC_INTERVAL_MS);
+const effectiveSyncMs = Math.max(1, Number(config.auto_sync_interval_minutes || 60)) * 60000;
+setInterval(runHourlySync, effectiveSyncMs);
 runHourlySync();
 
-// Vérification du jeton d'authentification (Bearer ou X-Connector-Token)
+const cryptoMod = require('crypto');
+const ALLOWED_ORIGIN = process.env.PG_ALLOWED_ORIGIN || 'https://pharma-garde.vercel.app';
+const MAX_BODY_BYTES = 64 * 1024;
+const BIND_HOST = process.env.PG_BIND_HOST || '127.0.0.1';
+
+// Générer un token fort en mémoire si aucun secret_token n'est configuré (jamais de mode ouvert par défaut)
+let runtimeToken = String(process.env.PG_DAEMON_TOKEN || config.secret_token || '').trim();
+if (!runtimeToken) {
+  runtimeToken = cryptoMod.randomBytes(24).toString('hex');
+  console.warn(`⚠️ [SÉCURITÉ] Aucun secret_token configuré : jeton temporaire généré pour cette session : ${runtimeToken}`);
+}
+
+function safeTokenEq(a, b) {
+  const ba = Buffer.from(String(a || ''));
+  const bb = Buffer.from(String(b || ''));
+  if (ba.length !== bb.length || ba.length === 0) return false;
+  return cryptoMod.timingSafeEqual(ba, bb);
+}
+
+// Vérification du jeton d'authentification (Bearer ou X-Connector-Token, temps constant)
 function isAuthorizedRequest(req) {
-  const expectedToken = String(process.env.PG_DAEMON_TOKEN || config.secret_token || '').trim();
-  if (!expectedToken) return true; // Si aucun token n'est configuré, mode réseau local ouvert
   const authHeader = String(req.headers['authorization'] || '').trim();
   const customHeader = String(req.headers['x-connector-token'] || '').trim();
   const bearerToken = authHeader.toLowerCase().startsWith('bearer ')
     ? authHeader.slice(7).trim()
     : authHeader;
-  return bearerToken === expectedToken || customHeader === expectedToken;
+  return safeTokenEq(bearerToken, runtimeToken) || safeTokenEq(customHeader, runtimeToken);
 }
 
 // Création du serveur HTTP
 const server = http.createServer((req, res) => {
-  // En-têtes CORS, Private Network Access (HTTPS -> LAN/localhost) & Sécurité
-  res.setHeader('Access-Control-Allow-Origin', '*');
+  const reqOrigin = String(req.headers.origin || '');
+  const allowOrigin = (reqOrigin === ALLOWED_ORIGIN || /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(reqOrigin))
+    ? reqOrigin
+    : ALLOWED_ORIGIN;
+  res.setHeader('Access-Control-Allow-Origin', allowOrigin);
+  res.setHeader('Vary', 'Origin');
   res.setHeader('Access-Control-Allow-Private-Network', 'true');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Connector-Token');
@@ -171,7 +193,14 @@ const server = http.createServer((req, res) => {
     return;
   }
 
-  const url = new URL(req.url, `http://${req.headers.host}`);
+  let url;
+  try {
+    url = new URL(req.url, `http://${req.headers.host || '127.0.0.1'}`);
+  } catch (e) {
+    res.writeHead(400, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ success: false, error: 'Requête URL invalide' }));
+    return;
+  }
 
   // Vérification du token sur les routes /api/*
   if (url.pathname.startsWith('/api/') && !isAuthorizedRequest(req)) {
@@ -234,22 +263,38 @@ const server = http.createServer((req, res) => {
     return;
   }
 
-  // 5. Formulation automatique de réponse pour ordonnance patient
+  // 5. Formulation automatique de réponse pour ordonnance patient (limite POST 64 Ko)
   if (url.pathname === '/api/check-medicines' && req.method === 'POST') {
     let body = '';
-    req.on('data', chunk => { body += chunk; });
+    let bodyTooLarge = false;
+    req.on('data', chunk => {
+      if (body.length + chunk.length > MAX_BODY_BYTES) {
+        bodyTooLarge = true;
+        res.writeHead(413, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ success: false, error: 'Payload trop volumineux (max 64 Ko)' }));
+        req.destroy();
+        return;
+      }
+      body += chunk;
+    });
     req.on('end', () => {
+      if (bodyTooLarge) return;
       try {
         const payload = JSON.parse(body || '{}');
-        const requestedMeds = payload.medicines || [];
-        const clientInsurance = (payload.insurance_name || '').toLowerCase();
+        const requestedMeds = Array.isArray(payload.medicines) ? payload.medicines.filter(m => typeof m === 'string') : [];
+        const clientInsurance = String(payload.insurance_name || '').toLowerCase();
 
         const results = {};
         const isClientConventioned = conventionedInsurances.some(ins => clientInsurance.includes(ins.toLowerCase()));
 
         requestedMeds.forEach(medQuery => {
           const cleanQuery = medQuery.toLowerCase().trim();
-          const match = localInventory.find(item => item.name.toLowerCase().includes(cleanQuery) || cleanQuery.includes(item.name.toLowerCase()));
+          const match = cleanQuery.length >= 3
+            ? localInventory.find(item => {
+                const n = String(item.name || '').toLowerCase().trim();
+                return n === cleanQuery || (n.length >= 4 && (n.includes(cleanQuery) || cleanQuery.includes(n)));
+              })
+            : null;
 
           if (!match || match.stock <= 0) {
             results[medQuery] = {
@@ -258,7 +303,8 @@ const server = http.createServer((req, res) => {
               available_stock: 0
             };
           } else {
-            const isMedCovered = match.covered_insurances.some(ins => clientInsurance.includes(ins.toLowerCase()));
+            const covList = Array.isArray(match.covered_insurances) ? match.covered_insurances : [];
+            const isMedCovered = covList.some(ins => clientInsurance.includes(String(ins).toLowerCase()));
             if (isClientConventioned && isMedCovered) {
               results[medQuery] = {
                 status: 'en_stock_assure',
@@ -295,28 +341,12 @@ const server = http.createServer((req, res) => {
   res.end(JSON.stringify({ error: 'Endpoint non trouvé' }));
 });
 
-// Écoute sur 0.0.0.0 (toutes les interfaces réseau de la machine)
-server.listen(PORT, '0.0.0.0', () => {
-  const interfaces = os.networkInterfaces();
-  const localIps = [];
-
-  for (const name of Object.keys(interfaces)) {
-    for (const iface of interfaces[name]) {
-      if (iface.family === 'IPv4' && !iface.internal) {
-        localIps.push(iface.address);
-      }
-    }
-  }
-
+// Écoute sur 127.0.0.1 par défaut (modifiable via PG_BIND_HOST)
+server.listen(PORT, BIND_HOST, () => {
   console.log(`================================================================`);
-  console.log(`🏥 PHARMA-GARDE — CONNECTEUR UNIVERSEL EN LIGNE (Port ${PORT})`);
+  console.log(`🏥 PHARMA-GARDE — CONNECTEUR LOCAL SÉCURISÉ (http://${BIND_HOST}:${PORT})`);
   console.log(`   • Machine hôte : ${os.hostname()}`);
-  console.log(`   • Accès local  : http://localhost:${PORT}/health`);
-  if (localIps.length > 0) {
-    console.log(`   • Accès réseau : http://${localIps[0]}:${PORT}`);
-    console.log(`     (Utilisez cette adresse pour relier les autres postes de l'officine)`);
-  }
-  console.log(`   • Base / Moteur: ${config.db_type.toUpperCase()}`);
-  console.log(`   • Articles     : ${localInventory.length} médicaments prêts`);
+  console.log(`   • Source stock : CSV/JSON local (${localInventory.length} articles)`);
+  console.log(`   • Token requis : OUI (header X-Connector-Token ou Bearer)`);
   console.log(`================================================================`);
 });

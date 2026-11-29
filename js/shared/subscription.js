@@ -60,7 +60,8 @@
   };
 
   function esc(s) {
-    return window.PGNetwork ? window.PGNetwork.escapeHtml(s) : String(s || '');
+    if (window.PGNetwork && typeof window.PGNetwork.escapeHtml === 'function') return window.PGNetwork.escapeHtml(s);
+    return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   }
 
   async function extractEdgeError(error, data, fallback) {
@@ -203,16 +204,16 @@
     if (!user || !user.id || !window.supabase) return getStatusInfo(user, role);
     if (!/^[0-9a-f-]{36}$/i.test(String(user.id))) return getStatusInfo(user, role);
     try {
-      const { data: subs } = await window.supabase
+      const { data: subs, error: subErr } = await window.supabase
         .from('subscriptions')
-        .select('*')
+        .select('status, plan_id, plan_label, starts_at, created_at, expires_at, payment_reference, amount_fcfa')
         .eq('subscriber_id', user.id)
         .eq('subscriber_role', role || 'delegate')
         .in('status', ['active', 'trial'])
         .order('expires_at', { ascending: false })
         .limit(1);
 
-      if (subs && subs.length > 0) {
+      if (!subErr && subs && subs.length > 0) {
         const latest = subs[0];
         const expMs = new Date(latest.expires_at).getTime();
         saveLocalSubscription(user.id, role, {
@@ -226,6 +227,12 @@
           reference: latest.payment_reference,
           amount: latest.amount_fcfa
         });
+      } else if (!subErr && Array.isArray(subs) && subs.length === 0) {
+        // Si la base ne retourne aucun abonnement actif, invalider tout cache local potentiellement falsifié
+        const existing = getLocalSubscription(user, role);
+        if (existing && existing.status === 'active') {
+          saveLocalSubscription(user.id, role, Object.assign({}, existing, { status: 'expired', expiresAt: Date.now() - 1000 }));
+        }
       }
     } catch (e) {}
     return getStatusInfo(user, role);
@@ -458,10 +465,19 @@
     let selectedPlan = defaultPlan;
     let selectedOp = 'om';
     let pendingNotchCheck = null;
+    let isModalClosed = false;
 
+    modal.setAttribute('role', 'dialog');
+    modal.setAttribute('aria-modal', 'true');
+    const closeModal = () => { isModalClosed = true; modal.remove(); };
     const closeBtn = modal.querySelector('#pg-paywall-close');
-    closeBtn.addEventListener('click', () => modal.remove());
-    modal.addEventListener('click', (e) => { if (e.target === modal) modal.remove(); });
+    if (closeBtn) {
+      closeBtn.setAttribute('aria-label', 'Fermer');
+      closeBtn.addEventListener('click', closeModal);
+    }
+    modal.addEventListener('click', (e) => { if (e.target === modal) closeModal(); });
+    const escHandler = (e) => { if (e.key === 'Escape') { document.removeEventListener('keydown', escHandler); closeModal(); } };
+    document.addEventListener('keydown', escHandler);
 
     const payBtn = modal.querySelector('#pg-sub-pay-btn');
     const feedbackEl = modal.querySelector('#pg-sub-feedback');
@@ -631,13 +647,16 @@
           feedbackEl.textContent = data.message || '📲 Push USSD NotchPay envoyé ! Confirmez avec votre code PIN Mobile Money...';
         }
 
-        // Polling strict jusqu'à confirmation réelle NotchPay (aucune activation gratuite sans paiement confirmé)
+        // Polling strict jusqu'à confirmation réelle NotchPay (interrompu si la modale est fermée)
         let confirmed = false;
         for (let i = 0; i < 20; i++) {
+          if (isModalClosed) return;
           await new Promise(r => setTimeout(r, 3000));
-          const { data: stData } = await window.supabase.functions.invoke('subscription-payment', {
+          if (isModalClosed) return;
+          const { data: stData, error: stErr } = await window.supabase.functions.invoke('subscription-payment', {
             body: { action: 'status', reference: notchRef }
           });
+          if (stErr) continue;
           if (stData && stData.status === 'SUCCESSFUL') {
             confirmed = true;
             break;
@@ -646,6 +665,7 @@
             throw new Error('Le paiement Mobile Money NotchPay a été annulé ou refusé.');
           }
         }
+        if (isModalClosed) return;
 
         if (confirmed) {
           pendingNotchCheck = null;
@@ -676,6 +696,9 @@
   function downloadSubscriptionReceipt(user, role, info) {
     if (!window.PGReports) return;
     const entityName = (user && (user.company_name || user.name || ((user.first_name || '') + ' ' + (user.last_name || '')).trim())) || 'Professionnel Pharma-Garde';
+    const rolePlans = (PLANS_BY_ROLE[role] && PLANS_BY_ROLE[role].plans) || [];
+    const matchedPlan = rolePlans.find(p => p.id === info.planId) || rolePlans[0];
+    const resolvedAmount = Number(info.amount) > 0 ? Number(info.amount) : (matchedPlan ? Number(matchedPlan.amount) : 0);
     window.PGReports.exportPDF({
       filename: `Recu_Abonnement_PharmaGarde_${info.reference || Date.now()}.pdf`,
       title: 'REÇU D\'ABONNEMENT PROFESSIONNEL',
@@ -685,7 +708,7 @@
       periodLabel: `Valide jusqu'au ${info.expiresFormatted}`,
       kpis: [
         { label: 'Formule souscrite', value: info.planLabel },
-        { label: 'Montant réglé', value: `${(info.amount || 12500).toLocaleString('fr-FR')} FCFA` },
+        { label: 'Montant réglé', value: resolvedAmount > 0 ? `${resolvedAmount.toLocaleString('fr-FR')} FCFA` : 'Essai gratuit' },
         { label: 'Statut', value: 'ACTIF & PAYÉ' },
         { label: 'Jours restants', value: `${info.daysLeft} jours` }
       ],

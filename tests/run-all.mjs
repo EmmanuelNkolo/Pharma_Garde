@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Pharma-Garde v22.0 — Suite de Tests Automatisés Complète (12 Suites, Zéro Dépendance)
+ * Pharma-Garde v23.0 — Suite de Tests Automatisés Complète (13 Suites, Zéro Dépendance)
  * ────────────────────────────────────────────────────────────────────────────────────
  * Exécutable localement (`node tests/run-all.mjs`) et dans GitHub Actions CI.
  */
@@ -117,7 +117,7 @@ function makeSandbox(extra = {}) {
   return vm.createContext(win);
 }
 
-console.log('🧪 Pharma-Garde v22.0 — Suite de Tests Automatisés\n');
+console.log('🧪 Pharma-Garde v23.0 — Suite de Tests Automatisés\n');
 
 // ════════════════════════════════════════════════════════════════
 // SUITE 1 — Syntaxe JS de tous les scripts du dépôt
@@ -170,8 +170,8 @@ for (const page of htmlPages) {
   }
   assert(dups.length === 0, `${page} has no duplicate IDs (found: ${dups.join(', ')})`);
   assert(html.includes('js/core/i18n.js'), `${page} loads i18n.js`);
-  if (page === 'index.html') {
-    assert(!html.includes('js/shared/admin-portal.js'), 'index.html defers admin-portal.js (lazy-loaded on demand only)');
+  if (page === 'index.html' || page === 'pharmacien.html') {
+    assert(!html.includes('js/shared/admin-portal.js'), `${page} defers admin-portal.js (lazy-loaded on demand only)`);
   } else {
     assert(html.includes('js/shared/admin-portal.js'), `${page} loads admin-portal.js`);
   }
@@ -590,10 +590,10 @@ console.log('▶ Suite 8 : Rotation PWA, Anti-Coupure UI & Connexions Comptes (6
 // ════════════════════════════════════════════════════════════════
 console.log('▶ Suite 9 : Audit Sécurité v19.0 (RLS SQL, CSPRNG, Edge Functions, CSP & SW)');
 {
-  // 1. Service Worker v22.0 : couverture 100% CSS + JS, allSettled, fallback HTML strict
+  // 1. Service Worker v23.0 : couverture 100% CSS + JS, allSettled, fallback HTML strict
   const swText = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
-  assert(swText.includes('Service Worker v22.0') && !swText.includes('Service Worker v6'), 'sw.js header version matches v22.0 (no stale v6 comment)');
-  assert(swText.includes("const CACHE_NAME = 'pharma-garde-v22.0'"), 'sw.js CACHE_NAME is pharma-garde-v22.0');
+  assert(swText.includes('Service Worker v23.0') && !swText.includes('Service Worker v6'), 'sw.js header version matches v23.0 (no stale v6 comment)');
+  assert(swText.includes("const CACHE_NAME = 'pharma-garde-v23.0'"), 'sw.js CACHE_NAME is pharma-garde-v23.0');
   assert(swText.includes('Promise.allSettled('), 'sw.js uses Promise.allSettled for resilient precaching');
   assert(swText.includes('isNavigation') && swText.includes('status: 503'), 'sw.js restricts /index.html offline fallback to HTML navigations only');
 
@@ -976,6 +976,62 @@ console.log('▶ Suite 12 : Audit Espace Client Phase 2 v22.0 (SRI, Lazy-Load, X
   const careSrc = fs.readFileSync(path.join(ROOT, 'js/client/patient-care.js'), 'utf8');
   assert(careSrc.includes("verification_status === 'verified'") && careSrc.includes('SAMU 119') && careSrc.includes('tc-consent'), 'patient-care.js enforces conditional ONMC badge, emergency notice & consent');
   assert(careSrc.includes('chatDrafts') && careSrc.includes('openBookApptModal') && careSrc.includes('openFacilityBookModal'), 'patient-care.js preserves chat drafts and provides real date/exam RDV modals');
+}
+
+// ════════════════════════════════════════════════════════════════
+// SUITE 13 — Audit Espace Pharmacie : SQL v23, Sécurité, Zéro Données
+//            Factices, Stock/Assurances, Connecteurs & Responsive (v23.0)
+// ════════════════════════════════════════════════════════════════
+console.log('▶ Suite 13 : Durcissement Espace Pharmacie v23.0 (SQL, Auth/XSS, Zéro Fictif, Stock, Connecteurs & UX)');
+{
+  // 1. Migration SQL v23 : RPC sécurisées sans PII + restriction colonnes anon + RLS requests
+  const sqlV23Path = path.join(ROOT, 'supabase/sql/supabase_schema_v23_pharmacy_space_hardening.sql');
+  assert(fs.existsSync(sqlV23Path), 'SQL v23 pharmacy space hardening migration exists');
+  const sqlV23 = fs.readFileSync(sqlV23Path, 'utf8');
+  assert(sqlV23.includes('pharmacy_get_nearby_requests') && sqlV23.includes('pharmacy_verify_code') && sqlV23.includes('pharmacy_confirm_arrival') && sqlV23.includes('pharmacy_get_stats'), 'SQL v23 defines all 4 scoped pharmacy RPCs');
+  assert(sqlV23.includes('REVOKE SELECT ON public.pharmacies FROM anon'), 'SQL v23 restricts anon SELECT columns on public.pharmacies');
+  assert(sqlV23.includes('DROP POLICY IF EXISTS "requests_pharmacy_update"'), 'SQL v23 hardens requests_pharmacy_update');
+
+  // 2. pharmacien.html : zéro on* inline, SRI SHA-384, lazy-load, accessibilité, GPS paramètres, CGU
+  const phHtml = fs.readFileSync(path.join(ROOT, 'pharmacien.html'), 'utf8');
+  assert(!/\bon(click|change|input|submit)\s*=/i.test(phHtml), 'pharmacien.html has ZERO inline event handlers');
+  assert(phHtml.includes('integrity="sha384-sHL9NAb7lN7rfvG5lfHpm643Xkcjzp4jFvuavGOndn6pjVqS6ny56CAt3nsEVT4H"') && phHtml.includes('integrity="sha384-cxOPjt7s7Iz04uaHJceBmS+qpjv2JkIHNVcuOrM+YHwZOmJGBXI00mdUXEq65HTH"') && phHtml.includes('integrity="sha384-GFr3yTh5lJznCbZfpTtXnwboFsxqtTQoeTZCRHhE0579KrRmlCzen5AA8ohaB5ug"'), 'pharmacien.html locks Leaflet & Supabase with SHA-384 SRI');
+  assert(!phHtml.includes('html2pdf.bundle.min.js') && !phHtml.includes('chart.umd.min.js') && !phHtml.includes('js/grossiste/auth.js'), 'pharmacien.html lazy-loads html2pdf, Chart.js & grossiste/* on demand');
+  assert(phHtml.includes('role="dialog"') && phHtml.includes('aria-live="polite"') && phHtml.includes('autocomplete="new-password"') && phHtml.includes('id="settings-detect-gps"') && phHtml.includes('id="legal-modal"'), 'pharmacien.html includes ARIA dialogs/live, autocomplete, settings GPS & legal modal');
+
+  // 3. pharmacien.js : zéro adminEnter, zéro onclick inline, zéro données démo/fictives, JWT check, merge PharmDash
+  const phJs = fs.readFileSync(path.join(ROOT, 'js/pharmacie/pharmacien.js'), 'utf8');
+  const phJsCode = phJs.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*/g, '');
+  assert(!phJsCode.includes('function adminEnter') && !phJsCode.includes('addDemoReservation') && !phJsCode.includes('req_demo_1') && !phJsCode.includes('Dr. Jean-Paul Ndi'), 'pharmacien.js removes adminEnter and all fake demo patients/delegates/reservations');
+  assert(!/\sonclick\s*=\s*["']/i.test(phJsCode) && !/\sonchange\s*=\s*["']/i.test(phJsCode), 'pharmacien.js has ZERO inline onclick/onchange handlers');
+  assert(phJs.includes("rpc('pharmacy_get_nearby_requests'") && phJs.includes("rpc('pharmacy_verify_code'") && phJs.includes("rpc('pharmacy_confirm_arrival'") && phJs.includes("rpc('pharmacy_get_stats'"), 'pharmacien.js uses all 4 hardened pharmacy RPCs');
+  assert(phJs.includes('supabase.auth.getSession()') && phJs.includes('Object.assign(window.PharmDash || {}'), 'pharmacien.js verifies Supabase JWT session and merges window.PharmDash safely');
+  assert(!phJsCode.includes('bindTabs()') && !phJsCode.includes('stock_alerts_broadcast'), 'pharmacien.js removes dead bindTabs() calls and public stock_alerts_broadcast bypass');
+
+  // 4. pharmacie-spaces-controller.js : zéro données fictives, zéro onclick inline, textContent console, confirmation B2B
+  const spJs = fs.readFileSync(path.join(ROOT, 'js/pharmacie/pharmacie-spaces-controller.js'), 'utf8');
+  const spJsCode = spJs.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*/g, '');
+  assert(!/\sonclick\s*=\s*["']/i.test(spJsCode) && !/\sonchange\s*=\s*["']/i.test(spJsCode), 'pharmacie-spaces-controller.js has ZERO inline onclick/onchange handlers');
+  assert(!spJsCode.includes('Reste 23h 48m') && !spJsCode.includes('const total = 48') && spJsCode.includes("!String(o.id || '').startsWith('ord_demo_')"), 'pharmacie-spaces-controller.js removes fake 24h countdown, hardcoded 48 stats & excludes ord_demo_');
+  assert(spJs.includes('msgSpan.textContent =') && spJs.includes('PharmDash.setStock(items, true)') && spJs.includes("delivery_urgency: 'critical'"), 'pharmacie-spaces-controller.js secures connector console, persists stock & unifies delivery_urgency');
+
+  // 5. pharmacy-pro.js : zéro démo, zéro onclick inline, filtre ville & clôture propriétaire, cleanup
+  const proJs = fs.readFileSync(path.join(ROOT, 'js/pharmacie/pharmacy-pro.js'), 'utf8');
+  const proJsCode = proJs.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*/g, '');
+  assert(!/\sonclick\s*=\s*["']/i.test(proJsCode) && !proJsCode.includes('peer_demo_1') && !proJsCode.includes('699112233'), 'pharmacy-pro.js removes inline onclick, demo peer offers & fake phone numbers');
+  assert(proJs.includes('closePeerExchange') && proJs.includes('peer-city-filter') && proJs.includes('cleanup'), 'pharmacy-pro.js adds city filter, owner close action & logout cleanup');
+
+  // 6. pg-connect.js, subscription.js & connecteur/
+  const pgcJs = fs.readFileSync(path.join(ROOT, 'js/shared/pg-connect.js'), 'utf8');
+  assert(pgcJs.includes('ascending: false }).limit(200)') && pgcJs.includes('.reverse()'), 'pg-connect.js fetches latest 200 messages descending then reverses');
+  const subJs = fs.readFileSync(path.join(ROOT, 'js/shared/subscription.js'), 'utf8');
+  assert(subJs.includes('isModalClosed') && !subJs.includes('info.amount || 12500'), 'subscription.js stops polling on modal close and removes hardcoded 12500 receipt fallback');
+  const batText = fs.readFileSync(path.join(ROOT, 'connecteur/demarrer-connecteur.bat'), 'utf8');
+  assert(batText.includes('cd /d "%~dp0"'), 'demarrer-connecteur.bat sets working directory to script folder');
+  const posDaemon = fs.readFileSync(path.join(ROOT, 'connecteur/pharmagarde-connector-daemon.js'), 'utf8');
+  assert(posDaemon.includes('127.0.0.1') && posDaemon.includes('timingSafeEqual') && posDaemon.includes('MAX_BODY_BYTES'), 'POS connector binds 127.0.0.1, enforces timingSafeEqual token & 64KB body limit');
+  const silDaemon = fs.readFileSync(path.join(ROOT, 'connecteur/pharmagarde-sil-sih-connector.js'), 'utf8');
+  assert(silDaemon.includes('pushRes && pushRes.ok === true') && silDaemon.includes('isScanning'), 'SIL/SIH connector only marks sentHashes on HTTP 2xx and prevents re-entrancy');
 }
 
 console.log('\n════════════════════════════════════════════════════════════════');
