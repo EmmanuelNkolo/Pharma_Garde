@@ -444,13 +444,34 @@
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
   }[c]));
 
-  async function hashPwd(pwd) {
-    const data = new TextEncoder().encode('PG_DOC_V12::' + String(pwd || ''));
-    if (window.crypto && window.crypto.subtle) {
-      const buf = await window.crypto.subtle.digest('SHA-256', data);
-      return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, '0')).join('');
-    }
-    return String(pwd || '');
+  const CM_MOMO_OM_RE = /^(65[0-9]|67[0-9]|68[0-36-9]|69[0-9])\d{6}$/;
+  const SAFE_SIG_RE = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]{16,}$/;
+
+  function normalizeCmPhone(raw) {
+    return String(raw || '').replace(/\D/g, '').replace(/^(00)?237/, '');
+  }
+
+  function isValidCmMobileMoney(raw) {
+    return CM_MOMO_OM_RE.test(normalizeCmPhone(raw));
+  }
+
+  function sanitizeSignatureDataUrl(url) {
+    const s = String(url || '').trim();
+    if (SAFE_SIG_RE.test(s) && s.length <= 280000) return s;
+    return '';
+  }
+
+  function stripDoctorPII(doc) {
+    if (!doc) return doc;
+    const copy = Object.assign({}, doc);
+    delete copy.cni_number;
+    delete copy.payout_phone;
+    delete copy.payout_operator;
+    delete copy.signature_data_url;
+    delete copy.email;
+    delete copy.license_doc_path;
+    delete copy._local_pwd_hash;
+    return copy;
   }
 
   function readLS(key, fallback) {
@@ -551,9 +572,9 @@
   }
 
   function saveDoctorInDirectory(doc) {
-    const norm = normalizeDoctor(doc);
+    const norm = stripDoctorPII(normalizeDoctor(doc));
     const list = getDoctors().slice();
-    const idx = list.findIndex((d) => d.id === norm.id || (d.email && norm.email && d.email.toLowerCase() === norm.email.toLowerCase()));
+    const idx = list.findIndex((d) => d.id === norm.id);
     if (idx >= 0) list[idx] = Object.assign({}, list[idx], norm);
     else list.unshift(norm);
     writeLS(DOC_DIR_KEY, list);
@@ -563,24 +584,102 @@
   function loadSession() {
     try {
       const raw = sessionStorage.getItem(DOC_SESSION_KEY) || localStorage.getItem(DOC_SESSION_KEY);
-      return raw ? normalizeDoctor(JSON.parse(raw)) : null;
+      if (!raw) return null;
+      const parsed = normalizeDoctor(JSON.parse(raw));
+      if (isDemoDoctor(parsed)) return null;
+      return parsed;
     } catch (e) { return null; }
   }
   function saveSession(doc, opts) {
     const norm = normalizeDoctor(doc);
+    delete norm._local_pwd_hash;
     const sessionOnly = !!(opts && opts.sessionOnly);
     try {
       sessionStorage.setItem(DOC_SESSION_KEY, JSON.stringify(norm));
       if (sessionOnly) localStorage.removeItem(DOC_SESSION_KEY);
       else localStorage.setItem(DOC_SESSION_KEY, JSON.stringify(norm));
     } catch (e) {}
-    saveDoctorInDirectory(norm);
+    if (!isDemoDoctor(norm) && norm.verification_status === 'verified') {
+      saveDoctorInDirectory(norm);
+    }
   }
   function clearSession() {
+    unsubscribeRealtime();
+    try {
+      if (window.supabase && window.supabase.auth && typeof window.supabase.auth.signOut === 'function') {
+        window.supabase.auth.signOut().catch(() => {});
+      }
+    } catch (e) {}
     try {
       sessionStorage.removeItem(DOC_SESSION_KEY);
       localStorage.removeItem(DOC_SESSION_KEY);
+      localStorage.removeItem(CONSULT_KEY);
+      localStorage.removeItem(MSGS_KEY);
+      localStorage.removeItem(RX_KEY);
+      localStorage.removeItem(APPT_KEY);
+      localStorage.removeItem(PENDING_CONSULT_KEY);
     } catch (e) {}
+    Object.keys(memCache).forEach((k) => { delete memCache[k]; });
+  }
+
+  async function verifyAuthSession() {
+    if (!window.supabase || !window.supabase.auth) return null;
+    try {
+      const { data, error } = await window.supabase.auth.getSession();
+      const user = data && data.session && data.session.user;
+      if (error || !user) {
+        clearSession();
+        return null;
+      }
+      let row = null;
+      const q1 = await window.supabase.from('doctors').select('*').eq('user_id', user.id).maybeSingle();
+      if (!q1.error && q1.data) row = q1.data;
+      if (!row) {
+        const q2 = await window.supabase.from('doctors').select('*').eq('id', user.id).maybeSingle();
+        if (!q2.error && q2.data) row = q2.data;
+      }
+      if (!row) {
+        clearSession();
+        return null;
+      }
+      const norm = normalizeDoctor(row);
+      saveSession(norm);
+      return norm;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  async function updateDoctorProfile(doc, updates) {
+    if (!doc || !doc.id) throw new Error('Médecin non connecté.');
+    const clean = Object.assign({}, updates || {});
+    if (clean.payout_phone !== undefined) {
+      const p = normalizeCmPhone(clean.payout_phone);
+      if (!CM_MOMO_OM_RE.test(p)) {
+        throw new Error('Numéro Mobile Money invalide. Utilisez un numéro MTN MoMo (650-654, 67x, 680-683) ou Orange Money (655-659, 69x, 686-689).');
+      }
+      clean.payout_phone = p;
+    }
+    if (clean.signature_data_url !== undefined) {
+      const safeSig = sanitizeSignatureDataUrl(clean.signature_data_url);
+      if (!safeSig) throw new Error('Format de signature invalide (PNG/JPEG/WebP base64 requis).');
+      clean.signature_data_url = safeSig;
+    }
+    if (!window.supabase || !window.supabase.auth) {
+      throw new Error('Connexion serveur Supabase requise pour enregistrer votre profil.');
+    }
+    const { data, error } = await window.supabase
+      .from('doctors')
+      .update(clean)
+      .eq('id', doc.id)
+      .select('*')
+      .single();
+    if (error) {
+      throw new Error(error.message || 'Échec de l\'enregistrement du profil médecin sur le serveur.');
+    }
+    const updated = normalizeDoctor(data || Object.assign({}, doc, clean));
+    saveSession(updated);
+    return updated;
   }
 
   // ── Moteur Automatisé de Disponibilité Temporisée ──────────────
@@ -665,7 +764,7 @@
     return getEffectiveAvailability(doc).isAvailableNow;
   }
 
-  function setDoctorTimedAvailability(doc, status, durationMinutes, customUntilIso, note) {
+  async function setDoctorTimedAvailability(doc, status, durationMinutes, customUntilIso, note) {
     if (!doc) return null;
     let untilIso = null;
     if (customUntilIso) {
@@ -675,21 +774,26 @@
       untilIso = new Date(Date.now() + Number(durationMinutes) * 60000).toISOString();
     }
 
-    doc.availability_status = status || 'available';
-    doc.availability_until = untilIso;
-    if (typeof note === 'string') doc.availability_note = note.trim();
-    doc.auto_schedule_enabled = true;
-    saveSession(doc);
+    const nextStatus = status || 'available';
+    const nextNote = typeof note === 'string' ? note.trim() : (doc.availability_note || '');
 
     if (window.supabase && /^[0-9a-f-]{36}$/i.test(String(doc.id))) {
-      try {
-        window.supabase.from('doctors').update({
-          availability_status: doc.availability_status,
-          availability_until: doc.availability_until,
-          availability_note: doc.availability_note || ''
-        }).eq('id', doc.id).then(() => {}, () => {});
-      } catch (e) {}
+      const { error } = await window.supabase.from('doctors').update({
+        availability_status: nextStatus,
+        availability_until: untilIso,
+        availability_note: nextNote,
+        auto_schedule_enabled: true
+      }).eq('id', doc.id);
+      if (error) {
+        throw new Error(error.message || 'Impossible d\'enregistrer la disponibilité sur le serveur.');
+      }
     }
+
+    doc.availability_status = nextStatus;
+    doc.availability_until = untilIso;
+    doc.availability_note = nextNote;
+    doc.auto_schedule_enabled = true;
+    saveSession(doc);
     return doc;
   }
 
@@ -739,14 +843,19 @@
     }
     if (!p.cni_number || p.cni_number.trim().length < 6) errors.push('N° CNI / Passeport valide requis.');
     if (!p.diploma_title || p.diploma_title.trim().length < 5) errors.push('Intitulé du diplôme de Doctorat en Médecine requis.');
-    const cleanPhone = String(p.phone || '').replace(/\D/g, '').replace(/^237/, '');
+    const cleanPhone = normalizeCmPhone(p.phone);
     if (!/^[26]\d{8}$/.test(cleanPhone)) errors.push('Numéro de téléphone camerounais invalide (9 chiffres).');
-    const cleanPayout = String(p.payout_phone || p.phone || '').replace(/\D/g, '').replace(/^237/, '');
-    if (!/^6\d{8}$/.test(cleanPayout)) errors.push('Numéro OM / MTN MoMo de versement direct invalide (6XX XXX XXX).');
+    const cleanPayout = normalizeCmPhone(p.payout_phone || p.phone);
+    if (!CM_MOMO_OM_RE.test(cleanPayout)) {
+      errors.push('Numéro OM / MTN MoMo de versement direct invalide (MTN : 650-654, 67x, 680-683 · Orange : 655-659, 69x, 686-689).');
+    }
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(p.email || '').trim())) errors.push('Adresse email professionnelle invalide.');
     if (!p.password || p.password.length < 8) errors.push('Mot de passe de 8 caractères minimum requis.');
-    if (!p.signature_data_url || !String(p.signature_data_url).startsWith('data:image/')) {
-      errors.push('Votre signature manuscrite numérique est obligatoire pour signer les ordonnances.');
+    if (!sanitizeSignatureDataUrl(p.signature_data_url)) {
+      errors.push('Votre signature manuscrite numérique (PNG/JPEG/WebP) est obligatoire pour signer les ordonnances.');
+    }
+    if (p.cgu_accepted !== true) {
+      errors.push('Vous devez accepter les Conditions Générales d\'Utilisation Praticien & la Charte ONMC.');
     }
     return errors;
   }
@@ -754,20 +863,53 @@
   async function registerDoctor(payload) {
     const errs = validateDoctorRegistration(payload);
     if (errs.length > 0) throw new Error(errs[0]);
+    if (!window.supabase || !window.supabase.auth) {
+      throw new Error('Connexion au serveur Supabase requise pour créer un compte médecin.');
+    }
 
     const specs = Array.from(new Set(
       (Array.isArray(payload.specialties) && payload.specialties.length > 0 ? payload.specialties : [payload.specialty || 'Médecine Générale'])
         .map((s) => String(s || '').trim()).filter(Boolean)
     ));
-    const cleanPhone = String(payload.phone).replace(/\D/g, '').replace(/^237/, '');
-    const cleanPayout = String(payload.payout_phone || payload.phone).replace(/\D/g, '').replace(/^237/, '');
+    const cleanPhone = normalizeCmPhone(payload.phone);
+    const cleanPayout = normalizeCmPhone(payload.payout_phone || payload.phone);
     const cityName = (payload.city || 'Douala').trim();
     const regInfo = resolveRegionInfo(cityName, payload.region);
     const hub = (window.CAMEROON_DEPARTMENT_HUBS && window.CAMEROON_DEPARTMENT_HUBS[cityName]) || { lat: regInfo.lat, lng: regInfo.lng };
     const trialEnd = new Date(Date.now() + 14 * 86400000).toISOString();
+    const cleanEmail = payload.email.trim().toLowerCase();
+
+    const { data: sData, error: signUpErr } = await window.supabase.auth.signUp({
+      email: cleanEmail,
+      password: payload.password
+    });
+    if (signUpErr || !sData || !sData.user || !sData.user.id) {
+      throw new Error((signUpErr && signUpErr.message) || 'Impossible de créer le compte d\'authentification médecin.');
+    }
+    const uid = sData.user.id;
+
+    // Upload réel du justificatif ONMC dans le bucket privé `doctor-licenses` (M2)
+    let licenseDocPath = null;
+    const licenseFile = payload.license_file;
+    if (licenseFile && typeof File !== 'undefined' && licenseFile instanceof File && window.supabase.storage) {
+      if (licenseFile.size > 5 * 1024 * 1024) {
+        throw new Error('Le justificatif ONMC dépasse la taille maximale autorisée (5 Mo).');
+      }
+      const ext = String(licenseFile.name || 'pdf').split('.').pop().replace(/[^a-zA-Z0-9]/g, '').toLowerCase() || 'pdf';
+      const storagePath = `${uid}/onmc_${Date.now()}.${ext}`;
+      const { error: upErr } = await window.supabase.storage
+        .from('doctor-licenses')
+        .upload(storagePath, licenseFile, { upsert: true, contentType: licenseFile.type || 'application/octet-stream' });
+      if (upErr) {
+        console.warn('[MedecinStore] Upload justificatif ONMC échoué:', upErr.message);
+      } else {
+        licenseDocPath = storagePath;
+      }
+    }
 
     const doc = {
-      id: 'doc_' + Date.now(),
+      id: uid,
+      user_id: uid,
       title: payload.title || 'Dr',
       full_name: payload.full_name.trim(),
       specialty: specs[0],
@@ -786,12 +928,14 @@
       lat: Number(payload.lat) || hub.lat,
       lng: Number(payload.lng) || hub.lng,
       phone: cleanPhone,
-      whatsapp: String(payload.whatsapp || cleanPhone).replace(/\D/g, '').replace(/^237/, ''),
+      whatsapp: normalizeCmPhone(payload.whatsapp || cleanPhone),
       payout_phone: cleanPayout,
       payout_operator: payload.payout_operator === 'om' ? 'om' : 'momo',
-      email: payload.email.trim().toLowerCase(),
-      signature_data_url: payload.signature_data_url,
-      license_doc_name: payload.license_doc_name || 'justificatif_onmc_soumis',
+      email: cleanEmail,
+      signature_data_url: sanitizeSignatureDataUrl(payload.signature_data_url),
+      license_doc_name: payload.license_doc_name || (licenseFile ? licenseFile.name : 'justificatif_onmc_soumis'),
+      license_doc_path: licenseDocPath,
+      cgu_accepted_at: new Date().toISOString(),
       consultation_hours: payload.consultation_hours || DEFAULT_SCHEDULE,
       availability_status: 'available',
       availability_until: null,
@@ -802,26 +946,12 @@
       subscription_plan: 'trial',
       trial_ends_at: trialEnd,
       subscription_expires_at: trialEnd,
-      created_at: new Date().toISOString(),
-      _local_pwd_hash: await hashPwd(payload.password)
+      created_at: new Date().toISOString()
     };
 
-    if (window.supabase) {
-      try {
-        if (window.supabase.auth) {
-          const { data: sData } = await window.supabase.auth.signUp({ email: doc.email, password: payload.password });
-          if (sData && sData.user && sData.user.id) { doc.id = sData.user.id; doc.user_id = sData.user.id; }
-        }
-        const dbRow = Object.assign({}, doc);
-        delete dbRow._local_pwd_hash;
-        const { error } = await window.supabase.from('doctors').upsert([dbRow], { onConflict: 'email' });
-        if (error) {
-          // Fallback rétrocompatible si la migration SQL v14 n'est pas encore appliquée
-          delete dbRow.specialties; delete dbRow.region; delete dbRow.is_regional_capital;
-          delete dbRow.availability_until; delete dbRow.availability_note; delete dbRow.auto_schedule_enabled;
-          await window.supabase.from('doctors').upsert([dbRow], { onConflict: 'email' });
-        }
-      } catch (e) {}
+    const { error: dbErr } = await window.supabase.from('doctors').upsert([doc], { onConflict: 'id' });
+    if (dbErr) {
+      throw new Error(dbErr.message || 'Échec de l\'enregistrement du dossier médecin en base.');
     }
 
     saveSession(doc);
@@ -831,61 +961,63 @@
   async function loginDoctor(email, password) {
     const cleanEmail = String(email || '').trim().toLowerCase();
     if (!cleanEmail || !password) throw new Error('Email professionnel et mot de passe requis.');
-
-    if (window.supabase && window.supabase.auth) {
-      try {
-        const { data: authData, error: authErr } = await window.supabase.auth.signInWithPassword({ email: cleanEmail, password });
-        if (!authErr && authData && authData.user) {
-          const { data: row } = await window.supabase.from('doctors').select('*').or(`id.eq.${authData.user.id},email.eq.${cleanEmail}`).maybeSingle();
-          if (row) { saveSession(row); return normalizeDoctor(row); }
-        }
-      } catch (e) {}
+    if (!window.supabase || !window.supabase.auth) {
+      throw new Error('Service d\'authentification Supabase indisponible. Vérifiez votre connexion.');
     }
 
-    const dir = getDoctors();
-    const found = dir.find((d) => (d.email || '').toLowerCase() === cleanEmail);
-    if (found && found._local_pwd_hash) {
-      const h = await hashPwd(password);
-      if (h === found._local_pwd_hash) { saveSession(found); return found; }
-      throw new Error('Mot de passe incorrect.');
+    const { data: authData, error: authErr } = await window.supabase.auth.signInWithPassword({ email: cleanEmail, password });
+    if (authErr || !authData || !authData.user) {
+      throw new Error('Identifiants incorrects ou compte non confirmé.');
     }
-    throw new Error('Identifiants incorrects ou médecin non inscrit. Utilisez un accès démo certifié ou inscrivez-vous.');
+
+    // Requête paramétrée sans interpolation `.or(...)` (E4)
+    let row = null;
+    const q1 = await window.supabase.from('doctors').select('*').eq('user_id', authData.user.id).maybeSingle();
+    if (!q1.error && q1.data) row = q1.data;
+    if (!row) {
+      const q2 = await window.supabase.from('doctors').select('*').eq('id', authData.user.id).maybeSingle();
+      if (!q2.error && q2.data) row = q2.data;
+    }
+    if (!row) {
+      await window.supabase.auth.signOut().catch(() => {});
+      throw new Error('Aucun profil médecin associé à ce compte. Veuillez créer votre dossier ONMC.');
+    }
+    const norm = normalizeDoctor(row);
+    saveSession(norm);
+    return norm;
   }
 
   /**
-   * Routage Automatique Intelligent :
-   * • Si preferredDoctorId est fourni → ce médecin précis.
-   * • Si mode Aléatoire Rapide (`specialty === 'any' || !specialty`) → sélection équilibrée parmi les
-   *   médecins vérifiés ONMC actuellement 🟢 Disponibles (optionnellement dans la région choisie).
-   * • Si spécialité précise → cherche parmi TOUTES les spécialités déclarées par chaque médecin (`specialties`).
+   * Routage Automatique Intelligent (v24.0 — EXCLUSIVEMENT médecins réels vérifiés ONMC) :
+   * Ne sélectionne JAMAIS un profil de démonstration ni un médecin non vérifié.
    */
   function findAvailableDoctor(specialty, preferredDoctorId, options) {
     const opts = options || {};
-    const docs = getDoctors();
+    const realVerified = getDoctors().filter((d) => !isDemoDoctor(d) && d.verification_status === 'verified');
+    if (realVerified.length === 0) return null;
+
     if (preferredDoctorId) {
-      const exact = docs.find((d) => d.id === preferredDoctorId);
+      const exact = realVerified.find((d) => d.id === preferredDoctorId);
       if (exact) return exact;
     }
 
     const isRandomAny = !specialty || specialty === 'any' || specialty === 'all';
-    const verifiedAvail = docs.filter((d) =>
-      (d.verification_status === 'verified' || (window.PGAdmin && PGAdmin.isVerified('doctor', d.id))) &&
+    const verifiedAvail = realVerified.filter((d) =>
       getEffectiveAvailability(d).isAvailableNow &&
       (!opts.region || opts.region === 'all' || (opts.region === 'capitals' ? d.is_regional_capital : String(d.region || '').toLowerCase() === opts.region.toLowerCase()))
     );
 
     if (isRandomAny) {
-      const pool = verifiedAvail.length > 0 ? verifiedAvail : docs.filter((d) => getEffectiveAvailability(d).isAvailableNow);
-      if (pool.length > 0) return pool[Math.floor(Math.random() * pool.length)];
-      return docs[0] || null;
+      const pool = verifiedAvail.length > 0 ? verifiedAvail : realVerified;
+      return pool[Math.floor(Math.random() * pool.length)] || null;
     }
 
     const sameSpecAvail = verifiedAvail.filter((d) => getDoctorSpecialties(d).includes(specialty));
     if (sameSpecAvail.length > 0) {
       return sameSpecAvail[Math.floor(Math.random() * sameSpecAvail.length)];
     }
-    const anyWithSpec = docs.filter((d) => getDoctorSpecialties(d).includes(specialty));
-    return anyWithSpec[0] || verifiedAvail[0] || docs[0] || null;
+    const anyWithSpec = realVerified.filter((d) => getDoctorSpecialties(d).includes(specialty));
+    return anyWithSpec[0] || verifiedAvail[0] || realVerified[0] || null;
   }
 
   // ── Téléconsultations 48h & Paiement Split 2 600 FCFA ──────────
@@ -947,11 +1079,25 @@
     return limit ? out.slice(0, limit) : out;
   }
 
-  function broadcastLiveEvent(eventName, payload) {
-    if (!realtimeChannel || typeof realtimeChannel.send !== 'function') return;
-    try {
-      realtimeChannel.send({ type: 'broadcast', event: eventName, payload: payload || {} });
-    } catch (e) {}
+  function unsubscribeRealtime() {
+    if (realtimeChannel && window.supabase && typeof window.supabase.removeChannel === 'function') {
+      try { window.supabase.removeChannel(realtimeChannel); } catch (e) {}
+    }
+    realtimeChannel = null;
+    if (realtimePollTimer) {
+      clearInterval(realtimePollTimer);
+      realtimePollTimer = null;
+    }
+  }
+
+  function trimMessagesCache(all) {
+    const out = {};
+    const keys = Object.keys(all || {});
+    keys.slice(-30).forEach((cid) => {
+      const list = Array.isArray(all[cid]) ? all[cid] : [];
+      out[cid] = list.slice(-100);
+    });
+    return out;
   }
 
   async function syncConsultations(doctorId) {
@@ -960,19 +1106,18 @@
     try {
       // 1. Côté patient (RPC sécurisée scopée au patient_session_id)
       const sid = getPatientSessionId();
-      if (typeof window.supabase.rpc === 'function') {
+      if (!doctorId && typeof window.supabase.rpc === 'function') {
         const { data: patData } = await window.supabase.rpc('patient_get_consultations', { p_session_id: sid });
         if (Array.isArray(patData)) collected.push(...patData);
       }
-      // 2. Côté médecin authentifié (RLS vérifie auth.uid())
+      // 2. Côté médecin authentifié (RLS vérifie auth.uid() et verification_status = 'verified')
       if (doctorId) {
-        const { data: docData } = await window.supabase
+        const { data: docData, error } = await window.supabase
           .from('medical_consultations')
           .select('*')
-          .or(`doctor_id.eq.${doctorId},status.eq.searching`)
           .order('created_at', { ascending: false })
           .limit(50);
-        if (Array.isArray(docData)) collected.push(...docData);
+        if (!error && Array.isArray(docData)) collected.push(...docData);
       }
     } catch (e) {}
     if (collected.length > 0) {
@@ -996,12 +1141,13 @@
         if (Array.isArray(patMsgs)) remote.push(...patMsgs);
       }
       if (remote.length === 0) {
-        const { data: docMsgs } = await window.supabase
+        const { data: docMsgs, error } = await window.supabase
           .from('consultation_messages')
-          .select('*')
+          .select('id, consultation_id, sender_role, sender_name, body, created_at')
           .eq('consultation_id', consultId)
-          .order('created_at', { ascending: true });
-        if (Array.isArray(docMsgs)) remote.push(...docMsgs);
+          .order('created_at', { ascending: true })
+          .limit(200);
+        if (!error && Array.isArray(docMsgs)) remote.push(...docMsgs);
       }
     } catch (e) {}
     if (remote.length > 0) {
@@ -1010,7 +1156,7 @@
       (all[consultId] || []).forEach((m) => { if (m && m.id) map.set(m.id, m); });
       remote.forEach((m) => { if (m && m.id) map.set(m.id, m); });
       all[consultId] = Array.from(map.values()).sort((a, b) => new Date(a.created_at || 0) - new Date(b.created_at || 0));
-      writeLS(MSGS_KEY, all);
+      writeLS(MSGS_KEY, trimMessagesCache(all));
       return all[consultId];
     }
     return getMessages(consultId);
@@ -1021,18 +1167,19 @@
     const collected = [];
     try {
       const sid = getPatientSessionId();
-      if (typeof window.supabase.rpc === 'function') {
+      if (!doctorId && typeof window.supabase.rpc === 'function') {
         const { data: patRx } = await window.supabase.rpc('patient_get_prescriptions', { p_session_id: sid });
         if (Array.isArray(patRx)) collected.push(...patRx);
       }
       if (doctorId) {
-        const { data: docRx } = await window.supabase
+        // M4 : sélection ciblée sans dupliquer `doctor_signature` + `doctor_signature_url`
+        const { data: docRx, error } = await window.supabase
           .from('medical_prescriptions')
-          .select('*')
+          .select('id, rx_code, consultation_id, doctor_id, doctor_name, doctor_specialty, doctor_onmc, doctor_clinic, doctor_city, doctor_phone, doctor_signature_url, patient_session_id, patient_alias, diagnosis, medications, advice, valid_until, created_at')
           .eq('doctor_id', doctorId)
           .order('created_at', { ascending: false })
           .limit(50);
-        if (Array.isArray(docRx)) collected.push(...docRx);
+        if (!error && Array.isArray(docRx)) collected.push(...docRx);
       }
     } catch (e) {}
     if (collected.length > 0) {
@@ -1046,13 +1193,13 @@
   async function syncAppointments(doctorId) {
     if (!window.supabase || !doctorId) return getAppointments();
     try {
-      const { data } = await window.supabase
+      const { data, error } = await window.supabase
         .from('doctor_appointments')
         .select('*')
         .eq('doctor_id', doctorId)
         .order('scheduled_at', { ascending: false })
         .limit(50);
-      if (Array.isArray(data) && data.length > 0) {
+      if (!error && Array.isArray(data) && data.length > 0) {
         const merged = mergeById(getAppointments(), data, 100);
         saveAppointments(merged);
         return merged;
@@ -1066,39 +1213,16 @@
     const onUpdate = typeof o.onUpdate === 'function' ? o.onUpdate : () => {};
     if (!window.supabase || typeof window.supabase.channel !== 'function') return null;
 
-    if (realtimeChannel) {
-      try { window.supabase.removeChannel(realtimeChannel); } catch (e) {}
-      realtimeChannel = null;
-    }
-    if (realtimePollTimer) {
-      clearInterval(realtimePollTimer);
-      realtimePollTimer = null;
-    }
+    unsubscribeRealtime();
+
+    // C4 : Zéro canal broadcast public `'pg_consult_live'` ! Uniquement `postgres_changes`
+    // filtré par RLS Supabase sur un canal scopé au praticien ou à la consultation.
+    const channelName = o.doctorId
+      ? `pg_doc_${String(o.doctorId).replace(/[^A-Za-z0-9_-]/g, '').slice(0, 36)}`
+      : (o.consultId ? `pg_consult_${String(o.consultId).replace(/[^A-Za-z0-9_-]/g, '').slice(0, 36)}` : `pg_session_${generateSecureHex(4)}`);
 
     const ch = window.supabase
-      .channel('pg_consult_live', { config: { broadcast: { self: false } } })
-      .on('broadcast', { event: 'new_message' }, async (evt) => {
-        const msg = evt && evt.payload;
-        if (msg && msg.consultation_id) {
-          const all = Object.assign({}, readLS(MSGS_KEY, {}));
-          const list = (all[msg.consultation_id] || []).slice();
-          if (!list.some((x) => x.id === msg.id)) {
-            list.push(msg);
-            all[msg.consultation_id] = list;
-            writeLS(MSGS_KEY, all);
-          }
-          await syncMessages(msg.consultation_id);
-          onUpdate({ type: 'message', consultationId: msg.consultation_id });
-        }
-      })
-      .on('broadcast', { event: 'new_consultation' }, async () => {
-        await syncConsultations(o.doctorId);
-        onUpdate({ type: 'consultation' });
-      })
-      .on('broadcast', { event: 'new_prescription' }, async () => {
-        await syncPrescriptions(o.doctorId);
-        onUpdate({ type: 'prescription' });
-      })
+      .channel(channelName)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'medical_consultations' }, async (payload) => {
         await syncConsultations(o.doctorId);
         onUpdate({ type: 'consultation' });
@@ -1120,7 +1244,7 @@
             const isDocPage = !!o.doctorId;
             if ((isDocPage && row.sender_role === 'patient') || (!isDocPage && row.sender_role === 'doctor')) {
               PGNotify.notify(isDocPage ? '💬 Nouveau message patient' : '🩺 Réponse de votre médecin', {
-                body: String(row.body || 'Nouveau message en téléconsultation').slice(0, 120),
+                body: 'Nouveau message en téléconsultation sécurisée.',
                 tag: 'pg_msg_' + row.consultation_id,
                 url: isDocPage ? '/medecin.html' : '/index.html'
               });
@@ -1145,7 +1269,7 @@
 
     realtimeChannel = ch;
 
-    // Filet de sécurité léger (6s) pour les sessions anonymes scopées par RPC
+    // Filet de sécurité léger (8s) pour les sessions anonymes scopées par RPC
     realtimePollTimer = setInterval(async () => {
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
       const cid = typeof o.getActiveConsultId === 'function' ? o.getActiveConsultId() : o.consultId;
@@ -1159,13 +1283,13 @@
         const nextC = (await syncConsultations(o.doctorId)).length;
         if (nextC !== prevC) onUpdate({ type: 'consultation' });
       }
-    }, 6000);
+    }, 8000);
 
     return ch;
   }
 
   async function finalizeConfirmedConsultation(payload, consultId, paymentRef, isAdmin) {
-    const cleanPhone = String(payload.patient_phone || '').replace(/\D/g, '').replace(/^237/, '');
+    const cleanPhone = normalizeCmPhone(payload.patient_phone);
     const matchedDoc = findAvailableDoctor(payload.specialty, payload.preferred_doctor_id, { region: payload.region });
     const expiresAt = new Date(Date.now() + SESSION_48H_MS).toISOString();
 
@@ -1184,55 +1308,37 @@
       doctor_specialty: matchedDoc ? getDoctorSpecialties(matchedDoc).join(' · ') : payload.specialty,
       doctor_onmc: matchedDoc ? matchedDoc.onmc_number : '',
       doctor_phone: matchedDoc ? matchedDoc.phone : '',
-      status: matchedDoc ? 'active_48h' : 'searching',
+      status: 'searching',
       total_fee: isAdmin ? 0 : CONSULT_TOTAL_FCFA,
       platform_fee: isAdmin ? 0 : PLATFORM_FEE_FCFA,
       doctor_payout_amount: isAdmin ? 0 : DOCTOR_PAYOUT_FCFA,
       payment_ref: paymentRef,
       payment_method: payload.payment_method || 'momo',
-      doctor_payout_status: matchedDoc ? 'transferred_direct' : 'pending',
-      doctor_payout_ref: matchedDoc ? ('PAYOUT-' + Date.now().toString().slice(-6)) : null,
+      doctor_payout_status: 'pending',
+      doctor_payout_ref: null,
       session_expires_at: expiresAt,
       created_at: new Date().toISOString()
     };
 
-    // Étape 2 : Enregistrer d'abord la consultation en base (vérifie le paiement NotchPay >= 2 600 FCFA)
-    if (window.supabase) {
-      try {
-        const dbRow = Object.assign({}, consult);
-        delete dbRow.doctor_specialty; delete dbRow.doctor_onmc; delete dbRow.doctor_phone;
-        if (typeof window.supabase.rpc === 'function') {
-          const { data: createdRow } = await window.supabase.rpc('patient_create_consultation', { p_payload: dbRow });
-          if (createdRow && createdRow.id) consult.id = createdRow.id;
-        }
-      } catch (e) {}
+    // Étape 2 : Enregistrement OBLIGATOIRE côté serveur (vérifie le paiement NotchPay >= 2 600 FCFA)
+    if (!window.supabase || typeof window.supabase.rpc !== 'function') {
+      throw new Error('Connexion au serveur Supabase requise pour enregistrer la téléconsultation.');
     }
-
-    // Étape 3 : Transfert atomique serveur des 2 500 FCFA au compte officiel du médecin (lu exclusivement en DB)
-    if (matchedDoc && !isAdmin && window.supabase && window.supabase.functions) {
-      try {
-        const { data: payoutData } = await window.supabase.functions.invoke('doctor-consultation-payment', {
-          body: {
-            action: 'transfer_doctor_payout',
-            consultation_id: consult.id,
-            payment_ref: paymentRef
-          }
-        });
-        if (payoutData && payoutData.payout_ref) {
-          consult.doctor_payout_ref = payoutData.payout_ref;
-          consult.doctor_payout_status = payoutData.status || 'transferred';
-        }
-      } catch (e) {}
+    const dbRow = Object.assign({}, consult);
+    delete dbRow.doctor_specialty; delete dbRow.doctor_onmc; delete dbRow.doctor_phone;
+    const { data: createdRow, error: createErr } = await window.supabase.rpc('patient_create_consultation', { p_payload: dbRow });
+    if (createErr || !createdRow || !createdRow.id) {
+      throw new Error((createErr && createErr.message) || 'Impossible de valider la téléconsultation côté serveur.');
     }
+    Object.assign(consult, createdRow);
 
     const list = getConsultations().slice();
     list.unshift(consult);
     saveConsultations(list);
 
     clearPendingConsultPayment();
-    broadcastLiveEvent('new_consultation', { id: consult.id, doctor_id: consult.doctor_id });
 
-    // Notice locale uniquement (v20.0 : patient_send_message n'accepte plus le rôle 'system')
+    // Notice locale uniquement (le reversement 2 500 F est déclenché à l'acceptation JWT du médecin)
     const localMsgs = Object.assign({}, readLS(MSGS_KEY, {}));
     localMsgs[consult.id] = (localMsgs[consult.id] || []).slice();
     localMsgs[consult.id].push({
@@ -1240,16 +1346,14 @@
       consultation_id: consult.id,
       sender_role: 'system',
       sender_name: 'Pharma-Garde',
-      body: matchedDoc
-        ? `✅ Paiement NotchPay confirmé (100 F plateforme + 2 500 F transférés au ${consult.doctor_name} — ${matchedDoc.city}, ${matchedDoc.region}). Session médicale ouverte 48h.`
-        : '⏳ Paiement NotchPay confirmé (100 F plateforme validés). Recherche automatique d\'un médecin disponible en cours...',
+      body: '✅ Paiement NotchPay de 2 600 FCFA confirmé. Votre demande est transmise aux médecins ONMC vérifiés. Le délai de 48h démarrera dès la prise en charge par votre médecin.',
       created_at: new Date().toISOString()
     });
-    writeLS(MSGS_KEY, localMsgs);
+    writeLS(MSGS_KEY, trimMessagesCache(localMsgs));
 
     await addConsultationMessage(consult.id, 'patient', consult.patient_alias,
       `Motif / Symptômes : ${consult.symptoms}${consult.allergies ? ' · Allergies : ' + consult.allergies : ''}`
-    );
+    ).catch(() => {});
 
     return consult;
   }
@@ -1290,24 +1394,29 @@
     const onStatus = typeof o.onStatus === 'function' ? o.onStatus : () => {};
     const isAdmin = window.PGAdmin && PGAdmin.isAdmin();
 
-    // v22.0 : Ne JAMAIS encaisser 2 600 FCFA pour un profil médecin de démonstration !
+    // v24.0 : Ne JAMAIS encaisser 2 600 FCFA pour un profil démo ou non vérifié ONMC,
+    // et refuser tout contournement hors-ligne si `supabase.functions` est indisponible (C7).
     if (!isAdmin) {
-      const realDoctors = getDoctors().filter((d) => !isDemoDoctor(d));
-      if (payload.preferred_doctor_id && DEFAULT_DOCTOR_IDS.has(payload.preferred_doctor_id)) {
+      const realVerifiedDoctors = getDoctors().filter((d) => !isDemoDoctor(d) && d.verification_status === 'verified');
+      const prefId = payload.preferred_doctor_id || payload.doctorId;
+      if (prefId && DEFAULT_DOCTOR_IDS.has(prefId)) {
         throw new Error('Ce profil est une fiche de démonstration non facturable. Aucun débit n\'a été effectué.');
       }
-      if (realDoctors.length === 0) {
-        throw new Error('Aucun médecin inscrit réel n\'est encore disponible pour une téléconsultation payante. Aucun débit n\'a été effectué.');
+      if (realVerifiedDoctors.length === 0) {
+        throw new Error('Aucun médecin vérifié ONMC n\'est encore disponible pour une téléconsultation payante. Aucun débit n\'a été effectué.');
+      }
+      if (!window.supabase || !window.supabase.functions) {
+        throw new Error('Passerelle de paiement sécurisée indisponible. Vérifiez votre connexion Internet.');
       }
     }
 
-    const cleanPhone = String(payload.patient_phone || '').replace(/\D/g, '').replace(/^237/, '');
+    const cleanPhone = normalizeCmPhone(payload.patient_phone);
     if (!isAdmin) {
       if (window.Payment && typeof window.Payment.validatePhone === 'function') {
         const v = window.Payment.validatePhone(cleanPhone, payload.payment_method || 'momo');
         if (!v.valid) throw new Error(v.error);
-      } else if (!/^6\d{8}$/.test(cleanPhone)) {
-        throw new Error('Veuillez saisir un numéro MTN MoMo ou Orange Money valide (9 chiffres : 6XX XXX XXX).');
+      } else if (!CM_MOMO_OM_RE.test(cleanPhone)) {
+        throw new Error('Veuillez saisir un numéro MTN MoMo ou Orange Money valide (9 chiffres).');
       }
     }
 
@@ -1386,44 +1495,91 @@
   }
 
   async function acceptConsultation(consultId, doctor) {
-    const list = getConsultations().slice();
-    const c = list.find((x) => x.id === consultId);
-    if (!c || !doctor) return null;
-    c.doctor_id = doctor.id;
-    c.doctor_name = `${doctor.title || 'Dr'} ${doctor.full_name}`;
-    c.doctor_specialty = getDoctorSpecialties(doctor).join(' · ');
-    c.doctor_onmc = doctor.onmc_number;
-    c.doctor_phone = doctor.phone;
-    c.status = 'active_48h';
-    c.doctor_payout_status = 'transferred_direct';
-    c.doctor_payout_ref = c.doctor_payout_ref || ('PAYOUT-' + Date.now().toString().slice(-6));
-    c.session_expires_at = new Date(Date.now() + SESSION_48H_MS).toISOString();
-    saveConsultations(list);
-
-    if (window.supabase) {
-      try {
-        await window.supabase.from('medical_consultations').update({
-          doctor_id: doctor.id,
-          doctor_name: c.doctor_name,
-          status: 'active_48h',
-          session_expires_at: c.session_expires_at
-        }).eq('id', consultId);
-      } catch (e) {}
+    if (!consultId || !doctor) throw new Error('Consultation ou praticien manquant.');
+    if (doctor.verification_status !== 'verified') {
+      throw new Error('Votre compte ONMC doit être vérifié par Pharma-Garde avant d\'accepter une téléconsultation.');
+    }
+    if (!window.supabase || typeof window.supabase.rpc !== 'function') {
+      throw new Error('Connexion au serveur Supabase requise pour accepter la téléconsultation.');
     }
 
-    if (window.supabase && window.supabase.functions && c.payment_ref) {
+    // C2/M1 : RPC atomique Postgres (FOR UPDATE + démarrage réel des 48h à l'acceptation)
+    const { data: rpcRes, error: rpcErr } = await window.supabase.rpc('doctor_accept_consultation', {
+      p_consultation_id: consultId
+    });
+    if (rpcErr || !rpcRes || !rpcRes.ok) {
+      throw new Error((rpcRes && rpcRes.error) || (rpcErr && rpcErr.message) || 'Impossible de prendre en charge cette consultation.');
+    }
+
+    const updated = Object.assign({}, rpcRes.consultation || {});
+    // E1 : Déclencher le reversement réel NotchPay (avec JWT médecin vérifié) SANS jamais pré-remplir un faux succès
+    let payoutResult = null;
+    if (updated.payment_ref && !String(updated.payment_ref).startsWith('ADMIN_FREE_') && window.supabase.functions) {
       try {
-        await window.supabase.functions.invoke('doctor-consultation-payment', {
+        const { data: pData, error: pErr } = await window.supabase.functions.invoke('doctor-consultation-payment', {
           body: {
             action: 'transfer_doctor_payout',
             consultation_id: consultId,
-            payment_ref: c.payment_ref
+            payment_ref: updated.payment_ref
           }
         });
-      } catch (e) {}
+        if (!pErr && pData) {
+          payoutResult = pData;
+          if (pData.status) updated.doctor_payout_status = pData.status;
+          if (pData.payout_ref) updated.doctor_payout_ref = pData.payout_ref;
+        }
+      } catch (e) {
+        payoutResult = { success: false, status: 'transfer_queued', error: e.message };
+      }
     }
-    broadcastLiveEvent('new_consultation', { id: consultId, doctor_id: doctor.id });
-    return c;
+
+    const list = mergeById(getConsultations(), [updated], 80);
+    saveConsultations(list);
+    return { consultation: updated, payout: payoutResult };
+  }
+
+  async function retryDoctorPayout(consultId, paymentRef) {
+    if (!consultId || !paymentRef) throw new Error('Référence de consultation ou de paiement manquante.');
+    if (!window.supabase || !window.supabase.functions) {
+      throw new Error('Service de reversement indisponible hors-ligne.');
+    }
+    const { data, error } = await window.supabase.functions.invoke('doctor-consultation-payment', {
+      body: {
+        action: 'transfer_doctor_payout',
+        consultation_id: consultId,
+        payment_ref: paymentRef
+      }
+    });
+    if (error) {
+      throw new Error(error.message || 'Échec de la relance du reversement NotchPay.');
+    }
+    if (!data || !data.success) {
+      throw new Error((data && (data.error || data.provider_detail)) || 'Reversement non confirmé par NotchPay.');
+    }
+    const list = getConsultations().slice();
+    const item = list.find((c) => c.id === consultId);
+    if (item) {
+      item.doctor_payout_status = data.status || 'transferred';
+      if (data.payout_ref) item.doctor_payout_ref = data.payout_ref;
+      saveConsultations(list);
+    }
+    return data;
+  }
+
+  async function closeConsultation(consultId) {
+    if (!consultId) throw new Error('Identifiant consultation manquant.');
+    if (!window.supabase || typeof window.supabase.rpc !== 'function') {
+      throw new Error('Connexion au serveur Supabase requise.');
+    }
+    const { data, error } = await window.supabase.rpc('doctor_close_consultation', {
+      p_consultation_id: consultId
+    });
+    if (error || !data || !data.ok) {
+      throw new Error((data && data.error) || (error && error.message) || 'Impossible de clôturer la consultation.');
+    }
+    const updated = data.consultation || { id: consultId, status: 'completed' };
+    saveConsultations(mergeById(getConsultations(), [updated], 80));
+    return updated;
   }
 
   // ── Messagerie 48h ─────────────────────────────────────────────
@@ -1434,39 +1590,42 @@
 
   async function addConsultationMessage(consultId, senderRole, senderName, body) {
     if (!consultId || !body || !body.trim()) return null;
-    const all = Object.assign({}, readLS(MSGS_KEY, {}));
-    all[consultId] = (all[consultId] || []).slice();
+    const cleanBody = body.trim().slice(0, 4000);
     const msg = {
-      id: 'm_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5),
+      id: 'm_' + Date.now() + '_' + generateSecureHex(3),
       consultation_id: consultId,
       sender_role: senderRole,
       sender_name: senderName || senderRole,
-      body: body.trim(),
+      body: cleanBody,
       created_at: new Date().toISOString()
     };
-    all[consultId].push(msg);
-    writeLS(MSGS_KEY, all);
+
     if (window.supabase) {
-      try {
-        if ((senderRole === 'patient' || senderRole === 'system') && typeof window.supabase.rpc === 'function') {
-          await window.supabase.rpc('patient_send_message', {
-            p_consultation_id: consultId,
-            p_session_id: getPatientSessionId(),
-            p_sender_role: senderRole,
-            p_sender_name: msg.sender_name,
-            p_body: msg.body,
-            p_msg_id: msg.id
-          });
-        } else {
-          await window.supabase.from('consultation_messages').insert([msg]);
-        }
-      } catch (e) {}
+      if (senderRole === 'patient' && typeof window.supabase.rpc === 'function') {
+        const { error } = await window.supabase.rpc('patient_send_message', {
+          p_consultation_id: consultId,
+          p_session_id: getPatientSessionId(),
+          p_sender_role: 'patient',
+          p_sender_name: msg.sender_name,
+          p_body: msg.body,
+          p_msg_id: msg.id
+        });
+        if (error) throw new Error(error.message || 'Impossible d\'envoyer le message (session expirée ou clôturée).');
+      } else {
+        const { error } = await window.supabase.from('consultation_messages').insert([msg]);
+        if (error) throw new Error(error.message || 'Impossible d\'enregistrer le message sur le serveur.');
+      }
     }
-    broadcastLiveEvent('new_message', msg);
+
+    const all = Object.assign({}, readLS(MSGS_KEY, {}));
+    all[consultId] = (all[consultId] || []).slice();
+    all[consultId].push(msg);
+    writeLS(MSGS_KEY, trimMessagesCache(all));
     return msg;
   }
 
   function remaining48hLabel(expiresIso) {
+    if (!expiresIso) return 'En attente de prise en charge';
     const diff = new Date(expiresIso).getTime() - Date.now();
     if (diff <= 0) return 'Session expirée';
     const h = Math.floor(diff / 3600000);
@@ -1480,14 +1639,18 @@
 
   async function issueSignedPrescription(doctor, consult, payload) {
     if (!doctor) throw new Error('Médecin non connecté.');
+    if (doctor.verification_status !== 'verified') {
+      throw new Error('Votre compte ONMC doit être vérifié par Pharma-Garde avant d\'émettre une ordonnance signée.');
+    }
     const meds = (payload.medications || []).filter((m) => m && m.name && m.name.trim());
     if (meds.length === 0) throw new Error('Ajoutez au moins un médicament à prescrire.');
 
+    const safeSig = sanitizeSignatureDataUrl(doctor.signature_data_url);
     const rx = {
-      id: 'rx_' + Date.now(),
-      rx_code: 'ORD-' + new Date().getFullYear() + '-' + Math.floor(1000 + Math.random() * 9000),
+      id: 'rx_' + Date.now() + '_' + generateSecureHex(2),
+      rx_code: 'ORD-' + new Date().getFullYear() + '-' + generateSecureHex(3),
       consultation_id: consult ? consult.id : null,
-      patient_session_id: consult ? consult.patient_session_id : getPatientSessionId(),
+      patient_session_id: consult ? consult.patient_session_id : null,
       doctor_id: doctor.id,
       doctor_name: `${doctor.title || 'Dr'} ${doctor.full_name}`,
       doctor_specialty: getDoctorSpecialties(doctor).join(' · '),
@@ -1495,7 +1658,7 @@
       doctor_clinic: doctor.clinic_name || '',
       doctor_city: doctor.city || 'Douala',
       doctor_phone: doctor.phone || '',
-      doctor_signature_url: doctor.signature_data_url || DEMO_SIG_SVG,
+      doctor_signature_url: safeSig || DEMO_SIG_SVG,
       patient_alias: (payload.patient_alias || (consult && consult.patient_alias) || 'Patient').trim(),
       diagnosis: (payload.diagnosis || '').trim(),
       advice: (payload.advice || '').trim(),
@@ -1503,46 +1666,50 @@
       created_at: new Date().toISOString()
     };
 
+    if (!window.supabase) {
+      throw new Error('Connexion au serveur Supabase requise pour enregistrer une ordonnance officielle.');
+    }
+
+    const { error: rxErr } = await window.supabase.from('medical_prescriptions').insert([{
+      id: rx.id,
+      rx_code: rx.rx_code,
+      consultation_id: rx.consultation_id,
+      doctor_id: rx.doctor_id,
+      doctor_name: rx.doctor_name,
+      doctor_specialty: rx.doctor_specialty,
+      doctor_onmc: rx.doctor_onmc,
+      doctor_clinic: rx.doctor_clinic,
+      doctor_city: rx.doctor_city,
+      doctor_phone: rx.doctor_phone,
+      doctor_signature: rx.doctor_signature_url,
+      doctor_signature_url: rx.doctor_signature_url,
+      patient_session_id: rx.patient_session_id,
+      patient_alias: rx.patient_alias,
+      diagnosis: rx.diagnosis,
+      medications: rx.medications,
+      advice: rx.advice,
+      created_at: rx.created_at
+    }]);
+    if (rxErr) {
+      throw new Error(rxErr.message || 'Impossible d\'enregistrer l\'ordonnance en base de données.');
+    }
+
     const list = getPrescriptions().slice();
     list.unshift(rx);
     savePrescriptions(list);
 
     if (consult) {
-      addConsultationMessage(consult.id, 'doctor', rx.doctor_name,
+      await addConsultationMessage(consult.id, 'doctor', rx.doctor_name,
         `📋 Ordonnance signée émise (${rx.rx_code}) : ${meds.map((m) => m.name).join(', ')}. Vous pouvez la télécharger en PDF et lancer directement la recherche en pharmacie !`
-      );
+      ).catch(() => {});
     }
 
-    if (window.supabase) {
-      try {
-        await window.supabase.from('medical_prescriptions').insert([{
-          id: rx.id,
-          rx_code: rx.rx_code,
-          consultation_id: rx.consultation_id,
-          doctor_id: rx.doctor_id,
-          doctor_name: rx.doctor_name,
-          doctor_specialty: rx.doctor_specialty,
-          doctor_onmc: rx.doctor_onmc,
-          doctor_clinic: rx.doctor_clinic,
-          doctor_city: rx.doctor_city,
-          doctor_phone: rx.doctor_phone,
-          doctor_signature: rx.doctor_signature_url,
-          doctor_signature_url: rx.doctor_signature_url,
-          patient_session_id: rx.patient_session_id,
-          patient_alias: rx.patient_alias,
-          diagnosis: rx.diagnosis,
-          medications: rx.medications,
-          advice: rx.advice,
-          created_at: rx.created_at
-        }]);
-      } catch (e) {}
-    }
-    broadcastLiveEvent('new_prescription', { id: rx.id, rx_code: rx.rx_code, patient_session_id: rx.patient_session_id });
     return rx;
   }
 
   function buildPrescriptionHTML(rx) {
     const dt = new Date(rx.created_at || Date.now()).toLocaleDateString('fr-FR', { day: '2-digit', month: 'long', year: 'numeric' });
+    const safeSig = sanitizeSignatureDataUrl(rx.doctor_signature_url) || DEMO_SIG_SVG;
     return `
       <div class="pg-rx-sheet" style="font-family:Inter,Arial,sans-serif; color:#0f172a; padding:26px; background:#fff; border-top:6px solid #0d9488;">
         <div style="display:flex; justify-content:space-between; align-items:flex-start; border-bottom:2px solid #e2e8f0; padding-bottom:14px; margin-bottom:16px;">
@@ -1580,7 +1747,7 @@
           </div>
           <div style="text-align:center;">
             <div style="font-size:11px; color:#475569; margin-bottom:4px;">Signature &amp; Cachet du Médecin</div>
-            <img src="${rx.doctor_signature_url || DEMO_SIG_SVG}" alt="Signature" style="max-height:64px; max-width:200px; display:block; margin:0 auto;">
+            <img src="${esc(safeSig)}" alt="Signature" style="max-height:64px; max-width:200px; display:block; margin:0 auto;">
             <div style="font-size:11px; font-weight:800; color:#0f766e; margin-top:2px;">${esc(rx.doctor_name)}</div>
           </div>
         </div>
@@ -1647,16 +1814,21 @@
     return appt;
   }
 
-  function updateAppointmentStatus(id, status) {
+  async function updateAppointmentStatus(id, status) {
+    if (!id) throw new Error('Identifiant rendez-vous manquant.');
+    if (window.supabase && !String(id).startsWith('demo_')) {
+      const { error } = await window.supabase.from('doctor_appointments').update({ status }).eq('id', id);
+      if (error) {
+        throw new Error(error.message || 'Impossible de mettre à jour le rendez-vous sur le serveur.');
+      }
+    }
     const list = getAppointments().slice();
     const item = list.find((a) => a.id === id);
-    if (!item) return null;
-    item.status = status;
-    saveAppointments(list);
-    if (window.supabase && id && !String(id).startsWith('demo_')) {
-      try { window.supabase.from('doctor_appointments').update({ status }).eq('id', id).then(() => {}, () => {}); } catch (e) {}
+    if (item) {
+      item.status = status;
+      saveAppointments(list);
     }
-    return item;
+    return item || { id, status };
   }
 
   window.MedecinStore = {
@@ -1667,6 +1839,9 @@
     CONSULT_TOTAL_FCFA,
     PLATFORM_FEE_FCFA,
     DOCTOR_PAYOUT_FCFA,
+    normalizeCmPhone,
+    isValidCmMobileMoney,
+    sanitizeSignatureDataUrl,
     getDoctorSpecialties,
     getEffectiveAvailability,
     setDoctorTimedAvailability,
@@ -1677,6 +1852,8 @@
     isDemoDoctor,
     saveDoctorInDirectory,
     loadSession,
+    verifyAuthSession,
+    updateDoctorProfile,
     saveSession,
     clearSession,
     validateDoctorRegistration,
@@ -1692,11 +1869,14 @@
     verifyPendingConsultationPayment,
     initiatePatientConsultation,
     acceptConsultation,
+    retryDoctorPayout,
+    closeConsultation,
     syncConsultations,
     syncMessages,
     syncPrescriptions,
     syncAppointments,
     subscribeRealtime,
+    unsubscribeRealtime,
     getMessages,
     addConsultationMessage,
     remaining48hLabel,

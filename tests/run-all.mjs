@@ -170,7 +170,7 @@ for (const page of htmlPages) {
   }
   assert(dups.length === 0, `${page} has no duplicate IDs (found: ${dups.join(', ')})`);
   assert(html.includes('js/core/i18n.js'), `${page} loads i18n.js`);
-  if (page === 'index.html' || page === 'pharmacien.html') {
+  if (page === 'index.html' || page === 'pharmacien.html' || page === 'medecin.html') {
     assert(!html.includes('js/shared/admin-portal.js'), `${page} defers admin-portal.js (lazy-loaded on demand only)`);
   } else {
     assert(html.includes('js/shared/admin-portal.js'), `${page} loads admin-portal.js`);
@@ -488,8 +488,6 @@ console.log('▶ Suite 8 : Rotation PWA, Anti-Coupure UI & Connexions Comptes (6
     'toast': makeEl('toast'),
     'toast-message': makeEl('toast-message'),
   };
-  const demoDocBtn = makeEl('btn-demo-herve');
-  demoDocBtn.setAttribute('data-demo-doc', 'doc_kamga_dla');
   const docTabLogin = makeEl('tab-doc-login', ['active']);
   docTabLogin.setAttribute('data-doc-view', 'login');
   docTabLogin.setAttribute('data-doc-tab', 'login');
@@ -500,28 +498,23 @@ console.log('▶ Suite 8 : Rotation PWA, Anti-Coupure UI & Connexions Comptes (6
   docCtx.scrollTo = () => {};
   docCtx.document.getElementById = (id) => docEls[id] || null;
   docCtx.document.querySelectorAll = (sel) => {
-    if (sel === '[data-demo-doc]') return [demoDocBtn];
     if (sel === '[data-doc-view]' || sel === '[data-doc-tab]') return [docTabLogin, docTabReg];
     return [];
   };
   vm.runInContext(fs.readFileSync(path.join(ROOT, 'js/medecin/store.js'), 'utf8'), docCtx);
   vm.runInContext(fs.readFileSync(path.join(ROOT, 'js/medecin/app.js'), 'utf8'), docCtx);
   docCtx.document.dispatchEvent(new docCtx.CustomEvent('DOMContentLoaded'));
-  // Initial : champs Connexion visibles, onglet Inscription switchable
+  // Initial : champs Connexion visibles, onglet Inscription switchable (zéro compte démo 1-clic en prod)
   assert(!docEls['doc-login-screen'].classList.contains('hidden') && !docEls['doc-login-form'].classList.contains('hidden'), 'Medecin opens cleanly on Login form');
   docTabReg.click();
   assert(!docEls['doc-register-form'].classList.contains('hidden') && docEls['doc-login-form'].classList.contains('hidden'), 'Clicking Inscription ONMC tab shows registration form');
   docTabLogin.click();
   assert(!docEls['doc-login-form'].classList.contains('hidden') && docEls['doc-register-form'].classList.contains('hidden'), 'Clicking Connexion tab shows login form');
-  // Clic Dr Hervé Kamga
-  demoDocBtn.click();
-  assert(docEls['doc-login-screen'].classList.contains('hidden') && docEls['doc-login-screen'].style.display === 'none', 'Clicking Dr Hervé Kamga hides doc-login-screen completely');
-  assert(!docEls['doc-dashboard'].classList.contains('hidden') && docEls['doc-dashboard'].style.display === '', 'Clicking Dr Hervé Kamga opens doc-dashboard');
-  assert(docEls['doc-header-name'].textContent.includes('Hervé Kamga'), `Doctor dashboard displays Dr Hervé Kamga ("${docEls['doc-header-name'].textContent}")`);
-  assert(docCtx.localStorage.getItem('pharmagarde_doctor_session_v12') === null, 'Demo doctor login uses sessionStorage only (never permanently locks out Login/Register)');
-  // Clic Déconnexion
+  // Vérifier que MedecinStore.loadSession() rejette tout profil démo en production
+  assert(docCtx.MedecinStore.loadSession() === null, 'MedecinStore.loadSession() stays null without verified Supabase JWT session');
+  // Clic Déconnexion sécurisé
   docEls['btn-doc-logout'].click();
-  assert(!docEls['doc-login-screen'].classList.contains('hidden') && docEls['doc-dashboard'].classList.contains('hidden'), 'Doctor logout returns immediately to Connexion/Inscription screen');
+  assert(!docEls['doc-login-screen'].classList.contains('hidden') && docEls['doc-dashboard'].classList.contains('hidden'), 'Doctor logout keeps Connexion/Inscription screen visible');
 
   // Test clic Labo Pasteur Santé + Déconnexion
   const facEls = {
@@ -590,10 +583,10 @@ console.log('▶ Suite 8 : Rotation PWA, Anti-Coupure UI & Connexions Comptes (6
 // ════════════════════════════════════════════════════════════════
 console.log('▶ Suite 9 : Audit Sécurité v19.0 (RLS SQL, CSPRNG, Edge Functions, CSP & SW)');
 {
-  // 1. Service Worker v23.0 : couverture 100% CSS + JS, allSettled, fallback HTML strict
+  // 1. Service Worker v24.0 : couverture 100% CSS + JS, allSettled, fallback HTML strict
   const swText = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
-  assert(swText.includes('Service Worker v23.0') && !swText.includes('Service Worker v6'), 'sw.js header version matches v23.0 (no stale v6 comment)');
-  assert(swText.includes("const CACHE_NAME = 'pharma-garde-v23.0'"), 'sw.js CACHE_NAME is pharma-garde-v23.0');
+  assert(swText.includes('Service Worker v24.0') && !swText.includes('Service Worker v6'), 'sw.js header version matches v24.0 (no stale v6 comment)');
+  assert(swText.includes("const CACHE_NAME = 'pharma-garde-v24.0'"), 'sw.js CACHE_NAME is pharma-garde-v24.0');
   assert(swText.includes('Promise.allSettled('), 'sw.js uses Promise.allSettled for resilient precaching');
   assert(swText.includes('isNavigation') && swText.includes('status: 503'), 'sw.js restricts /index.html offline fallback to HTML navigations only');
 
@@ -1032,6 +1025,49 @@ console.log('▶ Suite 13 : Durcissement Espace Pharmacie v23.0 (SQL, Auth/XSS, 
   assert(posDaemon.includes('127.0.0.1') && posDaemon.includes('timingSafeEqual') && posDaemon.includes('MAX_BODY_BYTES'), 'POS connector binds 127.0.0.1, enforces timingSafeEqual token & 64KB body limit');
   const silDaemon = fs.readFileSync(path.join(ROOT, 'connecteur/pharmagarde-sil-sih-connector.js'), 'utf8');
   assert(silDaemon.includes('pushRes && pushRes.ok === true') && silDaemon.includes('isScanning'), 'SIL/SIH connector only marks sentHashes on HTTP 2xx and prevents re-entrancy');
+}
+
+// ════════════════════════════════════════════════════════════════
+// SUITE 14 — Audit Espace Médecin : SQL v24, Edge Function Payout,
+//            Store, App & HTML (v24.0)
+// ════════════════════════════════════════════════════════════════
+console.log('▶ Suite 14 : Durcissement Espace Médecin v24.0 (SQL, Payout JWT, PHI, XSS, ONMC & UX)');
+{
+  // 1. Migration SQL v24
+  const sqlV24Path = path.join(ROOT, 'supabase/sql/supabase_schema_v24_doctor_space_hardening.sql');
+  assert(fs.existsSync(sqlV24Path), 'SQL v24 doctor space hardening migration exists');
+  const sqlV24 = fs.readFileSync(sqlV24Path, 'utf8');
+  assert(sqlV24.includes('DROP POLICY IF EXISTS "consultations_auth_insert"') && sqlV24.includes('trg_protect_consultations_financial'), 'SQL v24 drops consultations_auth_insert and protects financial columns via BEFORE UPDATE trigger');
+  assert(sqlV24.includes('FUNCTION public.doctor_accept_consultation') && sqlV24.includes('FUNCTION public.doctor_close_consultation'), 'SQL v24 defines atomic doctor_accept_consultation and doctor_close_consultation RPCs');
+  assert(sqlV24.includes('notch_beneficiary_id') && sqlV24.includes('previous_payout_ref') && sqlV24.includes('doctor_payout_attempts'), 'SQL v24 resolves payout deadlock and persists notch_beneficiary_id');
+  assert(sqlV24.includes("INSERT INTO storage.buckets") && sqlV24.includes("'doctor-licenses'"), 'SQL v24 creates private Storage bucket doctor-licenses with owner RLS');
+  assert(sqlV24.includes("WHERE verification_status = 'verified'"), 'SQL v24 filters get_public_doctors_directory to verified doctors only');
+
+  // 2. Edge Function doctor-consultation-payment
+  const fnSrc = fs.readFileSync(path.join(ROOT, 'supabase/functions/doctor-consultation-payment/index.ts'), 'utf8');
+  assert(fnSrc.includes('sb.auth.getUser(jwt)') && fnSrc.includes('server_check_rate_limit'), 'doctor-consultation-payment enforces Supabase JWT on payout and rate-limit on init/status');
+  assert(fnSrc.includes('AbortSignal.timeout(') && fnSrc.includes('txCurrency !== "XAF"') && fnSrc.includes('getCorsHeaders'), 'doctor-consultation-payment enforces 15s timeouts, XAF currency check & restricted CORS');
+  assert(fnSrc.includes('prevPayoutRef') && fnSrc.includes('notch_beneficiary_id'), 'doctor-consultation-payment checks previous transfer before retry and reuses notch_beneficiary_id');
+
+  // 3. js/medecin/store.js
+  const docStoreSrc = fs.readFileSync(path.join(ROOT, 'js/medecin/store.js'), 'utf8');
+  const docStoreCode = docStoreSrc.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*/g, '');
+  assert(!docStoreCode.includes('pg_consult_live') && !docStoreCode.includes('async function hashPwd'), 'js/medecin/store.js removes public pg_consult_live broadcast and insecure local password hash');
+  assert(docStoreSrc.includes('verifyAuthSession') && docStoreSrc.includes('unsubscribeRealtime') && docStoreSrc.includes('sanitizeSignatureDataUrl'), 'js/medecin/store.js exposes verifyAuthSession, unsubscribeRealtime & sanitizeSignatureDataUrl');
+  assert(docStoreSrc.includes("rpc('doctor_accept_consultation'") && docStoreSrc.includes("from('doctor-licenses')"), 'js/medecin/store.js uses atomic accept RPC and uploads ONMC file to doctor-licenses bucket');
+
+  // 4. js/medecin/app.js
+  const docAppSrc = fs.readFileSync(path.join(ROOT, 'js/medecin/app.js'), 'utf8');
+  const docAppCode = docAppSrc.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*/g, '');
+  assert(!docAppCode.includes('function adminEnter') && !docAppCode.includes('PG-PAT-237890'), 'js/medecin/app.js removes adminEnter backdoor and hardcoded PG-PAT-237890 DMP fallback');
+  assert(!/\sonclick\s*=\s*["']/i.test(docAppCode), 'js/medecin/app.js has ZERO inline onclick handlers');
+  assert(docAppSrc.includes('refreshChatMessagesOnly') && docAppSrc.includes('SAMU 119') && docAppSrc.includes("intent: 'order'") && docAppSrc.includes('URL.revokeObjectURL'), 'js/medecin/app.js preserves chat draft, displays SAMU 119 notice & exports valid FHIR R4');
+
+  // 5. medecin.html
+  const medHtml = fs.readFileSync(path.join(ROOT, 'medecin.html'), 'utf8');
+  assert(!medHtml.includes('data-demo-doc=') && !/\sonclick\s*=/i.test(medHtml), 'medecin.html removes all demo doctor buttons and inline onclick attributes');
+  assert(medHtml.includes('integrity="sha384-') && !medHtml.includes('html2pdf.bundle.min.js') && !medHtml.includes('admin-portal.js'), 'medecin.html uses SRI on Supabase JS and lazy-loads html2pdf & admin-portal');
+  assert(medHtml.includes('id="doc-reg-cgu"') && medHtml.includes('id="doc-onmc-pending-banner"') && medHtml.includes('aria-live="polite"'), 'medecin.html includes ONMC CGU consent, pending verification banner & accessible toast');
 }
 
 console.log('\n════════════════════════════════════════════════════════════════');

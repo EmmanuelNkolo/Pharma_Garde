@@ -1301,3 +1301,32 @@ div.hidden,
 .splash-screen.hidden {
   display: none !important;
 }
+
+
+/* ── v24.0 : Grilles responsive Espace Médecin (375 px friendly) ────────── */
+.rx-med-row {
+  display: grid;
+  grid-template-columns: 1.4fr 1fr 1fr;
+  gap: 6px;
+}
+.rx-med-row--removable {
+  grid-template-columns: 1.4fr 1fr 1fr auto;
+}
+.doc-sched-row {
+  display: grid;
+  grid-template-columns: 110px 1fr 1fr;
+  gap: 8px;
+  align-items: center;
+}
+@media (max-width: 600px) {
+  .rx-med-row,
+  .rx-med-row--removable {
+    grid-template-columns: 1fr;
+  }
+  .doc-sched-row {
+    grid-template-columns: 1fr 1fr;
+  }
+  .doc-sched-row > label {
+    grid-column: 1 / -1;
+  }
+}
