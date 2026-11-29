@@ -1,15 +1,13 @@
 /**
- * Pharma-Garde v13.0 — Daemon Connecteur Universel SIL / SIH (Laboratoires, Hôpitaux & Cliniques)
+ * Pharma-Garde v25.0 — Daemon Connecteur Universel SIL / SIH (Laboratoires, Hôpitaux & Cliniques)
  * ────────────────────────────────────────────────────────────────────────────────────────────────
  * Programme local léger (zéro dépendance externe) à exécuter sur le serveur du laboratoire,
  * de l'hôpital ou de la clinique :
  *   • Compatible OpenLIS, SENAITE / Bika LIMS, OpenMRS, OpenClinic GA, GNU Health, GLIMS, SilLab
- *   • Supporte JSON, CSV, HL7 v2 (ORU^R01) et FHIR R4 (DiagnosticReport)
+ *   • Supporte JSON, CSV, HL7 v2 (ORU^R01) et FHIR R4 (DiagnosticReport / Bundle)
  *   • Surveille automatiquement le dossier d'export `./exports_analyses/` (toutes les 15s)
- *   • Pousse instantanément chaque résultat validé vers Pharma-Garde (Webhook Cloud sécurisé)
- *     → Dépose le résultat horodaté dans le Carnet Médical Numérique (DMP) du patient
- *     → Signale automatiquement au patient que ses résultats sont disponibles !
- *   • Expose une API locale sur http://0.0.0.0:8090 (/health, /api/results, /api/sync-now)
+ *   • Pousse instantanément chaque résultat validé vers Pharma-Garde en HTTPS strict
+ *   • Expose une API locale sécurisée sur http://127.0.0.1:8090 (token `X-Connector-Token`)
  *
  * Lancement : node pharmagarde-sil-sih-connector.js
  */
@@ -24,12 +22,15 @@ const PORT = Number(process.env.PORT || 8090);
 const CONFIG_FILE = path.join(__dirname, 'sil-sih-config.json');
 const WATCH_DIR = path.join(__dirname, 'exports_analyses');
 const SENT_LOG = path.join(__dirname, 'sent_results_index.json');
+const MAX_FILE_BYTES = 1024 * 1024; // 1 Mo max par fichier d'analyse
+const MAX_RESP_BYTES = 65536;       // 64 Ko max par réponse HTTP
+const MAX_SENT_HASHES = 50000;
 
 let config = {
-  facility_id: 'fac_cpc_dla',
+  facility_id: '',
   facility_name: 'Laboratoire / Hôpital Connecté',
-  facility_type: 'laboratory', // laboratory | hospital | clinic | imaging
-  software_vendor: 'openlis',  // openlis | senaite | openmrs | openclinic | glims | hl7_fhir | csv_watch
+  facility_type: 'laboratory',
+  software_vendor: 'openlis',
   webhook_url: 'https://kcbcvdinuhckrpotngbw.supabase.co/functions/v1/lab-results-webhook',
   api_key: process.env.PG_FACILITY_API_KEY || '',
   poll_interval_ms: 15000,
@@ -44,7 +45,7 @@ function loadConfig() {
   if (fs.existsSync(CONFIG_FILE)) {
     try {
       config = Object.assign(config, JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf8')));
-      console.log(`[SIL/SIH] Configuration chargée (${config.software_vendor.toUpperCase()} — ${config.facility_name})`);
+      console.log(`[SIL/SIH] Configuration chargée (${String(config.software_vendor || '').toUpperCase()} — ${config.facility_name})`);
     } catch (e) {
       console.warn('[SIL/SIH] Erreur lecture sil-sih-config.json:', e.message);
     }
@@ -62,7 +63,7 @@ function loadConfig() {
 
 function saveSentHashes() {
   try {
-    fs.writeFileSync(SENT_LOG, JSON.stringify(Array.from(sentHashes).slice(-2000), null, 2));
+    fs.writeFileSync(SENT_LOG, JSON.stringify(Array.from(sentHashes).slice(-MAX_SENT_HASHES), null, 2));
   } catch (e) {}
 }
 
@@ -78,6 +79,11 @@ function postToPharmaGarde(payload, contentType) {
     }
     try {
       const urlObj = new URL(config.webhook_url);
+      const isLocal = urlObj.hostname === 'localhost' || urlObj.hostname === '127.0.0.1';
+      if (urlObj.protocol !== 'https:' && !(urlObj.protocol === 'http:' && isLocal)) {
+        resolve({ ok: false, error: 'Protocole HTTPS obligatoire pour transmettre des données de santé.' });
+        return;
+      }
       const bodyStr = typeof payload === 'string' ? payload : JSON.stringify(payload);
       const lib = urlObj.protocol === 'https:' ? https : http;
       const req = lib.request({
@@ -90,10 +96,14 @@ function postToPharmaGarde(payload, contentType) {
           'Content-Length': Buffer.byteLength(bodyStr),
           'X-Facility-Key': config.api_key
         },
-        timeout: 8000
+        timeout: 12000
       }, (res) => {
         let data = '';
-        res.on('data', (c) => { data += c; });
+        let receivedBytes = 0;
+        res.on('data', (chunk) => {
+          receivedBytes += chunk.length;
+          if (receivedBytes <= MAX_RESP_BYTES) data += chunk.toString('utf8');
+        });
         res.on('end', () => resolve({ ok: res.statusCode >= 200 && res.statusCode < 300, status: res.statusCode, body: data }));
       });
       req.on('timeout', () => { req.destroy(); resolve({ ok: false, error: 'timeout' }); });
@@ -111,65 +121,71 @@ async function scanExportFolder() {
   if (isScanning) return { processed: 0, skipped_reentrant: true };
   isScanning = true;
   try {
-  lastSyncAt = new Date().toISOString();
-  if (!fs.existsSync(WATCH_DIR)) return { processed: 0 };
-  const files = fs.readdirSync(WATCH_DIR).filter((f) => /\.(json|hl7|txt|csv)$/i.test(f));
-  let processed = 0;
+    lastSyncAt = new Date().toISOString();
+    if (!fs.existsSync(WATCH_DIR)) return { processed: 0 };
+    const files = fs.readdirSync(WATCH_DIR).filter((f) => /\.(json|hl7|txt|csv)$/i.test(f));
+    let processed = 0;
 
-  for (const file of files) {
-    const fullPath = path.join(WATCH_DIR, file);
-    try {
-      const raw = fs.readFileSync(fullPath, 'utf8');
-      const sig = sha256(file + '::' + raw);
-      if (sentHashes.has(sig)) continue;
+    for (const file of files) {
+      const fullPath = path.join(WATCH_DIR, file);
+      try {
+        const st = fs.lstatSync(fullPath);
+        if (!st.isFile() || st.isSymbolicLink() || st.size > MAX_FILE_BYTES) continue;
 
-      let pushRes;
-      if (/\.(hl7|txt)$/i.test(file) && raw.includes('MSH|')) {
-        pushRes = await postToPharmaGarde(raw, 'text/plain');
-        recentResults.unshift({ file, protocol: 'HL7_V2', received_at: new Date().toISOString(), pushed: !!pushRes.ok });
-      } else if (file.endsWith('.json')) {
-        const parsed = JSON.parse(raw);
-        pushRes = await postToPharmaGarde(parsed, 'application/json');
-        recentResults.unshift({
-          file,
-          protocol: parsed.resourceType === 'DiagnosticReport' ? 'FHIR_R4' : 'JSON',
-          patient_code: parsed.patient_code || '—',
-          exam_name: parsed.exam_name || file,
-          received_at: new Date().toISOString(),
-          pushed: !!pushRes.ok
-        });
-      } else if (file.endsWith('.csv')) {
-        const lines = raw.split(/\r?\n/).filter(Boolean);
-        const sep = lines[0] && lines[0].includes(';') ? ';' : ',';
-        const params = [];
-        for (let i = 1; i < lines.length; i++) {
-          const cols = lines[i].split(sep).map((c) => c.trim().replace(/^["']|["']$/g, ''));
-          if (cols[0]) params.push({ name: cols[0], value: cols[1] || '', unit: cols[2] || '', ref_range: cols[3] || '', flag: (cols[4] || 'unknown').toLowerCase() });
+        const raw = fs.readFileSync(fullPath, 'utf8');
+        const sig = sha256(file + '::' + raw);
+        if (sentHashes.has(sig)) continue;
+
+        const lowerName = file.toLowerCase();
+        let pushRes = null;
+        let proto = 'UNKNOWN';
+
+        if ((lowerName.endsWith('.hl7') || lowerName.endsWith('.txt')) && raw.includes('MSH|')) {
+          proto = 'HL7_V2';
+          pushRes = await postToPharmaGarde(raw, 'text/plain');
+        } else if (lowerName.endsWith('.json')) {
+          const parsed = JSON.parse(raw);
+          proto = (parsed.resourceType === 'DiagnosticReport' || parsed.resourceType === 'Bundle') ? 'FHIR_R4' : 'JSON';
+          pushRes = await postToPharmaGarde(parsed, 'application/json');
+        } else if (lowerName.endsWith('.csv')) {
+          proto = 'CSV';
+          const lines = raw.split(/\r?\n/).filter(Boolean);
+          const sep = lines[0] && lines[0].includes(';') ? ';' : ',';
+          const params = [];
+          for (let i = 1; i < lines.length; i++) {
+            const cols = lines[i].split(sep).map((c) => c.trim().replace(/^["']|["']$/g, ''));
+            if (cols[0]) params.push({ name: cols[0], value: cols[1] || '', unit: cols[2] || '', ref_range: cols[3] || '', flag: (cols[4] || '').toLowerCase() });
+          }
+          const payload = {
+            patient_code: file.split('_')[0].toUpperCase(),
+            exam_name: file.replace(/\.csv$/i, ''),
+            parameters: params,
+            source_system: 'sih_connector'
+          };
+          pushRes = await postToPharmaGarde(payload, 'application/json');
         }
-        const payload = {
-          patient_code: file.split('_')[0].toUpperCase(),
-          exam_name: file.replace(/\.csv$/i, ''),
-          facility_type: config.facility_type,
-          parameters: params,
-          source_system: 'sih_connector'
-        };
-        pushRes = await postToPharmaGarde(payload, 'application/json');
-        recentResults.unshift({ file, protocol: 'CSV', patient_code: payload.patient_code, exam_name: payload.exam_name, received_at: new Date().toISOString(), pushed: !!pushRes.ok });
-      }
 
-      // Ne marquer comme envoyé que si le webhook cloud a confirmé HTTP 2xx (évite toute perte de résultat !)
-      if (pushRes && pushRes.ok === true) {
-        sentHashes.add(sig);
-        processed++;
+        if (pushRes) {
+          recentResults.unshift({
+            ref: sig.slice(0, 12),
+            protocol: proto,
+            received_at: new Date().toISOString(),
+            pushed: pushRes.ok === true
+          });
+          // Ne marquer comme envoyé que si le webhook cloud a confirmé HTTP 2xx (évite toute perte de résultat !)
+          if (pushRes && pushRes.ok === true) {
+            sentHashes.add(sig);
+            processed++;
+          }
+          console.log(`[SIL/SIH] Lot #${sig.slice(0, 10)} (${proto}) : ${pushRes.ok ? 'TRANSMIS' : 'ÉCHEC / RETRY'}`);
+        }
+      } catch (e) {
+        console.warn('[SIL/SIH] Erreur traitement fichier:', e.message);
       }
-      console.log(`[SIL/SIH] Résultat traité : ${file} (Cloud: ${pushRes && pushRes.ok ? 'TRANSMIS & PATIENT NOTIFIÉ' : 'ÉCHEC / EN ATTENTE DE RETRY'})`);
-    } catch (e) {
-      console.warn(`[SIL/SIH] Erreur fichier ${file}:`, e.message);
     }
-  }
-  if (processed > 0) saveSentHashes();
-  recentResults = recentResults.slice(0, 100);
-  return { processed, total_indexed: recentResults.length };
+    if (processed > 0) saveSentHashes();
+    recentResults = recentResults.slice(0, 100);
+    return { processed, total_indexed: recentResults.length };
   } finally {
     isScanning = false;
   }
@@ -201,7 +217,7 @@ const server = http.createServer(async (req, res) => {
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({
       success: true,
-      service: 'Pharma-Garde SIL/SIH Universal Connector v23.0',
+      service: 'Pharma-Garde SIL/SIH Universal Connector v25.0',
       software_vendor: config.software_vendor,
       facility_name: config.facility_name,
       total_results: recentResults.length,
@@ -228,10 +244,9 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(PORT, SIL_BIND_HOST, () => {
-  console.log(`\n🧬 Pharma-Garde SIL/SIH Connector v23.0 actif sur http://${SIL_BIND_HOST}:${PORT}`);
+  console.log(`\n🧬 Pharma-Garde SIL/SIH Connector v25.0 actif sur http://${SIL_BIND_HOST}:${PORT}`);
   console.log(`   Dossier surveillé : ${WATCH_DIR}`);
-  console.log(`   Logiciel cible    : ${config.software_vendor.toUpperCase()}`);
+  console.log(`   Logiciel cible    : ${String(config.software_vendor || '').toUpperCase()}`);
   scanExportFolder();
   setInterval(scanExportFolder, Math.max(5000, config.poll_interval_ms || 15000));
 });
-

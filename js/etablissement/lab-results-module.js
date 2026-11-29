@@ -93,18 +93,40 @@
     }
   }
 
+  let _ordersSyncedFor = null;
+  let _freshApiKeys = {};
+  let _labDelegatedBound = false;
+
+  function resetState() {
+    _ordersSyncedFor = null;
+    _freshApiKeys = {};
+  }
+
   function getOrders() { return readLS(ORDERS_KEY, []); }
   function saveOrders(list) { writeLS(ORDERS_KEY, list.slice(0, 200)); }
 
-  function generateSilApiKey() {
-    const bytes = new Uint8Array(16);
-    if (window.crypto && typeof window.crypto.getRandomValues === 'function') {
-      window.crypto.getRandomValues(bytes);
-    } else {
-      for (let i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256);
+  function randomHex(byteLen) {
+    if (!window.crypto || typeof window.crypto.getRandomValues !== 'function') {
+      throw new Error('Générateur cryptographique WebCrypto requis (HTTPS).');
     }
-    const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('').toUpperCase();
-    return 'PG-SIL-' + hex;
+    const bytes = new Uint8Array(byteLen || 16);
+    window.crypto.getRandomValues(bytes);
+    return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('').toUpperCase();
+  }
+
+  function generateSilApiKey() {
+    return 'PG-SIL-' + randomHex(16);
+  }
+
+  function generateLocalToken() {
+    return randomHex(18).toLowerCase();
+  }
+
+  function maskKey(k) {
+    const s = String(k || '');
+    if (!s) return 'Clé enregistrée côté serveur (cliquez 🔄 pour régénérer)';
+    if (s.length <= 12) return '••••••••';
+    return s.slice(0, 7) + '••••••••••••••••' + s.slice(-4);
   }
 
   function getConnectorCfg(facId) {
@@ -113,22 +135,36 @@
       all[facId] = {
         software_vendor: 'openlis',
         protocol: 'webhook_json',
-        endpoint_url: 'http://localhost:8090',
-        api_key: generateSilApiKey(),
+        endpoint_url: 'http://127.0.0.1:8090',
+        api_key_masked: '',
+        local_token: generateLocalToken(),
         auto_notify_patient: true,
         last_sync_at: null,
         logs: [
-          { ts: new Date().toISOString(), level: 'info', text: 'Passerelle SIL/SIH Pharma-Garde prête (JSON, FHIR R4, HL7 v2 ORU^R01, CSV).' }
+          { ts: new Date().toISOString(), level: 'info', text: 'Passerelle SIL/SIH Pharma-Garde prête (JSON, FHIR R4 Bundle/DiagnosticReport, HL7 v2 ORU^R01, CSV).' }
         ]
       };
+      writeLS(CONN_KEY, all);
+    }
+    // Migrer / purger toute ancienne clé API en clair du localStorage (C7)
+    if (all[facId].api_key) {
+      all[facId].api_key_masked = maskKey(all[facId].api_key);
+      delete all[facId].api_key;
+      if (!all[facId].local_token) all[facId].local_token = generateLocalToken();
+      writeLS(CONN_KEY, all);
+    }
+    if (!all[facId].local_token) {
+      all[facId].local_token = generateLocalToken();
       writeLS(CONN_KEY, all);
     }
     return all[facId];
   }
 
   function saveConnectorCfg(facId, cfg) {
+    const clean = Object.assign({}, cfg);
+    delete clean.api_key;
     const all = readLS(CONN_KEY, {});
-    all[facId] = cfg;
+    all[facId] = clean;
     writeLS(CONN_KEY, all);
   }
 
@@ -141,49 +177,71 @@
   }
 
   async function sha256Hex(text) {
-    const bytes = new TextEncoder().encode(String(text || ''));
-    if (window.crypto && window.crypto.subtle) {
-      const buf = await window.crypto.subtle.digest('SHA-256', bytes);
-      return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, '0')).join('');
+    if (!window.crypto || !window.crypto.subtle) {
+      throw new Error('Connexion HTTPS requise pour le hachage SHA-256 sécurisé.');
     }
-    let h = 2166136261;
-    for (let i = 0; i < bytes.length; i++) { h ^= bytes[i]; h = Math.imul(h, 16777619); }
-    return (h >>> 0).toString(16).padStart(8, '0');
+    const bytes = new TextEncoder().encode(String(text || ''));
+    const buf = await window.crypto.subtle.digest('SHA-256', bytes);
+    return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, '0')).join('');
   }
 
-  async function syncConnectorToCloud(facility, cfg) {
-    if (!window.supabase || !facility || !cfg || !cfg.api_key) return;
-    try {
-      const { data: userRes } = window.supabase.auth ? await window.supabase.auth.getUser() : { data: null };
-      const uid = (userRes && userRes.user && userRes.user.id) || (/^[0-9a-f-]{36}$/i.test(String(facility.id || '')) ? facility.id : null);
-      if (!uid) return;
-      const apiKeyHash = await sha256Hex('PG_SIL_KEY_V13::' + cfg.api_key);
-      await window.supabase.from('facility_api_connectors').upsert([{
-        facility_id: String(facility.id),
-        facility_user_id: uid,
-        facility_name: facility.name || 'Établissement',
-        software_vendor: cfg.software_vendor || 'openlis',
-        protocol: cfg.protocol || 'webhook_json',
-        endpoint_url: cfg.endpoint_url || 'http://localhost:8090',
-        api_key_hash: apiKeyHash,
-        auto_notify_patient: cfg.auto_notify_patient !== false,
-        is_active: true,
-        updated_at: new Date().toISOString()
-      }], { onConflict: 'facility_id' });
-    } catch (e) {}
+  async function syncConnectorToCloud(facility, cfg, rawApiKey) {
+    if (!window.supabase || !window.supabase.auth || !facility) {
+      throw new Error('Connexion au serveur Supabase requise.');
+    }
+    const { data: userRes, error: uErr } = await window.supabase.auth.getUser();
+    const uid = userRes && userRes.user && userRes.user.id;
+    if (uErr || !uid) {
+      throw new Error('Session établissement expirée. Reconnectez-vous.');
+    }
+    const row = {
+      facility_id: String(facility.id),
+      facility_user_id: uid,
+      facility_name: facility.name || 'Établissement',
+      software_vendor: cfg.software_vendor || 'openlis',
+      protocol: cfg.protocol || 'webhook_json',
+      endpoint_url: cfg.endpoint_url || 'http://127.0.0.1:8090',
+      auto_notify_patient: cfg.auto_notify_patient !== false,
+      is_active: true,
+      updated_at: new Date().toISOString()
+    };
+    if (rawApiKey) {
+      row.api_key_hash = await sha256Hex('PG_SIL_KEY_V13::' + rawApiKey);
+      row.rotated_at = new Date().toISOString();
+    } else {
+      // Vérifier si une clé existe déjà en base ; sinon en générer une nouvelle
+      const { data: existing } = await window.supabase
+        .from('facility_api_connectors')
+        .select('api_key_hash')
+        .eq('facility_id', String(facility.id))
+        .maybeSingle();
+      if (!existing || !existing.api_key_hash) {
+        const fresh = generateSilApiKey();
+        _freshApiKeys[facility.id] = fresh;
+        cfg.api_key_masked = maskKey(fresh);
+        saveConnectorCfg(facility.id, cfg);
+        row.api_key_hash = await sha256Hex('PG_SIL_KEY_V13::' + fresh);
+        row.rotated_at = new Date().toISOString();
+      } else {
+        row.api_key_hash = existing.api_key_hash;
+      }
+    }
+    const { error } = await window.supabase.from('facility_api_connectors').upsert([row], { onConflict: 'facility_id' });
+    if (error) {
+      throw new Error(error.message || 'Échec de l\'enregistrement du connecteur SIL/SIH sur Supabase.');
+    }
   }
 
-  let _ordersSyncedFor = null;
   async function syncOrdersFromCloud(facility) {
     if (!window.supabase || !facility) return;
     try {
-      const { data } = await window.supabase
+      const { data, error } = await window.supabase
         .from('lab_analysis_orders')
         .select('*')
         .eq('facility_id', String(facility.id))
         .order('created_at', { ascending: false })
         .limit(100);
-      if (Array.isArray(data) && data.length > 0) {
+      if (!error && Array.isArray(data)) {
         const mapped = data.map((r) => ({
           id: r.id,
           order_code: r.order_code,
@@ -199,16 +257,57 @@
           parameters: r.parameters_json || [],
           conclusion: r.conclusion || '',
           validator_name: r.validator_name || '',
-          source_system: r.source_system || 'internal',
+          source_system: r.source_system || 'web_portal',
           published_at: r.published_at,
           created_at: r.created_at
         }));
-        const map = new Map();
-        mapped.forEach((o) => map.set(o.order_code || o.id, o));
-        getOrders().forEach((o) => { if (!map.has(o.order_code || o.id)) map.set(o.order_code || o.id, o); });
-        saveOrders(Array.from(map.values()).sort((a, b) => new Date(b.created_at || 0) - new Date(a.created_at || 0)));
+        saveOrders(mapped);
       }
     } catch (e) {}
+  }
+
+  function bindLabDelegation() {
+    if (_labDelegatedBound) return;
+    _labDelegatedBound = true;
+
+    document.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-lab-action]');
+      if (!btn) return;
+      const act = btn.getAttribute('data-lab-action');
+      if (act === 'add-param-row') addParamRow();
+      else if (act === 'submit-order') submitOrder();
+      else if (act === 'publish-order') publishExistingOrder(btn.getAttribute('data-id'));
+      else if (act === 'download-dmp-pdf') {
+        const recId = btn.getAttribute('data-id');
+        if (window.PGPatientDMP && typeof PGPatientDMP.downloadAnalysisPDF === 'function') {
+          PGPatientDMP.downloadAnalysisPDF(recId);
+        }
+      } else if (act === 'test-daemon') testLocalDaemon();
+      else if (act === 'copy-webhook') {
+        const u = 'https://kcbcvdinuhckrpotngbw.supabase.co/functions/v1/lab-results-webhook';
+        if (navigator.clipboard) navigator.clipboard.writeText(u).catch(() => {});
+        notifyCopied('URL Webhook');
+      } else if (act === 'copy-apikey') {
+        const fac = window.FacilityApp && FacilityApp.getCurrentFacility();
+        const raw = fac && _freshApiKeys[fac.id];
+        if (!raw) {
+          toast('ℹ️ Par sécurité, la clé secrète n\'est affichée qu\'une fois. Cliquez sur 🔄 pour en générer une nouvelle.', 'info');
+          return;
+        }
+        if (navigator.clipboard) navigator.clipboard.writeText(raw).catch(() => {});
+        notifyCopied('Clé API secrète');
+      } else if (act === 'rotate-apikey') rotateApiKey();
+      else if (act === 'save-connector') saveConnectorSettings();
+      else if (act === 'download-config') downloadConnectorConfig();
+    });
+
+    document.addEventListener('change', (e) => {
+      if (e.target && e.target.id === 'lab-tpl-select') {
+        applyTemplate(e.target.value);
+      } else if (e.target && e.target.id === 'sil-import-file') {
+        importExternalResultFile(e.target);
+      }
+    });
   }
 
   // ════════════════════════════════════════════════════════════════
@@ -216,6 +315,7 @@
   // ════════════════════════════════════════════════════════════════
   function renderAnalysesPanel(host, facility) {
     if (!host || !facility) return;
+    bindLabDelegation();
     if (_ordersSyncedFor !== facility.id) {
       _ordersSyncedFor = facility.id;
       syncOrdersFromCloud(facility).then(() => {
@@ -223,9 +323,10 @@
         if (h && h.style.display !== 'none') renderAnalysesPanel(h, facility);
       }).catch(() => {});
     }
-    const mine = getOrders().filter((o) => o.facility_id === facility.id || (window.PGAdmin && PGAdmin.isAdmin()));
+    const mine = getOrders().filter((o) => o.facility_id === facility.id);
     const pubCount = mine.filter((o) => o.status === 'published').length;
     const inProgCount = mine.filter((o) => o.status !== 'published').length;
+    const isVerified = facility.verification_status === 'verified';
 
     host.innerHTML = `
       <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(170px, 1fr)); gap:10px; margin-bottom:14px;">
@@ -244,11 +345,10 @@
       </div>
 
       <div style="display:grid; grid-template-columns:1.1fr 0.9fr; gap:16px;" class="pg-two-col">
-        <!-- Formulaire de saisie & publication instantanée -->
         <div class="pharm-card">
           <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
             <h3 style="margin:0; font-size:15px; font-weight:800; color:#c4b5fd;">🧪 Saisir &amp; Publier un Résultat d'Analyse / Imagerie</h3>
-            <select id="lab-tpl-select" class="form-input form-select" onchange="PGLabManager.applyTemplate(this.value)" style="max-width:230px; min-height:36px; font-size:12px;">
+            <select id="lab-tpl-select" class="form-input form-select" aria-label="Charger un modèle clinique" style="max-width:230px; min-height:36px; font-size:12px;">
               <option value="">⚡ Charger un modèle clinique...</option>
               <option value="nfs_palu">🩸 NFS + TDR Paludisme</option>
               <option value="diabete">🧪 Bilan Diabète (Glycémie + HbA1c)</option>
@@ -258,26 +358,26 @@
             </select>
           </div>
           <p style="font-size:12px; color:#94a3b8; margin:0 0 12px;">
-            Dès validation, le compte-rendu PDF scellé SHA-256 est <strong>téléversé instantanément dans le Carnet Médical Numérique du patient</strong> et ce dernier est notifié automatiquement.
+            Dès validation, le compte-rendu scellé SHA-256 est enregistré en base et déposé dans le Carnet Médical Numérique du patient si son code DMP est renseigné.
           </p>
 
           <div class="pa-grid-2" style="margin-bottom:8px;">
             <div class="form-group">
-              <label class="form-label">Code Carnet Patient (DMP) *</label>
-              <input type="text" id="lab-pat-code" class="form-input" placeholder="Ex : PG-PAT-237890" value="PG-PAT-237890" style="text-transform:uppercase; font-family:monospace; font-weight:800;">
+              <label class="form-label" for="lab-pat-code">Code Carnet Patient DMP (optionnel)</label>
+              <input type="text" id="lab-pat-code" class="form-input" placeholder="Ex : PG-PAT-XXXXXX" value="" style="text-transform:uppercase; font-family:monospace; font-weight:800;">
             </div>
             <div class="form-group">
-              <label class="form-label">Nom complet du Patient *</label>
-              <input type="text" id="lab-pat-name" class="form-input" placeholder="Ex : Marie Ngo Biyong" value="Marie Ngo Biyong">
+              <label class="form-label" for="lab-pat-name">Nom complet du Patient *</label>
+              <input type="text" id="lab-pat-name" class="form-input" placeholder="Nom &amp; Prénom du patient" value="">
             </div>
           </div>
           <div class="pa-grid-2" style="margin-bottom:8px;">
             <div class="form-group">
-              <label class="form-label">Téléphone Patient (Alerte dispo)</label>
-              <input type="tel" id="lab-pat-phone" class="form-input" placeholder="6XX XXX XXX" value="699884422">
+              <label class="form-label" for="lab-pat-phone">Téléphone Patient (Alerte dispo)</label>
+              <input type="tel" id="lab-pat-phone" class="form-input" placeholder="6XX XXX XXX" value="">
             </div>
             <div class="form-group">
-              <label class="form-label">Discipline / Catégorie *</label>
+              <label class="form-label" for="lab-exam-cat">Discipline / Catégorie *</label>
               <select id="lab-exam-cat" class="form-input form-select">
                 <option value="hematologie">🩸 Hématologie</option>
                 <option value="biochimie">🧪 Biochimie</option>
@@ -291,7 +391,7 @@
           </div>
 
           <div class="form-group" style="margin-bottom:10px;">
-            <label class="form-label">Intitulé de l'Examen / Analyse *</label>
+            <label class="form-label" for="lab-exam-name">Intitulé de l'Examen / Analyse *</label>
             <input type="text" id="lab-exam-name" class="form-input" placeholder="Ex : NFS + CRP + TDR Paludisme">
           </div>
 
@@ -299,60 +399,59 @@
           <div id="lab-params-rows" style="display:flex; flex-direction:column; gap:6px; margin-bottom:8px;">
             ${buildParamRowHtml({ name: '', value: '', unit: '', ref_range: '', flag: 'normal' })}
           </div>
-          <button type="button" class="btn btn--secondary btn--sm" onclick="PGLabManager.addParamRow()" style="margin-bottom:10px;">+ Ajouter un paramètre</button>
+          <button type="button" class="btn btn--secondary btn--sm" data-lab-action="add-param-row" style="margin-bottom:10px;">+ Ajouter un paramètre</button>
 
           <div class="pa-grid-2" style="margin-bottom:10px;">
             <div class="form-group">
-              <label class="form-label">Biologiste / Médecin Validateur *</label>
+              <label class="form-label" for="lab-validator">Biologiste / Médecin Validateur *</label>
               <input type="text" id="lab-validator" class="form-input" value="${esc(facility.director_name || 'Dr Biologiste Responsable')}">
             </div>
             <div class="form-group">
-              <label class="form-label">Statut initial</label>
+              <label class="form-label" for="lab-init-status">Statut initial</label>
               <select id="lab-init-status" class="form-input form-select">
-                <option value="published">🔔 Publier immédiatement &amp; Notifier le Patient</option>
-                <option value="in_progress">🔬 Enregistrer « En cours d'analyse » (sans publier)</option>
+                <option value="published">🔔 Publier immédiatement &amp; Déposer DMP</option>
+                <option value="draft">🔬 Enregistrer « En cours d'analyse » (brouillon)</option>
               </select>
             </div>
           </div>
 
           <div class="form-group" style="margin-bottom:12px;">
-            <label class="form-label">Conclusion Clinique / Commentaire Biologiste</label>
+            <label class="form-label" for="lab-conclusion">Conclusion Clinique / Commentaire Biologiste</label>
             <textarea id="lab-conclusion" class="form-input" rows="2" placeholder="Interprétation synthétique et recommandation clinique..."></textarea>
           </div>
 
-          <button type="button" class="btn btn--primary btn--block" onclick="PGLabManager.submitOrder()">
-            ✅ Valider &amp; Envoyer dans le Carnet Médical Patient
+          <button type="button" class="btn btn--primary btn--block" data-lab-action="submit-order" ${isVerified ? '' : 'title="Agrément MINSANTE requis pour publier"'}>
+            ✅ Enregistrer / Valider le Résultat
           </button>
         </div>
 
-        <!-- Registre des Dossiers d'Analyses & Imagerie -->
         <div class="pharm-card">
           <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; gap:8px;">
             <h3 style="margin:0; font-size:15px; font-weight:800; color:#34d399;">📋 Dossiers Récents (${mine.length})</h3>
             <span style="font-size:11px; color:#94a3b8;">SIL / SIH Intégré</span>
           </div>
           <div style="display:flex; flex-direction:column; gap:10px; max-height:620px; overflow-y:auto;">
-            ${mine.length === 0 ? '<div style="text-align:center; padding:26px; color:#94a3b8; font-size:12.5px;">Aucun dossier saisi. Utilisez un modèle clinique à gauche ou testez le Connecteur SIL/SIH !</div>' : mine.map((o) => {
+            ${mine.length === 0 ? '<div style="text-align:center; padding:26px; color:#94a3b8; font-size:12.5px;">Aucun dossier saisi pour le moment.</div>' : mine.map((o) => {
               const isPub = o.status === 'published';
-              const waPhone = String(o.patient_phone || '').replace(/\D/g, '').replace(/^237/, '');
-              const waMsg = encodeURIComponent(`Bonjour ${o.patient_name}, vos résultats d'analyse (${o.order_code}) de ${o.facility_name} sont désormais disponibles dans votre Carnet Médical sécurisé Pharma-Garde (confidentiel).`);
+              const waPhone = String(o.patient_phone || '').replace(/\D/g, '').replace(/^(00)?237/, '');
+              // M5 : Notification WhatsApp générique sans exposer le nom complet ni les données cliniques dans l'URL
+              const waMsg = encodeURIComponent(`Bonjour, votre compte-rendu d'analyse (${o.order_code}) est disponible dans votre espace confidentiel Pharma-Garde.`);
               return `
                 <div style="padding:12px; border-radius:12px; background:rgba(15,23,42,0.7); border:1px solid ${isPub ? 'rgba(52,211,153,0.4)' : 'rgba(251,191,36,0.4)'};">
                   <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap; margin-bottom:4px;">
                     <strong style="color:#fbbf24; font-family:monospace; font-size:12.5px;">${esc(o.order_code)}</strong>
                     <span style="padding:2px 8px; border-radius:999px; font-size:10.5px; font-weight:800; background:${isPub ? 'rgba(16,185,129,0.18)' : 'rgba(245,158,11,0.18)'}; color:${isPub ? '#34d399' : '#fbbf24'};">
-                      ${isPub ? '🔔 Publié & Notifié' : '🔬 En cours'}
+                      ${isPub ? '🔔 Publié' : '🔬 En cours'}
                     </span>
                   </div>
                   <div style="font-weight:800; color:#fff; font-size:13.5px;">${esc(o.exam_name)}</div>
                   <div style="font-size:11.5px; color:#cbd5e1; margin:3px 0 8px;">
-                    👤 ${esc(o.patient_name)} (<code style="color:#38bdf8;">${esc(o.patient_code || '—')}</code>) · 🕒 ${esc(new Date(o.created_at).toLocaleString('fr-FR'))}
-                    ${o.source_system !== 'internal' ? ` · <span style="color:#c4b5fd;">🔌 ${esc(o.source_system.toUpperCase())}</span>` : ''}
+                    👤 ${esc(o.patient_name)} (<code style="color:#38bdf8;">${esc(o.patient_code || 'Sans code DMP')}</code>) · 🕒 ${esc(new Date(o.created_at).toLocaleString('fr-FR'))}
                   </div>
                   <div style="display:flex; gap:6px; flex-wrap:wrap;">
-                    ${!isPub ? `<button type="button" class="btn btn--primary btn--sm" onclick="PGLabManager.publishExistingOrder('${esc(o.id)}')">🔔 Valider &amp; Notifier Patient</button>` : ''}
-                    ${o.dmp_record_id ? `<button type="button" class="btn btn--secondary btn--sm" onclick="PGPatientDMP && PGPatientDMP.downloadAnalysisPDF('${esc(o.dmp_record_id)}')">📄 PDF Officiel</button>` : ''}
-                    ${isPub && waPhone ? `<a href="https://wa.me/237${waPhone}?text=${waMsg}" target="_blank" rel="noopener" class="btn btn--secondary btn--sm" style="color:#34d399; border-color:rgba(52,211,153,0.4);">💬 Alerte WhatsApp</a>` : ''}
+                    ${!isPub ? `<button type="button" class="btn btn--primary btn--sm" data-lab-action="publish-order" data-id="${esc(o.id)}">🔔 Valider &amp; Publier</button>` : ''}
+                    ${o.dmp_record_id ? `<button type="button" class="btn btn--secondary btn--sm" data-lab-action="download-dmp-pdf" data-id="${esc(o.dmp_record_id)}">📄 PDF Officiel</button>` : ''}
+                    ${isPub && waPhone ? `<a href="https://wa.me/237${esc(waPhone)}?text=${waMsg}" target="_blank" rel="noopener noreferrer" class="btn btn--secondary btn--sm" style="color:#34d399; border-color:rgba(52,211,153,0.4);">💬 Alerte WhatsApp</a>` : ''}
                   </div>
                 </div>
               `;
@@ -365,12 +464,12 @@
 
   function buildParamRowHtml(p) {
     return `
-      <div class="lab-param-row" style="display:grid; grid-template-columns:1.4fr 0.8fr 0.7fr 1fr 0.85fr; gap:5px;">
-        <input type="text" class="form-input lp-name" placeholder="Paramètre" value="${esc(p.name || '')}" style="min-height:38px; font-size:12px;">
-        <input type="text" class="form-input lp-val" placeholder="Valeur" value="${esc(p.value || '')}" style="min-height:38px; font-size:12px;">
-        <input type="text" class="form-input lp-unit" placeholder="Unité" value="${esc(p.unit || '')}" style="min-height:38px; font-size:12px;">
-        <input type="text" class="form-input lp-ref" placeholder="Norme" value="${esc(p.ref_range || '')}" style="min-height:38px; font-size:12px;">
-        <select class="form-input form-select lp-flag" style="min-height:38px; font-size:11.5px;">
+      <div class="lab-param-row">
+        <input type="text" class="form-input lp-name" placeholder="Paramètre" value="${esc(p.name || '')}" aria-label="Paramètre" style="min-height:38px; font-size:12px;">
+        <input type="text" class="form-input lp-val" placeholder="Valeur" value="${esc(p.value || '')}" aria-label="Valeur" style="min-height:38px; font-size:12px;">
+        <input type="text" class="form-input lp-unit" placeholder="Unité" value="${esc(p.unit || '')}" aria-label="Unité" style="min-height:38px; font-size:12px;">
+        <input type="text" class="form-input lp-ref" placeholder="Norme" value="${esc(p.ref_range || '')}" aria-label="Norme de référence" style="min-height:38px; font-size:12px;">
+        <select class="form-input form-select lp-flag" aria-label="Interprétation" style="min-height:38px; font-size:11.5px;">
           <option value="normal" ${p.flag === 'normal' ? 'selected' : ''}>✅ Normal</option>
           <option value="low" ${p.flag === 'low' ? 'selected' : ''}>🔵 Bas</option>
           <option value="high" ${p.flag === 'high' ? 'selected' : ''}>🟠 Élevé</option>
@@ -414,31 +513,25 @@
     return out;
   }
 
-  async function publishOrderToDmp(order, facility) {
-    if (!window.PGPatientDMP) return null;
-    const isImaging = order.exam_category === 'imagerie' || /écho|echo|radio|scanner|irm/i.test(order.exam_name);
-    const rec = await PGPatientDMP.pushMedicalRecord({
-      patient_code: order.patient_code,
-      patient_phone: order.patient_phone
-    }, {
-      category: isImaging ? 'imaging' : 'lab_result',
-      title: order.exam_name,
-      summary: order.conclusion || `${(order.parameters || []).length} paramètre(s) validé(s) par ${order.validator_name}`,
-      issuer_type: facility.facility_type || 'laboratory',
-      issuer_id: facility.id,
-      issuer_name: facility.name,
-      source_system: order.source_system || 'internal',
-      external_ref: order.order_code,
-      content_json: {
-        order_code: order.order_code,
-        exam_category: order.exam_category,
-        parameters: order.parameters || [],
-        conclusion: order.conclusion || '',
-        validator_name: order.validator_name || '',
-        validator_license: facility.license_number || ''
-      }
+  async function publishViaRpc(facility, orderPayload) {
+    if (!window.supabase || typeof window.supabase.rpc !== 'function') {
+      throw new Error('Connexion au serveur Supabase requise pour enregistrer le résultat.');
+    }
+    const integrityHash = await sha256Hex(JSON.stringify({
+      orderCode: orderPayload.order_code,
+      facility: facility.id,
+      patient: orderPayload.patient_code || orderPayload.patient_phone || orderPayload.patient_name,
+      examName: orderPayload.exam_name,
+      parameters: orderPayload.parameters,
+      conclusion: orderPayload.conclusion
+    }));
+    const { data, error } = await window.supabase.rpc('facility_publish_lab_result', {
+      p_payload: Object.assign({}, orderPayload, { integrity_hash: integrityHash })
     });
-    return rec;
+    if (error || !data || !data.ok) {
+      throw new Error((data && data.error) || (error && error.message) || 'Impossible d\'enregistrer le résultat sur le serveur.');
+    }
+    return data;
   }
 
   async function submitOrder() {
@@ -446,100 +539,78 @@
     if (!facility) return;
     const patientCode = (document.getElementById('lab-pat-code')?.value || '').trim().toUpperCase();
     const patientName = (document.getElementById('lab-pat-name')?.value || '').trim();
-    const patientPhone = (document.getElementById('lab-pat-phone')?.value || '').replace(/\D/g, '').replace(/^237/, '');
+    const patientPhone = (document.getElementById('lab-pat-phone')?.value || '').replace(/\D/g, '').replace(/^(00)?237/, '');
     const examName = (document.getElementById('lab-exam-name')?.value || '').trim();
     const examCat = document.getElementById('lab-exam-cat')?.value || 'biochimie';
     const validator = (document.getElementById('lab-validator')?.value || '').trim() || facility.director_name || 'Biologiste';
     const conclusion = (document.getElementById('lab-conclusion')?.value || '').trim();
-    const initStatus = document.getElementById('lab-init-status')?.value || 'published';
+    const initStatus = document.getElementById('lab-init-status')?.value === 'published' ? 'published' : 'draft';
     const params = collectParamsFromForm();
 
     if (!patientName || !examName) {
       toast('⚠️ Veuillez indiquer le nom du patient et l\'intitulé de l\'examen.', 'error');
       return;
     }
-
-    const nowIso = new Date().toISOString();
-    const order = {
-      id: 'ord_' + Date.now(),
-      order_code: 'LAB-' + new Date().getFullYear() + '-' + Math.floor(1000 + Math.random() * 9000),
-      facility_id: facility.id,
-      facility_name: facility.name,
-      facility_type: facility.facility_type || 'laboratory',
-      patient_code: patientCode || 'PG-PAT-237890',
-      patient_name: patientName,
-      patient_phone: patientPhone,
-      exam_category: examCat,
-      exam_name: examName,
-      status: initStatus,
-      parameters: params,
-      conclusion,
-      validator_name: validator,
-      source_system: 'internal',
-      published_at: initStatus === 'published' ? nowIso : null,
-      created_at: nowIso
-    };
-
-    if (initStatus === 'published') {
-      const rec = await publishOrderToDmp(order, facility);
-      if (rec) order.dmp_record_id = rec.id;
+    if (patientCode && !/^PG-PAT-[A-Z0-9-]{4,}$/i.test(patientCode)) {
+      toast('⚠️ Format du Code Carnet Patient invalide (attendu : PG-PAT-XXXXXX).', 'error');
+      return;
     }
 
-    const list = getOrders();
-    list.unshift(order);
-    saveOrders(list);
+    try {
+      const orderCode = `LAB-${new Date().getFullYear()}-${randomHex(4)}`;
+      const res = await publishViaRpc(facility, {
+        order_code: orderCode,
+        patient_code: patientCode,
+        patient_name: patientName,
+        patient_phone: patientPhone,
+        exam_category: examCat,
+        exam_name: examName,
+        status: initStatus,
+        parameters: params,
+        conclusion,
+        validator_name: validator,
+        validator_license: facility.license_number || '',
+        source_system: 'web_portal'
+      });
 
-    if (window.supabase) {
-      try {
-        const { data: userRes } = window.supabase.auth ? await window.supabase.auth.getUser() : { data: null };
-        const fUid = (userRes && userRes.user && userRes.user.id) || null;
-        await window.supabase.from('lab_analysis_orders').insert([{
-          order_code: order.order_code,
-          facility_id: order.facility_id,
-          facility_user_id: fUid,
-          facility_name: order.facility_name,
-          facility_type: order.facility_type,
-          patient_code: order.patient_code,
-          patient_name: order.patient_name,
-          patient_phone: order.patient_phone,
-          exam_category: order.exam_category,
-          exam_name: order.exam_name,
-          status: order.status,
-          parameters_json: order.parameters,
-          conclusion: order.conclusion,
-          validator_name: order.validator_name,
-          source_system: order.source_system,
-          published_at: order.published_at
-        }]);
-      } catch (e) {}
+      await syncOrdersFromCloud(facility);
+      toast(initStatus === 'published'
+        ? (res.dmp_delivered
+            ? `🔔 Résultat ${res.order_code} publié et déposé dans le Carnet Médical (${patientCode}) !`
+            : `🔔 Résultat ${res.order_code} publié et archivé sur le serveur !`)
+        : `🔬 Brouillon ${res.order_code} enregistré sur le serveur.`, 'success');
+      renderAnalysesPanel(document.getElementById('fpanel-analyses'), facility);
+    } catch (err) {
+      toast('❌ ' + err.message, 'error');
     }
-
-    toast(initStatus === 'published'
-      ? `🔔 Résultat ${order.order_code} publié, déposé dans le Carnet Médical (${order.patient_code}) & patient notifié !`
-      : `🔬 Dossier ${order.order_code} enregistré « En cours d'analyse ».`, 'success');
-    renderAnalysesPanel(document.getElementById('fpanel-analyses'), facility);
   }
 
   async function publishExistingOrder(orderId) {
     const facility = window.FacilityApp && FacilityApp.getCurrentFacility();
     if (!facility) return;
-    const list = getOrders();
-    const order = list.find((o) => o.id === orderId);
+    const order = getOrders().find((o) => o.id === orderId);
     if (!order) return;
-    order.status = 'published';
-    order.published_at = new Date().toISOString();
-    const rec = await publishOrderToDmp(order, facility);
-    if (rec) order.dmp_record_id = rec.id;
-    saveOrders(list);
-    if (window.supabase && order.order_code) {
-      try {
-        await window.supabase.from('lab_analysis_orders')
-          .update({ status: 'published', published_at: order.published_at, updated_at: order.published_at })
-          .eq('order_code', order.order_code);
-      } catch (e) {}
+    try {
+      const res = await publishViaRpc(facility, {
+        order_code: order.order_code,
+        patient_code: order.patient_code || '',
+        patient_name: order.patient_name,
+        patient_phone: order.patient_phone || '',
+        exam_category: order.exam_category || 'biochimie',
+        exam_name: order.exam_name,
+        status: 'published',
+        parameters: order.parameters || [],
+        conclusion: order.conclusion || '',
+        validator_name: order.validator_name || facility.director_name || 'Biologiste',
+        validator_license: facility.license_number || '',
+        source_system: order.source_system || 'web_portal'
+      });
+      await syncOrdersFromCloud(facility);
+      toast(`🔔 Résultat ${res.order_code} validé et publié sur le serveur !`, 'success');
+      renderAnalysesPanel(document.getElementById('fpanel-analyses'), facility);
+    } catch (err) {
+      toast('❌ ' + err.message, 'error');
     }
-    toast(`🔔 Résultat ${order.order_code} validé et téléversé instantanément dans le Carnet Patient !`, 'success');
-    renderAnalysesPanel(document.getElementById('fpanel-analyses'), facility);
   }
 
   function prefillFromBooking(patientName, patientPhone, examName) {
@@ -559,27 +630,29 @@
   // ════════════════════════════════════════════════════════════════
   function renderConnectorPanel(host, facility) {
     if (!host || !facility) return;
+    bindLabDelegation();
     const cfg = getConnectorCfg(facility.id);
     const webhookUrl = 'https://kcbcvdinuhckrpotngbw.supabase.co/functions/v1/lab-results-webhook';
+    const freshKey = _freshApiKeys[facility.id] || '';
+    const displayedKey = freshKey ? freshKey : (cfg.api_key_masked || 'Cliquez 🔄 pour générer votre clé API secrète');
 
     host.innerHTML = `
       <div class="pharm-card" style="margin-bottom:14px; border-color:rgba(56,189,248,0.45);">
         <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
           <div>
-            <h3 style="margin:0; font-size:15.5px; font-weight:900; color:#38bdf8;">🔌 Connecteur Universel SIL / SIH / Imagerie (Zéro Saisie Manuelle)</h3>
+            <h3 style="margin:0; font-size:15.5px; font-weight:900; color:#38bdf8;">🔌 Connecteur Universel SIL / SIH / Imagerie</h3>
             <p style="font-size:12px; color:#94a3b8; margin:4px 0 0;">
-              Connectez Pharma-Garde directement au logiciel existant de votre Laboratoire, Hôpital ou Clinique pour notifier automatiquement chaque patient dès validation biologique ou radiologique.
+              Connectez Pharma-Garde directement au logiciel de votre Laboratoire, Hôpital ou Clinique (JSON, FHIR R4 Bundle/DiagnosticReport, HL7 v2 ORU^R01).
             </p>
           </div>
           <div style="display:flex; gap:8px; flex-wrap:wrap;">
-            <button type="button" class="btn btn--secondary btn--sm" onclick="PGLabManager.testLocalDaemon()">📡 Tester Daemon Local</button>
-            <button type="button" class="btn btn--primary btn--sm" onclick="PGLabManager.simulateIncomingSilPush()" style="background:linear-gradient(135deg,#0ea5e9,#10b981)!important; color:#fff!important; border:none!important;">🧪 Simuler Réception SIL/SIH Live</button>
+            <button type="button" class="btn btn--secondary btn--sm" data-lab-action="test-daemon">📡 Tester Daemon Local</button>
           </div>
         </div>
 
         <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:10px; margin-bottom:12px;">
           <div class="form-group">
-            <label class="form-label">Logiciel SIL / SIH Existant</label>
+            <label class="form-label" for="sil-vendor">Logiciel SIL / SIH Existant</label>
             <select id="sil-vendor" class="form-input form-select">
               <option value="openlis" ${cfg.software_vendor === 'openlis' ? 'selected' : ''}>OpenLIS / OpenELIS Global</option>
               <option value="senaite" ${cfg.software_vendor === 'senaite' ? 'selected' : ''}>SENAITE / Bika LIMS</option>
@@ -591,52 +664,52 @@
             </select>
           </div>
           <div class="form-group">
-            <label class="form-label">Protocole d'Échange</label>
+            <label class="form-label" for="sil-protocol">Protocole d'Échange</label>
             <select id="sil-protocol" class="form-input form-select">
               <option value="webhook_json" ${cfg.protocol === 'webhook_json' ? 'selected' : ''}>Webhook HTTPS JSON Temps Réel</option>
               <option value="hl7_v2" ${cfg.protocol === 'hl7_v2' ? 'selected' : ''}>HL7 v2.5 (ORU^R01 — Labos/Hôpitaux)</option>
-              <option value="fhir_r4" ${cfg.protocol === 'fhir_r4' ? 'selected' : ''}>HL7 FHIR R4 (DiagnosticReport)</option>
+              <option value="fhir_r4" ${cfg.protocol === 'fhir_r4' ? 'selected' : ''}>HL7 FHIR R4 (DiagnosticReport / Bundle)</option>
               <option value="local_daemon" ${cfg.protocol === 'local_daemon' ? 'selected' : ''}>Daemon Local (Surveillance dossier exports)</option>
             </select>
           </div>
           <div class="form-group">
-            <label class="form-label">URL Serveur / Daemon Local</label>
-            <input type="text" id="sil-endpoint" class="form-input" value="${esc(cfg.endpoint_url || 'http://localhost:8090')}">
+            <label class="form-label" for="sil-endpoint">URL Serveur / Daemon Local</label>
+            <input type="url" id="sil-endpoint" class="form-input" value="${esc(cfg.endpoint_url || 'http://127.0.0.1:8090')}">
           </div>
         </div>
 
         <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:12px;" class="pg-two-col">
           <div style="padding:10px 12px; border-radius:10px; background:rgba(15,23,42,0.8); border:1px solid rgba(56,189,248,0.3);">
-            <div style="font-size:11px; font-weight:800; color:#38bdf8; margin-bottom:4px;">🌐 URL WEBHOOK CLOUD (POST JSON / FHIR / HL7)</div>
-            <div style="display:flex; gap:6px; align-items:center;">
-              <input type="text" readonly class="form-input" value="${webhookUrl}" style="font-family:monospace; font-size:11px; min-height:36px;">
-              <button type="button" class="btn btn--secondary btn--sm" onclick="navigator.clipboard && navigator.clipboard.writeText('${webhookUrl}'); PGLabManager.notifyCopied('URL Webhook')">📋</button>
+            <div style="font-size:11px; font-weight:800; color:#38bdf8; margin-bottom:4px;">🌐 URL WEBHOOK CLOUD (HTTPS POST)</div>
+            <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+              <input type="text" readonly class="form-input" value="${webhookUrl}" aria-label="URL Webhook Cloud" style="flex:1; min-width:160px; font-family:monospace; font-size:11px; min-height:36px;">
+              <button type="button" class="btn btn--secondary btn--sm" data-lab-action="copy-webhook" aria-label="Copier URL Webhook">📋</button>
             </div>
           </div>
           <div style="padding:10px 12px; border-radius:10px; background:rgba(15,23,42,0.8); border:1px solid rgba(251,191,36,0.35);">
-            <div style="font-size:11px; font-weight:800; color:#fbbf24; margin-bottom:4px;">🔑 CLÉ API SECRÈTE (HEADER: X-Facility-Key)</div>
-            <div style="display:flex; gap:6px; align-items:center;">
-              <input type="text" readonly id="sil-api-key-display" class="form-input" value="${esc(cfg.api_key)}" style="font-family:monospace; font-size:11px; min-height:36px; color:#fbbf24;">
-              <button type="button" class="btn btn--secondary btn--sm" onclick="navigator.clipboard && navigator.clipboard.writeText(document.getElementById('sil-api-key-display').value); PGLabManager.notifyCopied('Clé API')">📋</button>
-              <button type="button" class="btn btn--secondary btn--sm" onclick="PGLabManager.rotateApiKey()" title="Régénérer la clé">🔄</button>
+            <div style="font-size:11px; font-weight:800; color:#fbbf24; margin-bottom:4px;">🔑 CLÉ API SECRÈTE (X-Facility-Key · Hachée SHA-256)</div>
+            <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+              <input type="text" readonly id="sil-api-key-display" class="form-input" value="${esc(displayedKey)}" aria-label="Clé API secrète" style="flex:1; min-width:150px; font-family:monospace; font-size:11px; min-height:36px; color:#fbbf24;">
+              <button type="button" class="btn btn--secondary btn--sm" data-lab-action="copy-apikey" aria-label="Copier clé API">📋</button>
+              <button type="button" class="btn btn--secondary btn--sm" data-lab-action="rotate-apikey" title="Générer / régénérer la clé" aria-label="Régénérer la clé API">🔄</button>
             </div>
           </div>
         </div>
 
         <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
-          <button type="button" class="btn btn--primary btn--sm" onclick="PGLabManager.saveConnectorSettings()">💾 Enregistrer la Liaison SIL/SIH</button>
-          <button type="button" class="btn btn--secondary btn--sm" onclick="PGLabManager.downloadConnectorConfig()">📥 Télécharger sil-sih-config.json</button>
-          <label class="btn btn--secondary btn--sm" style="cursor:pointer;">
-            📁 Importer Fichier Résultat (JSON / HL7 / CSV)
-            <input type="file" accept=".json,.hl7,.txt,.csv" style="display:none;" onchange="PGLabManager.importExternalResultFile(this)">
+          <button type="button" class="btn btn--primary btn--sm" data-lab-action="save-connector">💾 Enregistrer la Liaison SIL/SIH</button>
+          <button type="button" class="btn btn--secondary btn--sm" data-lab-action="download-config">📥 Télécharger sil-sih-config.json</button>
+          <label class="btn btn--secondary btn--sm" for="sil-import-file" style="cursor:pointer;">
+            📁 Importer Fichier Résultat (JSON / FHIR / HL7 / CSV)
+            <input type="file" id="sil-import-file" accept=".json,.hl7,.txt,.csv" style="display:none;">
           </label>
         </div>
         <div id="sil-test-status" style="margin-top:10px; font-size:12px; color:#94a3b8;"></div>
       </div>
 
       <div class="pharm-card">
-        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
-          <h4 style="margin:0; font-size:14px; font-weight:800; color:#34d399;">📟 Journal Temps Réel de la Passerelle SIL / SIH (${(cfg.logs || []).length})</h4>
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; margin-bottom:8px;">
+          <h4 style="margin:0; font-size:14px; font-weight:800; color:#34d399;">📟 Journal Passerelle SIL / SIH (${(cfg.logs || []).length})</h4>
           <span style="font-size:11px; color:#94a3b8;">Script local : <code>connecteur/pharmagarde-sil-sih-connector.js</code></span>
         </div>
         <div style="background:#050b14; border:1px solid rgba(52,211,153,0.2); border-radius:10px; padding:10px; max-height:210px; overflow-y:auto; font-family:monospace; font-size:11.5px;">
@@ -658,107 +731,112 @@
     const cfg = getConnectorCfg(facility.id);
     cfg.software_vendor = document.getElementById('sil-vendor')?.value || 'openlis';
     cfg.protocol = document.getElementById('sil-protocol')?.value || 'webhook_json';
-    cfg.endpoint_url = (document.getElementById('sil-endpoint')?.value || 'http://localhost:8090').trim().replace(/\/$/, '');
-    saveConnectorCfg(facility.id, cfg);
-    await syncConnectorToCloud(facility, cfg);
-    appendConnLog(facility.id, 'info', `Configuration sauvegardée & clé SHA-256 synchronisée dans Supabase : ${cfg.software_vendor.toUpperCase()} (${cfg.protocol})`);
-    toast('💾 Configuration Connecteur SIL/SIH enregistrée et synchronisée Cloud !', 'success');
-    renderConnectorPanel(document.getElementById('fpanel-connector'), facility);
+    cfg.endpoint_url = (document.getElementById('sil-endpoint')?.value || 'http://127.0.0.1:8090').trim().replace(/\/$/, '');
+    try {
+      await syncConnectorToCloud(facility, cfg, _freshApiKeys[facility.id] || null);
+      saveConnectorCfg(facility.id, cfg);
+      appendConnLog(facility.id, 'info', `Configuration synchronisée sur Supabase : ${cfg.software_vendor.toUpperCase()} (${cfg.protocol})`);
+      toast('💾 Configuration Connecteur SIL/SIH enregistrée sur le serveur !', 'success');
+      renderConnectorPanel(document.getElementById('fpanel-connector'), facility);
+    } catch (err) {
+      toast('❌ ' + err.message, 'error');
+    }
   }
 
   async function rotateApiKey() {
     const facility = window.FacilityApp && FacilityApp.getCurrentFacility();
     if (!facility) return;
     const cfg = getConnectorCfg(facility.id);
-    cfg.api_key = generateSilApiKey();
-    saveConnectorCfg(facility.id, cfg);
-    await syncConnectorToCloud(facility, cfg);
-    appendConnLog(facility.id, 'warn', 'Nouvelle clé API secrète générée et enregistrée côté serveur (SHA-256). Pensez à mettre à jour sil-sih-config.json.');
-    toast('🔑 Nouvelle clé API générée et enregistrée Cloud.', 'info');
-    renderConnectorPanel(document.getElementById('fpanel-connector'), facility);
+    try {
+      const freshKey = generateSilApiKey();
+      await syncConnectorToCloud(facility, cfg, freshKey);
+      _freshApiKeys[facility.id] = freshKey;
+      cfg.api_key_masked = maskKey(freshKey);
+      cfg.local_token = generateLocalToken();
+      saveConnectorCfg(facility.id, cfg);
+      appendConnLog(facility.id, 'warn', 'Nouvelle clé API secrète générée et enregistrée côté serveur (SHA-256). Téléchargez sil-sih-config.json maintenant.');
+      toast('🔑 Nouvelle clé API générée (copiez ou téléchargez sil-sih-config.json maintenant).', 'info');
+      renderConnectorPanel(document.getElementById('fpanel-connector'), facility);
+    } catch (err) {
+      toast('❌ ' + err.message, 'error');
+    }
   }
 
   async function testLocalDaemon() {
     const facility = window.FacilityApp && FacilityApp.getCurrentFacility();
     if (!facility) return;
-    const url = (document.getElementById('sil-endpoint')?.value || 'http://localhost:8090').trim().replace(/\/$/, '');
+    const url = (document.getElementById('sil-endpoint')?.value || 'http://127.0.0.1:8090').trim().replace(/\/$/, '');
+    if (!/^https?:\/\/(localhost|127\.0\.0\.1|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/i.test(url)) {
+      toast('⚠️ L\'URL du daemon local doit pointer vers localhost ou votre réseau local (http/https).', 'error');
+      return;
+    }
+    const cfg = getConnectorCfg(facility.id);
     const st = document.getElementById('sil-test-status');
-    if (st) st.innerHTML = `<span style="color:#fbbf24;">⏳ Test vers ${esc(url)}/health...</span>`;
+    if (st) st.innerHTML = `<span style="color:#fbbf24;">⏳ Test sécurisé vers ${esc(url)}/health...</span>`;
     try {
       const ctrl = new AbortController();
       setTimeout(() => ctrl.abort(), 3500);
-      const r = await fetch(url + '/health', { signal: ctrl.signal });
+      const r = await fetch(url + '/health', {
+        signal: ctrl.signal,
+        headers: { 'X-Connector-Token': cfg.local_token || '' }
+      });
       if (!r.ok) throw new Error('HTTP ' + r.status);
       const data = await r.json();
       appendConnLog(facility.id, 'info', `🟢 Daemon SIL/SIH connecté (${data.software_vendor || 'OK'}) — ${data.total_results || 0} résultats indexés.`);
       if (st) st.innerHTML = `<span style="color:#34d399; font-weight:800;">🟢 Connecteur SIL/SIH en ligne (${esc(data.service || 'OK')})</span>`;
       toast('🟢 Daemon SIL/SIH connecté !', 'success');
     } catch (e) {
-      appendConnLog(facility.id, 'warn', `Daemon local hors-ligne sur ${url}. Lancez "node connecteur/pharmagarde-sil-sih-connector.js" ou utilisez le Webhook Cloud HTTPS.`);
-      if (st) st.innerHTML = `<span style="color:#fbbf24;">ℹ️ Daemon local non démarré sur ${esc(url)} — le Webhook Cloud HTTPS et l'import de fichiers restent opérationnels 24/7.</span>`;
+      appendConnLog(facility.id, 'warn', `Daemon local hors-ligne ou token différent sur ${url}. Téléchargez sil-sih-config.json puis lancez le daemon.`);
+      if (st) st.innerHTML = `<span style="color:#fbbf24;">ℹ️ Daemon local non joignable sur ${esc(url)} (${esc(e.message)}) — vérifiez sil-sih-config.json ou utilisez le Webhook Cloud HTTPS.</span>`;
     }
-  }
-
-  async function simulateIncomingSilPush() {
-    const facility = window.FacilityApp && FacilityApp.getCurrentFacility();
-    if (!facility) return;
-    const nowIso = new Date().toISOString();
-    const order = {
-      id: 'ord_sil_' + Date.now(),
-      order_code: 'SIL-' + new Date().getFullYear() + '-' + Math.floor(1000 + Math.random() * 9000),
-      facility_id: facility.id,
-      facility_name: facility.name,
-      facility_type: facility.facility_type || 'laboratory',
-      patient_code: 'PG-PAT-237890',
-      patient_name: 'Marie Ngo Biyong',
-      patient_phone: '699884422',
-      exam_category: 'biochimie',
-      exam_name: 'Bilan Biochimique Complet (Synchronisé Auto SIL/SIH)',
-      status: 'published',
-      parameters: [
-        { name: 'Glycémie à jeun', value: '0.94', unit: 'g/L', ref_range: '0.70 - 1.10', flag: 'normal' },
-        { name: 'Créatinine sérique', value: '8.9', unit: 'mg/L', ref_range: '6.0 - 13.0', flag: 'normal' },
-        { name: 'Cholestérol LDL', value: '1.68', unit: 'g/L', ref_range: '< 1.60', flag: 'high' }
-      ],
-      conclusion: 'Bilan transmis automatiquement depuis le SIL/SIH. Légère élévation LDL à surveiller avec votre médecin.',
-      validator_name: facility.director_name || 'Biologiste Validateur',
-      source_system: 'sil_webhook',
-      published_at: nowIso,
-      created_at: nowIso
-    };
-
-    const rec = await publishOrderToDmp(order, facility);
-    if (rec) order.dmp_record_id = rec.id;
-    const list = getOrders();
-    list.unshift(order);
-    saveOrders(list);
-
-    appendConnLog(facility.id, 'info', `🚀 PUSH SIL/SIH réussi : ${order.order_code} → Déposé dans DMP ${order.patient_code} & patient notifié !`);
-    toast(`🚀 Résultat ${order.order_code} poussé via SIL/SIH → Carnet Patient ${order.patient_code} mis à jour !`, 'success');
-    renderConnectorPanel(document.getElementById('fpanel-connector'), facility);
   }
 
   function importExternalResultFile(input) {
     const facility = window.FacilityApp && FacilityApp.getCurrentFacility();
     const file = input && input.files && input.files[0];
     if (!facility || !file) return;
+    if (file.size > 1024 * 1024) {
+      toast('❌ Fichier trop volumineux (limite 1 Mo).', 'error');
+      return;
+    }
     const reader = new FileReader();
     reader.onload = async (e) => {
       try {
         const raw = String(e.target.result || '');
-        let patientCode = 'PG-PAT-237890', patientName = 'Patient Importé', examName = file.name.replace(/\.[^.]+$/, ''), params = [], conclusion = '';
-        if (file.name.endsWith('.json')) {
+        const lowerName = file.name.toLowerCase();
+        let patientCode = '', patientName = 'Patient Importé', examName = file.name.replace(/\.[^.]+$/, ''), params = [], conclusion = '';
+        if (lowerName.endsWith('.json')) {
           const j = JSON.parse(raw);
-          patientCode = j.patient_code || patientCode;
-          patientName = j.patient_name || patientName;
-          examName = j.exam_name || examName;
-          params = Array.isArray(j.parameters) ? j.parameters : [];
-          conclusion = j.conclusion || '';
+          if (j.resourceType === 'DiagnosticReport' || j.resourceType === 'Bundle') {
+            const report = j.resourceType === 'Bundle' && Array.isArray(j.entry)
+              ? ((j.entry.find((en) => en?.resource?.resourceType === 'DiagnosticReport') || {}).resource || j)
+              : j;
+            const obsList = (j.resourceType === 'Bundle' && Array.isArray(j.entry)
+              ? j.entry.map((en) => en?.resource).filter((r) => r?.resourceType === 'Observation')
+              : []).concat(Array.isArray(report.contained) ? report.contained.filter((r) => r?.resourceType === 'Observation') : []);
+            patientCode = String(report?.subject?.identifier?.value || report?.subject?.reference || '').replace(/^Patient\//, '').trim().toUpperCase();
+            patientName = String(report?.subject?.display || patientName);
+            examName = String(report?.code?.text || examName);
+            conclusion = String(report?.conclusion || '');
+            params = obsList.map((o) => ({
+              name: String(o?.code?.text || 'Observation'),
+              value: String(o?.valueQuantity?.value ?? o?.valueString ?? o?.valueCodeableConcept?.text ?? ''),
+              unit: String(o?.valueQuantity?.unit || ''),
+              ref_range: '',
+              flag: 'normal'
+            }));
+          } else {
+            patientCode = String(j.patient_code || '').trim().toUpperCase();
+            patientName = j.patient_name || patientName;
+            examName = j.exam_name || examName;
+            params = Array.isArray(j.parameters) ? j.parameters : [];
+            conclusion = j.conclusion || '';
+          }
         } else if (raw.includes('MSH|') || raw.includes('OBX|')) {
           raw.split(/\r?\n/).forEach((line) => {
             const s = line.split('|');
             if (s[0] === 'PID') {
-              if (s[3]) patientCode = s[3].split('^')[0];
+              if (s[3]) patientCode = s[3].split('^')[0].trim().toUpperCase();
               if (s[5]) patientName = s[5].replace(/\^+/g, ' ').trim();
             } else if (s[0] === 'OBR' && s[4]) {
               examName = s[4].split('^')[1] || s[4].split('^')[0];
@@ -775,32 +853,31 @@
             if (c[0]) params.push({ name: c[0], value: c[1] || '', unit: c[2] || '', ref_range: c[3] || '', flag: (c[4] || 'normal').toLowerCase() });
           }
         }
-        const order = {
-          id: 'ord_imp_' + Date.now(),
-          order_code: 'IMP-' + Math.floor(1000 + Math.random() * 9000),
-          facility_id: facility.id,
-          facility_name: facility.name,
-          facility_type: facility.facility_type || 'laboratory',
+
+        const orderCode = `IMP-${new Date().getFullYear()}-${randomHex(4)}`;
+        const res = await publishViaRpc(facility, {
+          order_code: orderCode,
           patient_code: patientCode,
           patient_name: patientName,
+          patient_phone: '',
           exam_category: 'biochimie',
           exam_name: examName,
           status: 'published',
           parameters: params,
-          conclusion: conclusion || `Importé automatiquement depuis ${file.name}`,
+          conclusion: conclusion || `Importé depuis ${file.name}`,
           validator_name: facility.director_name || 'Biologiste',
-          source_system: 'sih_connector',
-          published_at: new Date().toISOString(),
-          created_at: new Date().toISOString()
-        };
-        const rec = await publishOrderToDmp(order, facility);
-        if (rec) order.dmp_record_id = rec.id;
-        const list = getOrders(); list.unshift(order); saveOrders(list);
-        appendConnLog(facility.id, 'info', `📁 Import ${file.name} réussi (${params.length} paramètre(s)) → DMP ${patientCode} notifié !`);
-        toast(`📁 Fichier ${file.name} importé et déposé dans le Carnet Patient ${patientCode} !`, 'success');
+          validator_license: facility.license_number || '',
+          source_system: 'sih_connector'
+        });
+
+        await syncOrdersFromCloud(facility);
+        appendConnLog(facility.id, 'info', `📁 Import ${file.name} enregistré (${res.order_code}, ${params.length} paramètre(s)).`);
+        toast(`📁 Fichier ${file.name} importé et enregistré (${res.order_code}) !`, 'success');
         renderConnectorPanel(document.getElementById('fpanel-connector'), facility);
       } catch (err) {
-        toast('❌ Erreur lecture fichier : ' + err.message, 'error');
+        toast('❌ Erreur import fichier : ' + err.message, 'error');
+      } finally {
+        if (input) input.value = '';
       }
     };
     reader.readAsText(file);
@@ -810,21 +887,29 @@
     const facility = window.FacilityApp && FacilityApp.getCurrentFacility();
     if (!facility) return;
     const cfg = getConnectorCfg(facility.id);
+    const rawKey = _freshApiKeys[facility.id] || '';
+    if (!rawKey) {
+      toast('⚠️ Cliquez d\'abord sur 🔄 pour générer une clé API active avant de télécharger sil-sih-config.json.', 'warning');
+      return;
+    }
     const out = {
       facility_id: facility.id,
       facility_name: facility.name,
       facility_type: facility.facility_type || 'laboratory',
       software_vendor: cfg.software_vendor,
       webhook_url: 'https://kcbcvdinuhckrpotngbw.supabase.co/functions/v1/lab-results-webhook',
-      api_key: cfg.api_key,
+      api_key: rawKey,
+      local_token: cfg.local_token,
       poll_interval_ms: 15000
     };
     const blob = new Blob([JSON.stringify(out, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
+    a.href = url;
     a.download = 'sil-sih-config.json';
     a.click();
-    toast('📥 Fichier sil-sih-config.json téléchargé ! Placez-le dans /connecteur/ puis lancez node pharmagarde-sil-sih-connector.js.', 'success');
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    toast('📥 sil-sih-config.json téléchargé (incluant api_key et local_token).', 'success');
   }
 
   window.PGLabManager = {
@@ -838,10 +923,10 @@
     saveConnectorSettings,
     rotateApiKey,
     testLocalDaemon,
-    simulateIncomingSilPush,
     importExternalResultFile,
     downloadConnectorConfig,
-    notifyCopied
+    notifyCopied,
+    resetState
   };
 })(window);
 

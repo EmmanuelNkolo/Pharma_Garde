@@ -117,7 +117,7 @@ function makeSandbox(extra = {}) {
   return vm.createContext(win);
 }
 
-console.log('🧪 Pharma-Garde v23.0 — Suite de Tests Automatisés\n');
+console.log('🧪 Pharma-Garde v25.0 — Suite de Tests Automatisés (15 Suites)\n');
 
 // ════════════════════════════════════════════════════════════════
 // SUITE 1 — Syntaxe JS de tous les scripts du dépôt
@@ -170,7 +170,7 @@ for (const page of htmlPages) {
   }
   assert(dups.length === 0, `${page} has no duplicate IDs (found: ${dups.join(', ')})`);
   assert(html.includes('js/core/i18n.js'), `${page} loads i18n.js`);
-  if (page === 'index.html' || page === 'pharmacien.html' || page === 'medecin.html') {
+  if (page === 'index.html' || page === 'pharmacien.html' || page === 'medecin.html' || page === 'etablissement.html') {
     assert(!html.includes('js/shared/admin-portal.js'), `${page} defers admin-portal.js (lazy-loaded on demand only)`);
   } else {
     assert(html.includes('js/shared/admin-portal.js'), `${page} loads admin-portal.js`);
@@ -516,7 +516,7 @@ console.log('▶ Suite 8 : Rotation PWA, Anti-Coupure UI & Connexions Comptes (6
   docEls['btn-doc-logout'].click();
   assert(!docEls['doc-login-screen'].classList.contains('hidden') && docEls['doc-dashboard'].classList.contains('hidden'), 'Doctor logout keeps Connexion/Inscription screen visible');
 
-  // Test clic Labo Pasteur Santé + Déconnexion
+  // Test Espace Établissement : Connexion/Inscription + zéro démo 1-clic en prod + Déconnexion
   const facEls = {
     'fac-login-screen': makeEl('fac-login-screen', ['pa-screen']),
     'fac-dashboard': makeEl('fac-dashboard', ['hidden']),
@@ -529,22 +529,27 @@ console.log('▶ Suite 8 : Rotation PWA, Anti-Coupure UI & Connexions Comptes (6
     'toast': makeEl('toast'),
     'toast-message': makeEl('toast-message'),
   };
-  const demoFacBtn = makeEl('btn-demo-fac');
-  demoFacBtn.setAttribute('data-demo-fac', 'fac_cpc_dla');
+  const facTabLogin = makeEl('tab-fac-login', ['active']);
+  facTabLogin.setAttribute('data-fac-view', 'login');
+  facTabLogin.setAttribute('data-fac-tab', 'login');
+  const facTabReg = makeEl('tab-fac-reg');
+  facTabReg.setAttribute('data-fac-view', 'register');
+  facTabReg.setAttribute('data-fac-tab', 'register');
   const facCtx = makeSandbox();
   facCtx.scrollTo = () => {};
   facCtx.document.getElementById = (id) => facEls[id] || null;
-  facCtx.document.querySelectorAll = (sel) => (sel === '[data-demo-fac]' ? [demoFacBtn] : []);
+  facCtx.document.querySelectorAll = (sel) => (sel === '[data-fac-view]' || sel === '[data-fac-tab]' ? [facTabLogin, facTabReg] : []);
   vm.runInContext(fs.readFileSync(path.join(ROOT, 'js/etablissement/store.js'), 'utf8'), facCtx);
   vm.runInContext(fs.readFileSync(path.join(ROOT, 'js/etablissement/app.js'), 'utf8'), facCtx);
   facCtx.document.dispatchEvent(new facCtx.CustomEvent('DOMContentLoaded'));
-  demoFacBtn.click();
-  assert(facEls['fac-login-screen'].classList.contains('hidden') && facEls['fac-login-screen'].style.display === 'none', 'Clicking Labo Pasteur hides fac-login-screen completely');
-  assert(!facEls['fac-dashboard'].classList.contains('hidden'), 'Clicking Labo Pasteur opens fac-dashboard');
-  assert(facEls['fac-header-name'].textContent.length > 3, `Facility dashboard displays facility name ("${facEls['fac-header-name'].textContent}")`);
-  assert(facCtx.localStorage.getItem('pharmagarde_facility_session_v12') === null, 'Demo facility login uses sessionStorage only');
+  assert(!facEls['fac-login-screen'].classList.contains('hidden') && !facEls['fac-login-form'].classList.contains('hidden'), 'Facility opens cleanly on Login form');
+  facTabReg.click();
+  assert(!facEls['fac-register-form'].classList.contains('hidden') && facEls['fac-login-form'].classList.contains('hidden'), 'Clicking Inscription tab shows facility registration form');
+  facTabLogin.click();
+  assert(!facEls['fac-login-form'].classList.contains('hidden') && facEls['fac-register-form'].classList.contains('hidden'), 'Clicking Connexion tab shows facility login form');
+  assert(facCtx.FacilityStore.loadSession() === null, 'FacilityStore.loadSession() stays null without verified Supabase JWT session');
   facEls['btn-fac-logout'].click();
-  assert(!facEls['fac-login-screen'].classList.contains('hidden') && facEls['fac-dashboard'].classList.contains('hidden'), 'Facility logout returns immediately to Connexion/Inscription screen');
+  assert(!facEls['fac-login-screen'].classList.contains('hidden') && facEls['fac-dashboard'].classList.contains('hidden'), 'Facility logout keeps Connexion/Inscription screen visible');
 
   // Test clic Ubipharm Grossiste + Déconnexion
   const wsEls = {
@@ -583,10 +588,10 @@ console.log('▶ Suite 8 : Rotation PWA, Anti-Coupure UI & Connexions Comptes (6
 // ════════════════════════════════════════════════════════════════
 console.log('▶ Suite 9 : Audit Sécurité v19.0 (RLS SQL, CSPRNG, Edge Functions, CSP & SW)');
 {
-  // 1. Service Worker v24.0 : couverture 100% CSS + JS, allSettled, fallback HTML strict
+  // 1. Service Worker v25.0 : couverture 100% CSS + JS, allSettled, fallback HTML strict
   const swText = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
-  assert(swText.includes('Service Worker v24.0') && !swText.includes('Service Worker v6'), 'sw.js header version matches v24.0 (no stale v6 comment)');
-  assert(swText.includes("const CACHE_NAME = 'pharma-garde-v24.0'"), 'sw.js CACHE_NAME is pharma-garde-v24.0');
+  assert(swText.includes('Service Worker v25.0') && !swText.includes('Service Worker v6'), 'sw.js header version matches v25.0 (no stale v6 comment)');
+  assert(swText.includes("const CACHE_NAME = 'pharma-garde-v25.0'"), 'sw.js CACHE_NAME is pharma-garde-v25.0');
   assert(swText.includes('Promise.allSettled('), 'sw.js uses Promise.allSettled for resilient precaching');
   assert(swText.includes('isNavigation') && swText.includes('status: 503'), 'sw.js restricts /index.html offline fallback to HTML navigations only');
 
@@ -700,8 +705,7 @@ console.log('▶ Suite 10 : Durcissement Paiements, Payout Atomique, Labo FHIR, 
   const labHookTs = fs.readFileSync(path.join(ROOT, 'supabase/functions/lab-results-webhook/index.ts'), 'utf8');
   assert(labHookTs.includes('computeClinicalFlag(') && !labHookTs.includes('flag: "normal"\n      };'), 'lab-results-webhook computes real FHIR clinical flags');
   assert(!labHookTs.includes('"PHONE-"'), 'lab-results-webhook removes shared PHONE- pseudo-code');
-  assert(labHookTs.includes('patient_notified_at: resolvedUserId ? nowIso : null'), 'lab-results-webhook sets patient_notified_at only when patient resolved');
-  assert(labHookTs.includes('orderErr') && labHookTs.includes('dmpErr'), 'lab-results-webhook checks DB insert errors strictly');
+  assert(labHookTs.includes('server_publish_lab_result') && labHookTs.includes('pubErr'), 'lab-results-webhook delegates transactional DB/DMP insert to server_publish_lab_result and checks errors strictly');
 
   // 7. subscription-reminders : fail-closed strict + rejet rôle inconnu
   assert(remindersTs.includes('if (!isServiceRole && !isValidCronSecret)') && !remindersTs.includes("|| 'delegates'"), 'subscription-reminders is strictly fail-closed and rejects unknown roles');
@@ -1068,6 +1072,50 @@ console.log('▶ Suite 14 : Durcissement Espace Médecin v24.0 (SQL, Payout JWT,
   assert(!medHtml.includes('data-demo-doc=') && !/\sonclick\s*=/i.test(medHtml), 'medecin.html removes all demo doctor buttons and inline onclick attributes');
   assert(medHtml.includes('integrity="sha384-') && !medHtml.includes('html2pdf.bundle.min.js') && !medHtml.includes('admin-portal.js'), 'medecin.html uses SRI on Supabase JS and lazy-loads html2pdf & admin-portal');
   assert(medHtml.includes('id="doc-reg-cgu"') && medHtml.includes('id="doc-onmc-pending-banner"') && medHtml.includes('aria-live="polite"'), 'medecin.html includes ONMC CGU consent, pending verification banner & accessible toast');
+}
+
+// ════════════════════════════════════════════════════════════════
+// SUITE 15 — Audit Espace Labos & Hôpitaux : SQL v25, Webhook SIL/FHIR,
+//            Connecteur, Store, App & HTML (v25.0)
+// ════════════════════════════════════════════════════════════════
+console.log('▶ Suite 15 : Durcissement Espace Labos & Hôpitaux v25.0 (SQL, Webhook FHIR/HL7, SIL, Auth, XSS & UX)');
+{
+  // 1. Migration SQL v25
+  const sqlV25Path = path.join(ROOT, 'supabase/sql/supabase_schema_v25_facility_space_hardening.sql');
+  assert(fs.existsSync(sqlV25Path), 'SQL v25 facility space hardening migration exists');
+  const sqlV25 = fs.readFileSync(sqlV25Path, 'utf8');
+  assert(sqlV25.includes('CREATE TABLE IF NOT EXISTS public.facility_bookings') && sqlV25.includes('FUNCTION public.patient_book_facility_service'), 'SQL v25 creates facility_bookings table & patient_book_facility_service RPC');
+  assert(sqlV25.includes('DROP POLICY IF EXISTS "facilities_public_read"') && sqlV25.includes('FUNCTION public.get_public_facilities_directory'), 'SQL v25 removes public raw read on health_facilities and adds verified-only directory RPC');
+  assert(sqlV25.includes('FUNCTION public.server_publish_lab_result') && sqlV25.includes('FUNCTION public.facility_publish_lab_result'), 'SQL v25 creates transactional server_publish_lab_result & facility_publish_lab_result RPCs');
+
+  // 2. Edge Function lab-results-webhook
+  const labFnSrc = fs.readFileSync(path.join(ROOT, 'supabase/functions/lab-results-webhook/index.ts'), 'utf8');
+  assert(labFnSrc.includes('MAX_BODY_BYTES') && labFnSrc.includes('getCorsHeaders') && labFnSrc.includes('uninterpreted'), 'lab-results-webhook enforces 512KB limit, restricted CORS & safe qualitative/uninterpreted flags');
+  assert(labFnSrc.includes('json.resourceType === "Bundle"') && labFnSrc.includes('valueCodeableConcept') && !labFnSrc.includes('patient_notified:'), 'lab-results-webhook supports FHIR R4 Bundle/valueCodeableConcept and removes patient_code existence oracle');
+
+  // 3. Connecteur local SIL/SIH
+  const silSrc = fs.readFileSync(path.join(ROOT, 'connecteur/pharmagarde-sil-sih-connector.js'), 'utf8');
+  assert(silSrc.includes("urlObj.protocol !== 'https:'") && silSrc.includes('MAX_FILE_BYTES') && silSrc.includes('MAX_RESP_BYTES') && silSrc.includes('file.toLowerCase()'), 'SIL/SIH connector enforces HTTPS, file/response size caps & case-insensitive extensions');
+
+  // 4. js/etablissement/store.js, app.js & lab-results-module.js
+  const facStoreSrc = fs.readFileSync(path.join(ROOT, 'js/etablissement/store.js'), 'utf8');
+  const facStoreCode = facStoreSrc.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*/g, '');
+  assert(!facStoreCode.includes('async function hashPwd') && facStoreSrc.includes('verifyAuthSession') && facStoreSrc.includes("rpc('get_public_facilities_directory'") && facStoreSrc.includes("rpc('patient_book_facility_service'"), 'js/etablissement/store.js removes local password hash and uses secure facility RPCs');
+
+  const facAppSrc = fs.readFileSync(path.join(ROOT, 'js/etablissement/app.js'), 'utf8');
+  const facAppCode = facAppSrc.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*/g, '');
+  assert(!facAppCode.includes('function adminEnter') && !/\sonclick\s*=\s*["']/i.test(facAppCode) && facAppSrc.includes('PGLoadHtml2Pdf'), 'js/etablissement/app.js removes adminEnter, inline onclick & lazy-loads html2pdf');
+
+  const labModSrc = fs.readFileSync(path.join(ROOT, 'js/etablissement/lab-results-module.js'), 'utf8');
+  const labModCode = labModSrc.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*/g, '');
+  assert(!labModCode.includes('PG-PAT-237890') && !labModCode.includes('Marie Ngo Biyong') && !labModCode.includes('simulateIncomingSilPush'), 'lab-results-module.js removes hardcoded PG-PAT-237890, fake patient defaults & SIL simulator');
+  assert(!/\sonclick\s*=\s*["']/i.test(labModCode) && labModSrc.includes("rpc('facility_publish_lab_result'") && labModSrc.includes('X-Connector-Token') && labModSrc.includes('local_token'), 'lab-results-module.js removes inline onclick, uses transactional publish RPC & sends X-Connector-Token');
+
+  // 5. etablissement.html
+  const facHtml = fs.readFileSync(path.join(ROOT, 'etablissement.html'), 'utf8');
+  assert(!facHtml.includes('data-demo-fac=') && !/\sonclick\s*=/i.test(facHtml), 'etablissement.html removes all demo facility buttons and inline onclick attributes');
+  assert(facHtml.includes('integrity="sha384-') && !facHtml.includes('html2pdf.bundle.min.js') && !facHtml.includes('admin-portal.js'), 'etablissement.html uses SRI on Supabase JS and lazy-loads html2pdf & admin-portal');
+  assert(facHtml.includes('id="fac-reg-cgu"') && facHtml.includes('id="fac-minsante-pending-banner"') && facHtml.includes('SAMU 119') && facHtml.includes('aria-live="polite"'), 'etablissement.html includes MINSANTE CGU, pending banner, SAMU 119 notice & accessible toast');
 }
 
 console.log('\n════════════════════════════════════════════════════════════════');
