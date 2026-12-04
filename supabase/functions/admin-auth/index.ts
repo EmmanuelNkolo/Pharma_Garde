@@ -358,10 +358,234 @@ Deno.serve(async (req: Request) => {
       return jsonResp({ success: true }, 200);
     }
 
-    // Actions protégées par token signé Super-Admin vérifié & non révoqué
+    // Actions protégées par token signé Administrateur vérifié & non révoqué
     const caller = await verifyToken(String(body?.token || ""), tokenSecret, sb);
-    if (!caller || caller.role !== "super_admin") {
-      return jsonResp({ success: false, error: "Session Super-Administrateur valide requise." }, 401);
+    if (!caller || (caller.role !== "super_admin" && caller.role !== "moderator")) {
+      return jsonResp({ success: false, error: "Session Administrateur valide requise." }, 401);
+    }
+
+    const isSuperAdmin = caller.role === "super_admin";
+
+    // ── Actions d'administration & modération serveur (v27.0) ────────────────
+    if (action === "overview_kpis") {
+      const countOf = async (table: string, filterCol?: string, filterVal?: unknown) => {
+        let q = sb.from(table).select("id", { count: "exact", head: true });
+        if (filterCol !== undefined) q = q.eq(filterCol, filterVal);
+        const { count, error } = await q;
+        return error ? 0 : (count ?? 0);
+      };
+      const [
+        pharmacies,
+        pharmacies_guard,
+        requests,
+        responses,
+        reservations,
+        doctors,
+        facilities,
+        delegates,
+        wholesalers,
+        wholesaler_orders,
+        facility_bookings,
+        active_stock_alerts,
+        admins_active,
+      ] = await Promise.all([
+        countOf("pharmacies"),
+        countOf("pharmacies", "is_on_duty", true),
+        countOf("requests"),
+        countOf("responses"),
+        countOf("reservations"),
+        countOf("doctors"),
+        countOf("health_facilities"),
+        countOf("delegates"),
+        countOf("wholesalers"),
+        countOf("wholesaler_orders"),
+        countOf("facility_bookings"),
+        countOf("stock_alerts", "is_resolved", false),
+        countOf("platform_admins", "is_active", true),
+      ]);
+      return jsonResp({
+        success: true,
+        kpis: {
+          pharmacies,
+          pharmacies_guard,
+          requests,
+          responses,
+          reservations,
+          doctors,
+          facilities,
+          delegates,
+          wholesalers,
+          wholesaler_orders,
+          facility_bookings,
+          active_stock_alerts,
+          admins_active,
+        },
+      }, 200);
+    }
+
+    if (action === "list_actors") {
+      const [ph, doc, fac, del, ws] = await Promise.all([
+        sb.from("pharmacies")
+          .select("id, name, city, quarter, license_number, phone, status, is_open, is_on_duty, lat, lng, verification_status, subscription_status, subscription_expires_at, created_at")
+          .order("created_at", { ascending: false })
+          .limit(100),
+        sb.from("doctors")
+          .select("id, title, full_name, specialty, onmc_number, city, phone, verification_status, subscription_status, subscription_expires_at, created_at")
+          .order("created_at", { ascending: false })
+          .limit(100),
+        sb.from("health_facilities")
+          .select("id, name, facility_type, license_number, city, quarter, phone, verification_status, subscription_status, subscription_expires_at, created_at")
+          .order("created_at", { ascending: false })
+          .limit(100),
+        sb.from("delegates")
+          .select("id, first_name, last_name, pro_card_number, city, phone, is_verified, verification_status, subscription_status, subscription_expires_at, created_at")
+          .order("created_at", { ascending: false })
+          .limit(100),
+        sb.from("wholesalers")
+          .select("id, company_name, city, quarter, license_number, phone, is_verified, verification_status, subscription_status, subscription_expires_at, created_at")
+          .order("created_at", { ascending: false })
+          .limit(100),
+      ]);
+      return jsonResp({
+        success: true,
+        actors: {
+          pharmacies: ph.data || [],
+          doctors: doc.data || [],
+          facilities: fac.data || [],
+          delegates: del.data || [],
+          wholesalers: ws.data || [],
+        },
+      }, 200);
+    }
+
+    if (action === "verify_actor") {
+      const role = String(body?.role || "").trim().toLowerCase();
+      const actorId = String(body?.id || "").trim();
+      const newStatus = String(body?.status || "").trim().toLowerCase();
+      const actorName = String(body?.name || actorId).slice(0, 120);
+      const tableMap: Record<string, string> = {
+        pharmacy: "pharmacies",
+        doctor: "doctors",
+        facility: "health_facilities",
+        delegate: "delegates",
+        wholesaler: "wholesalers",
+      };
+      if (!tableMap[role] || !actorId || !["verified", "pending", "rejected"].includes(newStatus)) {
+        return jsonResp({ success: false, error: "Paramètres de vérification invalides." }, 400);
+      }
+      const patch: Record<string, unknown> = {
+        verification_status: newStatus,
+        verified_at: newStatus === "verified" ? new Date().toISOString() : null,
+        verified_by: String(caller.email),
+      };
+      if (role === "delegate" || role === "wholesaler") {
+        patch.is_verified = newStatus === "verified";
+      }
+      const { data: updated, error } = await sb
+        .from(tableMap[role])
+        .update(patch)
+        .eq("id", actorId)
+        .select("id, verification_status")
+        .maybeSingle();
+      if (error) {
+        return jsonResp({ success: false, error: "Mise à jour vérification refusée : " + error.message }, 500);
+      }
+      if (!updated) {
+        return jsonResp({ success: false, error: "Acteur introuvable en base." }, 404);
+      }
+      await sb.from("admin_audit_logs").insert([{
+        admin_email: String(caller.email),
+        space: String(body?.space || "admin").slice(0, 40),
+        action: "ONCP_ONMC_VERIFICATION",
+        details: `${role} ${actorName} (${actorId}) -> ${newStatus}`,
+      }]);
+      return jsonResp({ success: true, actor: updated }, 200);
+    }
+
+    if (action === "moderate_pharmacy") {
+      const pid = String(body?.pharmacy_id || "").trim();
+      const st = String(body?.status || "").trim().toLowerCase();
+      if (!pid || !["open", "guard", "closed"].includes(st)) {
+        return jsonResp({ success: false, error: "Identifiant officine ou statut invalide (open/guard/closed)." }, 400);
+      }
+      const { data: updated, error } = await sb
+        .from("pharmacies")
+        .update({ status: st, is_open: st !== "closed", is_on_duty: st === "guard" })
+        .eq("id", pid)
+        .select("id, name, status, is_open, is_on_duty")
+        .maybeSingle();
+      if (error) {
+        return jsonResp({ success: false, error: "Erreur mise à jour officine : " + error.message }, 500);
+      }
+      if (!updated) {
+        return jsonResp({ success: false, error: "Officine introuvable." }, 404);
+      }
+      await sb.from("admin_audit_logs").insert([{
+        admin_email: String(caller.email),
+        space: String(body?.space || "admin").slice(0, 40),
+        action: "ADMIN_PHARMACY_STATUS",
+        details: `${updated.name || pid} (${pid}) -> ${st}`,
+      }]);
+      return jsonResp({ success: true, pharmacy: updated }, 200);
+    }
+
+    if (action === "list_audit_logs") {
+      const limit = Math.min(Math.max(Number(body?.limit) || 100, 10), 200);
+      const { data, error } = await sb
+        .from("admin_audit_logs")
+        .select("id, admin_email, space, action, details, created_at")
+        .order("created_at", { ascending: false })
+        .limit(limit);
+      if (error) {
+        return jsonResp({ success: false, error: "Impossible de charger le journal d'audit." }, 500);
+      }
+      return jsonResp({ success: true, logs: data || [] }, 200);
+    }
+
+    // Actions réservées strictement au rôle `super_admin`
+    if (!isSuperAdmin) {
+      return jsonResp({ success: false, error: "Privilège Super-Administrateur requis pour cette action." }, 403);
+    }
+
+    if (action === "grant_subscription") {
+      const role = String(body?.role || "").trim().toLowerCase();
+      const actorId = String(body?.actor_id || "").trim();
+      const days = Math.min(Math.max(Number(body?.days) || 365, 1), 730);
+      const plan = days >= 300 ? "annual" : (days >= 80 ? "quarterly" : "monthly");
+      const tableMap: Record<string, string> = {
+        pharmacy: "pharmacies",
+        doctor: "doctors",
+        facility: "health_facilities",
+        delegate: "delegates",
+        wholesaler: "wholesalers",
+      };
+      if (!tableMap[role] || !actorId) {
+        return jsonResp({ success: false, error: "Rôle et identifiant du compte cible requis." }, 400);
+      }
+      const expiresIso = new Date(Date.now() + days * 24 * 3600 * 1000).toISOString();
+      const { data: updated, error } = await sb
+        .from(tableMap[role])
+        .update({
+          subscription_status: "active",
+          subscription_plan: plan,
+          subscription_expires_at: expiresIso,
+        })
+        .eq("id", actorId)
+        .select("id, subscription_status, subscription_plan, subscription_expires_at")
+        .maybeSingle();
+      if (error) {
+        return jsonResp({ success: false, error: "Erreur attribution licence : " + error.message }, 500);
+      }
+      if (!updated) {
+        return jsonResp({ success: false, error: "Compte cible introuvable." }, 404);
+      }
+      await sb.from("admin_audit_logs").insert([{
+        admin_email: String(caller.email),
+        space: String(body?.space || "admin").slice(0, 40),
+        action: "ADMIN_GRANT_SUBSCRIPTION",
+        details: `${role} ${actorId} -> ${plan} (+${days}j jusqu'au ${expiresIso.slice(0, 10)})`,
+      }]);
+      return jsonResp({ success: true, subscription: updated }, 200);
     }
 
     if (action === "list_admins") {
