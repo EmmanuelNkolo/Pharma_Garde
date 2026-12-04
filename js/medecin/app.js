@@ -638,6 +638,9 @@
     updateHeader();
     if (window.PGSubscription && currentDoctor) {
       PGSubscription.syncWithSupabase(currentDoctor, 'doctor').then(() => updateHeader()).catch(() => {});
+      if (typeof PGSubscription.subscribeToReminders === 'function') {
+        PGSubscription.subscribeToReminders(currentDoctor, 'doctor', 'doc-reminder-banner');
+      }
     }
     if (currentDoctor && typeof MedecinStore.syncConsultations === 'function') {
       Promise.allSettled([
@@ -664,9 +667,15 @@
               }
             } else if (activeTab === 'prescriptions') {
               renderPrescriptionsPanel();
+            } else if (activeTab === 'schedule' && evt && evt.type === 'appointment') {
+              renderSchedulePanel();
             }
-            if (evt && evt.type === 'consultation') {
-              toast('🔔 Nouvelle requête de téléconsultation reçue !', 'info');
+            if (evt && evt.type === 'consultation' && evt.eventType === 'INSERT') {
+              toast('🔔 Nouvelle requête de téléconsultation payée reçue !', 'success');
+            } else if (evt && evt.type === 'appointment' && evt.eventType === 'INSERT') {
+              toast('📅 Nouvelle demande de rendez-vous patient reçue !', 'info');
+            } else if (evt && evt.type === 'message' && evt.senderRole === 'patient' && activeTab !== 'consults') {
+              toast('💬 Nouveau message d\'un patient en téléconsultation !', 'info');
             }
           }
         });

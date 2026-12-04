@@ -300,18 +300,44 @@
       await syncPeerExchangesOnly();
     } catch (e) {}
 
-    if (!peerRtChannel && typeof window.supabase.channel === 'function') {
-      try {
-        peerRtChannel = window.supabase
-          .channel('pg_peer_exchanges_live')
-          .on('postgres_changes', { event: '*', schema: 'public', table: 'pharmacy_peer_exchanges' }, async () => {
-            await syncPeerExchangesOnly();
-            const host = document.getElementById('subpanel-mgmt-expiry');
-            if (host && host.style.display !== 'none') renderExpiryListsOnly();
-          })
-          .subscribe();
-      } catch (e) {}
-    }
+    initPeerRealtime();
+  }
+
+  function initPeerRealtime() {
+    if (peerRtChannel || !window.supabase || typeof window.supabase.channel !== 'function') return;
+    try {
+      peerRtChannel = window.supabase
+        .channel('pg_peer_exchanges_live')
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'pharmacy_peer_exchanges' }, async (payload) => {
+          await syncPeerExchangesOnly();
+          const host = document.getElementById('subpanel-mgmt-expiry');
+          if (host && host.style.display !== 'none') renderExpiryListsOnly();
+
+          const row = payload && payload.new;
+          const myPh = currentPharm();
+          if (payload && payload.eventType === 'INSERT' && row && myPh && String(row.pharmacy_id) !== String(myPh.id)) {
+            if (row.exchange_type === 'urgent_need') {
+              const title = `🆘 Entraide Confraternelle : ${row.product_name || 'Dépannage urgent'}`;
+              const desc = `${row.pharmacy_name || 'Une officine'} (${row.city || 'Cameroun'}) recherche en urgence (${row.quantity || 1} u.)`;
+              notify(title + ' — ' + desc, 'warning');
+              if (window.PharmDash && typeof window.PharmDash.pushNotification === 'function') {
+                window.PharmDash.pushNotification({
+                  type: 'stock',
+                  title,
+                  desc,
+                  space: 'management',
+                  subtab: 'expiry',
+                  targetId: 'subpanel-mgmt-expiry'
+                });
+              }
+              if (window.PGNotify && typeof window.PGNotify.alert === 'function') {
+                window.PGNotify.alert(title, { body: desc, tag: 'pg_peer_' + (row.id || Date.now()), url: '/pharmacien.html', critical: true });
+              }
+            }
+          }
+        })
+        .subscribe();
+    } catch (e) {}
   }
 
   async function addExpiryBatch() {
@@ -653,6 +679,7 @@
   window.PGPharmacyPro = {
     switchMgmtProTab,
     syncFromSupabase,
+    initPeerRealtime,
     addGuardSlot,
     deleteGuardSlot,
     exportGuardCSV,

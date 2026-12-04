@@ -1225,13 +1225,16 @@
       .channel(channelName)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'medical_consultations' }, async (payload) => {
         await syncConsultations(o.doctorId);
-        onUpdate({ type: 'consultation' });
-        if (window.PGNotify && payload && payload.eventType === 'INSERT' && o.doctorId) {
+        const evType = (payload && payload.eventType) || 'UPDATE';
+        onUpdate({ type: 'consultation', eventType: evType });
+        if (window.PGNotify && evType === 'INSERT' && o.doctorId) {
           const row = payload.new || {};
-          PGNotify.notify('🩺 Nouvelle téléconsultation payée !', {
-            body: `${row.patient_alias || 'Un patient'} attend votre prise en charge médicale.`,
+          const fn = typeof PGNotify.alert === 'function' ? PGNotify.alert : PGNotify.notify;
+          fn('🩺 Nouvelle téléconsultation payée !', {
+            body: `${row.patient_alias || 'Un patient'} attend votre prise en charge médicale (+2 500 FCFA).`,
             tag: 'pg_consult_' + (row.id || Date.now()),
-            url: '/medecin.html'
+            url: '/medecin.html',
+            critical: true
           });
         }
       })
@@ -1239,11 +1242,12 @@
         const row = payload && payload.new;
         if (row && row.consultation_id) {
           await syncMessages(row.consultation_id);
-          onUpdate({ type: 'message', consultationId: row.consultation_id });
+          onUpdate({ type: 'message', consultationId: row.consultation_id, senderRole: row.sender_role });
           if (window.PGNotify) {
             const isDocPage = !!o.doctorId;
             if ((isDocPage && row.sender_role === 'patient') || (!isDocPage && row.sender_role === 'doctor')) {
-              PGNotify.notify(isDocPage ? '💬 Nouveau message patient' : '🩺 Réponse de votre médecin', {
+              const fn = typeof PGNotify.alert === 'function' ? PGNotify.alert : PGNotify.notify;
+              fn(isDocPage ? '💬 Nouveau message patient' : '🩺 Réponse de votre médecin', {
                 body: 'Nouveau message en téléconsultation sécurisée.',
                 tag: 'pg_msg_' + row.consultation_id,
                 url: isDocPage ? '/medecin.html' : '/index.html'
@@ -1257,11 +1261,30 @@
         onUpdate({ type: 'prescription' });
         if (window.PGNotify && !o.doctorId) {
           const rx = (payload && payload.new) || {};
-          PGNotify.notify('📄 Ordonnance signée disponible !', {
+          const fn = typeof PGNotify.alert === 'function' ? PGNotify.alert : PGNotify.notify;
+          fn('📄 Ordonnance signée disponible !', {
             body: `${rx.doctor_name || 'Votre médecin'} a déposé votre ordonnance numérique (${rx.rx_code || 'ONMC'}).`,
             tag: 'pg_rx_' + (rx.id || Date.now()),
             url: '/index.html',
             force: true
+          });
+        }
+      })
+      .on('postgres_changes', Object.assign(
+        { event: '*', schema: 'public', table: 'doctor_appointments' },
+        o.doctorId ? { filter: 'doctor_id=eq.' + o.doctorId } : {}
+      ), async (payload) => {
+        if (o.doctorId) await syncAppointments(o.doctorId);
+        else await syncPatientAppointments();
+        const evType = (payload && payload.eventType) || 'UPDATE';
+        onUpdate({ type: 'appointment', eventType: evType });
+        if (window.PGNotify && evType === 'INSERT' && o.doctorId) {
+          const ap = (payload && payload.new) || {};
+          const fn = typeof PGNotify.alert === 'function' ? PGNotify.alert : PGNotify.notify;
+          fn('📅 Nouveau rendez-vous médical', {
+            body: `${ap.patient_name || 'Un patient'} sollicite un RDV (${ap.mode === 'cabinet' ? 'cabinet' : 'téléconsultation'}).`,
+            tag: 'pg_appt_' + (ap.id || Date.now()),
+            url: '/medecin.html'
           });
         }
       })

@@ -1142,6 +1142,9 @@
       } catch (e) {}
       delegateChatChannel = null;
     }
+    if (window.PGSubscription && typeof window.PGSubscription.unsubscribeReminders === 'function') {
+      window.PGSubscription.unsubscribeReminders();
+    }
   }
 
   function destroyCharts() {
@@ -1275,10 +1278,13 @@
       updateDelegateProfileUI();
     }
 
-    // Abonnement Pro : badge Header & rappels J-7 / J-3 / J-1
+    // Abonnement Pro : badge Header & rappels J-7 / J-3 / J-1 (dont Broadcast serveur)
     if (window.PGSubscription) {
       window.PGSubscription.renderHeaderBadge('delegate-sub-badge-slot', currentDelegate, 'delegate');
       window.PGSubscription.checkAndShowReminders(currentDelegate, 'delegate', 'delegate-reminder-banner');
+      if (typeof window.PGSubscription.subscribeToReminders === 'function' && currentDelegate) {
+        window.PGSubscription.subscribeToReminders(currentDelegate, 'delegate', 'delegate-reminder-banner');
+      }
       if (currentDelegate) {
         window.PGSubscription.syncWithSupabase(currentDelegate, 'delegate').then(() => {
           window.PGSubscription.renderHeaderBadge('delegate-sub-badge-slot', currentDelegate, 'delegate');
@@ -3213,8 +3219,12 @@
         if (!belongsToMe) return;
         loadStats();
         const status = payload.new.status;
-        if (status === 'interested') showToast('Une pharmacie est intéressée par votre promotion !', 'success');
-        else if (status === 'read') showToast('Une pharmacie a consulté votre promotion.', 'info');
+        if (status === 'interested') {
+          showToast('✅ Une pharmacie est intéressée par votre promotion !', 'success');
+          if (window.PGNotify && PGNotify.alert) PGNotify.alert('🎁 Officine intéressée !', { body: 'Une pharmacie a marqué son intérêt pour votre offre.', tag: 'pg_del_promo_' + payload.new.id, url: '/delegue.html' });
+        } else if (status === 'read') {
+          showToast('Une pharmacie a consulté votre promotion.', 'info');
+        }
       })
       .on('postgres_changes', {
         event: 'UPDATE', schema: 'public', table: 'visit_requests',
@@ -3222,9 +3232,53 @@
       }, (payload) => {
         loadStats();
         const status = payload && payload.new ? payload.new.status : '';
-        if (status === 'confirmed') showToast('✅ Votre demande de visite a été confirmée !', 'success');
-        else if (status === 'rescheduled') showToast('🔄 Une pharmacie a proposé une nouvelle date pour votre visite.', 'info');
-        else if (status === 'cancelled') showToast('❌ Votre demande de visite a été refusée.', 'error');
+        if (status === 'confirmed') {
+          showToast('✅ Votre demande de visite a été confirmée !', 'success');
+          if (window.PGNotify && PGNotify.alert) PGNotify.alert('✅ Visite confirmée', { body: 'Une officine a validé votre rendez-vous de visite.', tag: 'pg_del_visit_' + (payload.new.id || Date.now()), url: '/delegue.html' });
+        } else if (status === 'rescheduled') {
+          showToast('🔄 Une pharmacie a proposé une nouvelle date pour votre visite.', 'info');
+          if (window.PGNotify && PGNotify.alert) PGNotify.alert('🔄 Nouvelle date proposée', { body: 'Consultez votre agenda de visites officines.', tag: 'pg_del_visit_' + (payload.new.id || Date.now()), url: '/delegue.html' });
+        } else if (status === 'cancelled') {
+          showToast('❌ Votre demande de visite a été refusée.', 'error');
+        }
+      })
+      .on('postgres_changes', {
+        event: '*', schema: 'public', table: 'stock_alerts'
+      }, (payload) => {
+        loadStockAlerts();
+        if (payload && payload.eventType === 'INSERT' && payload.new && !payload.new.is_resolved) {
+          const a = payload.new;
+          const isCrit = a.urgency === 'critical';
+          const title = isCrit ? `🚨 Rupture CRITIQUE : ${a.product_name || 'Produit'}` : `⚠️ Alerte Rupture : ${a.product_name || 'Produit'}`;
+          showToast(title, isCrit ? 'error' : 'warning');
+          if (window.PGNotify && PGNotify.alert) {
+            PGNotify.alert(title, {
+              body: a.message || 'Une officine de votre secteur signale une rupture de stock.',
+              tag: 'pg_del_alert_' + (a.id || Date.now()),
+              url: '/delegue.html',
+              critical: isCrit
+            });
+          }
+        }
+      })
+      .on('postgres_changes', {
+        event: 'INSERT', schema: 'public', table: 'wholesaler_campaigns'
+      }, (payload) => {
+        const c = (payload && payload.new) || {};
+        const aud = String(c.target_audience || 'both').toLowerCase();
+        if (aud !== 'delegates' && aud !== 'both') return;
+        loadDelegateWholesalers();
+        const isUrg = c.offer_type === 'urgence' || c.campaign_type === 'rupture';
+        const title = isUrg ? `🚨 Urgence dotation grossiste : ${c.title || 'Stock bas'}` : `🏭 Nouvelle offre grossiste : ${c.title || 'Campagne B2B'}`;
+        showToast(title, isUrg ? 'warning' : 'info');
+        if (window.PGNotify && PGNotify.alert) {
+          PGNotify.alert(title, {
+            body: String(c.description || '').slice(0, 110),
+            tag: 'pg_del_camp_' + (c.id || Date.now()),
+            url: '/delegue.html',
+            critical: isUrg
+          });
+        }
       })
       .subscribe();
 
@@ -3234,6 +3288,13 @@
         if (typeof PGConnect.handleIncoming === 'function') PGConnect.handleIncoming(payload);
         if (payload && payload.eventType === 'INSERT' && payload.new && payload.new.sender_role !== 'delegate') {
           showToast('💬 Nouveau message d\'une officine partenaire !', 'info');
+          if (window.PGNotify && PGNotify.alert) {
+            PGNotify.alert('💬 Nouveau message officine', {
+              body: String(payload.new.body || 'Message direct reçu.').slice(0, 110),
+              tag: 'pg_del_dm_' + (payload.new.id || Date.now()),
+              url: '/delegue.html'
+            });
+          }
         }
       });
     }

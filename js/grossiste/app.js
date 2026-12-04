@@ -503,13 +503,19 @@
       } catch (e) {}
       wholesalerRealtimeChannel = null;
     }
+    if (window.PGSubscription && typeof window.PGSubscription.unsubscribeReminders === 'function') {
+      window.PGSubscription.unsubscribeReminders();
+    }
   }
 
   function subscribeToWholesalerUpdates() {
     if (!currentWholesaler || !currentWholesaler.id || !window.supabase || typeof window.supabase.channel !== 'function') return;
     unsubscribeRealtime();
+    if (window.PGSubscription && typeof window.PGSubscription.subscribeToReminders === 'function') {
+      window.PGSubscription.subscribeToReminders(currentWholesaler, 'wholesaler', 'grossiste-reminder-banner');
+    }
     wholesalerRealtimeChannel = window.supabase
-      .channel('wholesaler_orders_' + currentWholesaler.id)
+      .channel('wholesaler_live_' + currentWholesaler.id)
       .on('postgres_changes', {
         event: '*',
         schema: 'public',
@@ -521,7 +527,43 @@
           window.GrossisteOrders.renderOrdersList();
           refreshAllKpis();
           if (payload && payload.eventType === 'INSERT') {
-            toast('🛒 Nouvelle commande B2B reçue d\'une officine !', 'success');
+            const ord = payload.new || {};
+            const isCrit = ord.delivery_urgency === 'critical' || ord.urgency === 'critical';
+            const title = isCrit ? '🚨 Commande B2B URGENTE reçue !' : '🛒 Nouvelle commande B2B reçue d\'une officine !';
+            toast(title, isCrit ? 'error' : 'success');
+            if (window.PGNotify && PGNotify.alert) {
+              PGNotify.alert(title, {
+                body: `${ord.pharmacy_name || 'Officine'} · ${Number(ord.total_amount || 0).toLocaleString('fr-FR')} FCFA HT`,
+                tag: 'pg_ws_ord_' + (ord.id || Date.now()),
+                url: '/grossiste.html',
+                critical: isCrit
+              });
+            }
+          }
+        }
+      })
+      .on('postgres_changes', {
+        event: '*',
+        schema: 'public',
+        table: 'stock_alerts'
+      }, async (payload) => {
+        if (window.GrossisteCampaigns) {
+          await window.GrossisteCampaigns.syncWithSupabase(currentWholesaler.id);
+          window.GrossisteCampaigns.renderCampaignsAndAlerts();
+          refreshAllKpis();
+        }
+        if (payload && payload.eventType === 'INSERT' && payload.new && !payload.new.is_resolved) {
+          const a = payload.new;
+          const isCrit = a.urgency === 'critical';
+          const title = isCrit ? `🚨 Rupture CRITIQUE officine : ${a.product_name || 'Produit'}` : `⚠️ Alerte Rupture officine : ${a.product_name || 'Produit'}`;
+          toast(title, isCrit ? 'error' : 'warning');
+          if (window.PGNotify && PGNotify.alert) {
+            PGNotify.alert(title, {
+              body: a.message || 'Une pharmacie signale une rupture de stock — réapprovisionnement demandé.',
+              tag: 'pg_ws_alert_' + (a.id || Date.now()),
+              url: '/grossiste.html',
+              critical: isCrit
+            });
           }
         }
       })

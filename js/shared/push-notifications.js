@@ -188,6 +188,87 @@
     }
   }
 
+  let flashTimer = null;
+  let originalTitle = null;
+  let flashBound = false;
+
+  function stopTitleFlash() {
+    if (flashTimer) { clearInterval(flashTimer); flashTimer = null; }
+    if (originalTitle !== null && typeof document !== 'undefined') {
+      document.title = originalTitle;
+      originalTitle = null;
+    }
+  }
+
+  function startTitleFlash(label) {
+    if (typeof document === 'undefined' || !document.hidden) return;
+    if (!flashBound) {
+      flashBound = true;
+      document.addEventListener('visibilitychange', () => {
+        if (!document.hidden) stopTitleFlash();
+      });
+    }
+    if (originalTitle === null) originalTitle = document.title;
+    if (flashTimer) { clearInterval(flashTimer); flashTimer = null; }
+    let toggle = false;
+    const msg = '🔔 ' + String(label || 'Alerte Pharma-Garde');
+    flashTimer = setInterval(() => {
+      if (!document.hidden) { stopTitleFlash(); return; }
+      toggle = !toggle;
+      document.title = toggle ? msg : (originalTitle || 'Pharma-Garde');
+    }, 1100);
+  }
+
+  function playAlertTone(kind) {
+    try {
+      if (window.PG && typeof window.PG.sound === 'function') {
+        window.PG.sound(kind === 'critical' ? 'alert' : (kind || 'ping'));
+        return;
+      }
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      const ctx = new AC();
+      const freqs = kind === 'critical' ? [880, 1175, 880, 1175] : [660, 880];
+      freqs.forEach((f, idx) => {
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = kind === 'critical' ? 'triangle' : 'sine';
+        osc.frequency.value = f;
+        g.gain.setValueAtTime(0.001, ctx.currentTime + idx * 0.14);
+        g.gain.exponentialRampToValueAtTime(0.18, ctx.currentTime + idx * 0.14 + 0.02);
+        g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + idx * 0.14 + 0.12);
+        osc.connect(g);
+        g.connect(ctx.destination);
+        osc.start(ctx.currentTime + idx * 0.14);
+        osc.stop(ctx.currentTime + idx * 0.14 + 0.13);
+      });
+    } catch (e) {}
+  }
+
+  /**
+   * Alerte unifiée temps réel (son + vibration + clignotement titre + notification OS).
+   * @param {string} title
+   * @param {object} opts - { body, tag, url, force, sound, critical, vibrate, flashTitle }
+   */
+  async function alert(title, opts) {
+    const o = opts || {};
+    const isCritical = Boolean(o.critical);
+    if (o.sound !== false) {
+      playAlertTone(isCritical ? 'critical' : (typeof o.sound === 'string' ? o.sound : 'ping'));
+    }
+    try {
+      if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+        navigator.vibrate(Array.isArray(o.vibrate) ? o.vibrate : (isCritical ? [260, 90, 260, 90, 260] : [160, 70, 160]));
+      }
+    } catch (e) {}
+    if (o.flashTitle !== false) {
+      startTitleFlash(o.flashTitle || title);
+    }
+    return notify(title, Object.assign({}, o, {
+      force: o.force === true || isCritical
+    }));
+  }
+
   window.PGNotify = {
     isSupported,
     getPermission,
@@ -195,6 +276,8 @@
     setMuted,
     requestPermission,
     notify,
+    alert,
+    stopTitleFlash,
     renderOptInPill,
     refreshPills
   };

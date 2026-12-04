@@ -697,21 +697,40 @@
     } catch (e) { }
   }
 
+  function hasCriticalLabFlag(rec) {
+    const params = rec && rec.content_json && Array.isArray(rec.content_json.parameters) ? rec.content_json.parameters : [];
+    return params.some((p) => /critical/i.test(String((p && p.flag) || '')));
+  }
+
   function notifyNewResultAlert(rec) {
-    const msg = `🔔 Résultat disponible (${rec.issuer_name}) : ${rec.title}`;
-    if (window.App && typeof App.showToast === 'function') App.showToast(msg, 'success');
-    else if (window.PG && typeof PG.toast === 'function') PG.toast(msg, 'success');
-    if (window.PGNotify && typeof PGNotify.notify === 'function') {
-      PGNotify.notify('🧪 Résultat Médical Disponible — Carnet DMP', {
-        body: `${rec.issuer_name} a déposé "${rec.title}" dans votre Carnet Médical sécurisé.`,
+    const isCritical = hasCriticalLabFlag(rec);
+    const msg = isCritical
+      ? `🚨 ALERTE RÉSULTAT CRITIQUE (${rec.issuer_name}) : ${rec.title} — Contactez rapidement un médecin ou les urgences (SAMU 119).`
+      : `🔔 Résultat disponible (${rec.issuer_name}) : ${rec.title}`;
+    const toastType = isCritical ? 'error' : 'success';
+    if (window.App && typeof App.showToast === 'function') App.showToast(msg, toastType);
+    else if (window.PG && typeof PG.toast === 'function') PG.toast(msg, toastType);
+
+    const notifTitle = isCritical
+      ? '🚨 RÉSULTAT MÉDICAL CRITIQUE — Carnet DMP'
+      : '🧪 Résultat Médical Disponible — Carnet DMP';
+    const notifBody = isCritical
+      ? `${rec.issuer_name} a signalé une valeur critique sur "${rec.title}". Consultez votre Carnet et contactez un médecin sans délai.`
+      : `${rec.issuer_name} a déposé "${rec.title}" dans votre Carnet Médical sécurisé.`;
+
+    if (window.PGNotify && (typeof PGNotify.alert === 'function' || typeof PGNotify.notify === 'function')) {
+      const fn = typeof PGNotify.alert === 'function' ? PGNotify.alert : PGNotify.notify;
+      fn(notifTitle, {
+        body: notifBody,
         tag: 'pg_dmp_' + (rec.id || Date.now()),
         url: '/index.html',
-        force: true
+        force: true,
+        critical: isCritical
       });
     } else if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
       try {
-        new Notification('Pharma-Garde — Résultat Médical Disponible', {
-          body: `${rec.issuer_name} a déposé "${rec.title}" dans votre Carnet Médical sécurisé.`,
+        new Notification(notifTitle, {
+          body: notifBody,
           icon: 'icon-192.png'
         });
       } catch (e) { }

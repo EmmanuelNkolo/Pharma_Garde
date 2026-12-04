@@ -241,6 +241,7 @@
     });
 
     document.getElementById('btn-fac-logout')?.addEventListener('click', () => {
+      unsubscribeFacilityRealtime();
       currentFacility = null;
       if (window.PGLabManager && typeof PGLabManager.resetState === 'function') {
         PGLabManager.resetState();
@@ -328,6 +329,83 @@
     }
   }
 
+  let facilityRealtimeChannel = null;
+
+  function unsubscribeFacilityRealtime() {
+    if (facilityRealtimeChannel) {
+      try {
+        if (window.supabase && typeof window.supabase.removeChannel === 'function') {
+          window.supabase.removeChannel(facilityRealtimeChannel);
+        }
+      } catch (e) {}
+      facilityRealtimeChannel = null;
+    }
+    if (window.PGSubscription && typeof window.PGSubscription.unsubscribeReminders === 'function') {
+      window.PGSubscription.unsubscribeReminders();
+    }
+  }
+
+  function subscribeFacilityRealtime() {
+    if (!currentFacility || !currentFacility.id || !window.supabase || typeof window.supabase.channel !== 'function') return;
+    unsubscribeFacilityRealtime();
+    if (window.PGSubscription && typeof window.PGSubscription.subscribeToReminders === 'function') {
+      window.PGSubscription.subscribeToReminders(currentFacility, 'facility', 'fac-reminder-banner');
+    }
+    try {
+      facilityRealtimeChannel = window.supabase
+        .channel('facility_live_' + currentFacility.id)
+        .on('postgres_changes', {
+          event: '*',
+          schema: 'public',
+          table: 'facility_bookings',
+          filter: 'facility_id=eq.' + currentFacility.id
+        }, async (payload) => {
+          if (typeof FacilityStore.syncBookings === 'function') {
+            await FacilityStore.syncBookings(currentFacility.id).catch(() => {});
+          }
+          if (activeTab === 'bookings') renderBookingsPanel();
+          if (payload && payload.eventType === 'INSERT' && payload.new) {
+            const b = payload.new;
+            const title = `🧪 Nouvelle réservation : ${b.service_name || 'Examen'}`;
+            const body = `${b.patient_name || 'Patient'}${b.home_sampling ? ' (🏠 Prélèvement à domicile)' : ''}`;
+            toast(title + ' — ' + body, 'success');
+            if (window.PGNotify && PGNotify.alert) {
+              PGNotify.alert(title, {
+                body,
+                tag: 'pg_fac_bk_' + (b.id || Date.now()),
+                url: '/etablissement.html',
+                critical: Boolean(b.home_sampling)
+              });
+            }
+          }
+        })
+        .on('postgres_changes', {
+          event: '*',
+          schema: 'public',
+          table: 'lab_analysis_orders',
+          filter: 'facility_id=eq.' + currentFacility.id
+        }, async (payload) => {
+          if (window.PGLabManager && typeof PGLabManager.syncOrdersFromCloud === 'function') {
+            await PGLabManager.syncOrdersFromCloud(currentFacility).catch(() => {});
+            if (activeTab === 'analyses') PGLabManager.renderAnalysesPanel(document.getElementById('fpanel-analyses'), currentFacility);
+          }
+          if (payload && payload.eventType === 'INSERT' && payload.new && payload.new.source_system && payload.new.source_system !== 'web_portal') {
+            const o = payload.new;
+            const title = `🔬 Résultat SIL/SIH reçu : ${o.order_code || o.exam_name}`;
+            toast(title, 'info');
+            if (window.PGNotify && PGNotify.alert) {
+              PGNotify.alert(title, {
+                body: `${o.patient_name || 'Patient'} — ${o.exam_name || 'Analyse'}`,
+                tag: 'pg_lab_sil_' + (o.id || Date.now()),
+                url: '/etablissement.html'
+              });
+            }
+          }
+        })
+        .subscribe();
+    } catch (e) {}
+  }
+
   function showDashboard() {
     const loginScreen = document.getElementById('fac-login-screen');
     const dash = document.getElementById('fac-dashboard');
@@ -349,6 +427,7 @@
         if (activeTab === 'bookings') renderBookingsPanel();
       }).catch(() => {});
     }
+    subscribeFacilityRealtime();
     switchTab('analyses');
   }
 

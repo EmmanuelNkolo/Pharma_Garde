@@ -988,6 +988,7 @@
   window.PGLabManager = {
     renderAnalysesPanel,
     renderConnectorPanel,
+    syncOrdersFromCloud,
     applyTemplate,
     addParamRow,
     submitOrder,

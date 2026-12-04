@@ -836,6 +836,7 @@
       if (act === 'cancel-reservation') { cancelReservation(el.getAttribute('data-res-id')); return; }
       if (act === 'toggle-stock') { toggleProductStock(el.getAttribute('data-prod-id')); return; }
       if (act === 'prefill-rupture') { prefillRuptureAlert(el.getAttribute('data-prod-id')); return; }
+      if (act === 'resolve-stock-alert') { resolveStockAlert(el.getAttribute('data-alert-id')); return; }
       if (act === 'respond-promo') { respondToPromotion(el.getAttribute('data-target-id'), el.getAttribute('data-status')); return; }
       if (act === 'respond-visit') { respondToVisit(el.getAttribute('data-visit-id'), el.getAttribute('data-status')); return; }
       if (act === 'open-reschedule') { openRescheduleVisit(el.getAttribute('data-visit-id'), el.getAttribute('data-date') || ''); return; }
@@ -1077,6 +1078,9 @@
     if (window.PGSubscription && currentPharmacy) {
       window.PGSubscription.renderHeaderBadge('pharmacy-sub-badge-slot', 'pharmacy', currentPharmacy);
       window.PGSubscription.checkAndShowReminders('pharmacy', currentPharmacy, 'pharmacy-reminder-slot');
+      if (typeof window.PGSubscription.subscribeToReminders === 'function') {
+        window.PGSubscription.subscribeToReminders(currentPharmacy, 'pharmacy', 'pharmacy-reminder-slot');
+      }
       window.PGSubscription.syncWithSupabase(currentPharmacy, 'pharmacy').then(() => {
         window.PGSubscription.renderHeaderBadge('pharmacy-sub-badge-slot', 'pharmacy', currentPharmacy);
         window.PGSubscription.checkAndShowReminders('pharmacy', currentPharmacy, 'pharmacy-reminder-slot');
@@ -1101,16 +1105,28 @@
       loadActiveReservations()
     ]);
 
-    // Realtime Subscriptions (Clients, Réservations, Délégués, Messagerie directe PGConnect)
+    // Realtime Subscriptions (Clients, Réservations, Délégués, Grossistes B2B, Entraide, Messagerie directe PGConnect)
     subscribeToRealTimeRequests();
     subscribeToReservations();
     subscribeToDelegateVisitsAndPromos();
+    subscribeToB2BWholesalerUpdates();
+    if (window.PGPharmacyPro && typeof window.PGPharmacyPro.initPeerRealtime === 'function') {
+      window.PGPharmacyPro.initPeerRealtime();
+    }
     startExpirationChecker();
     if (window.PGConnect && PGConnect.chat && typeof PGConnect.chat.listen === 'function' && currentPharmacy) {
       PGConnect.chat.listen('pharmacy', currentPharmacy.id, (payload) => {
         if (typeof PGConnect.handleIncoming === 'function') PGConnect.handleIncoming(payload);
         if (payload && payload.eventType === 'INSERT' && payload.new && payload.new.sender_role !== 'pharmacy') {
           playNotificationSound('Nouveau message délégué', payload.new.body || '');
+          pushBellNotif({
+            type: 'delegate',
+            title: '💬 Nouveau message d\'un délégué',
+            desc: String(payload.new.body || '').slice(0, 90),
+            space: 'delegates',
+            subtab: 'promos',
+            targetId: 'delegate-promos-list'
+          });
         }
       });
     }
@@ -1143,6 +1159,9 @@
     }
     if (window.PGPharmacyPro && typeof window.PGPharmacyPro.cleanup === 'function') {
       window.PGPharmacyPro.cleanup();
+    }
+    if (window.PGSubscription && typeof window.PGSubscription.unsubscribeReminders === 'function') {
+      window.PGSubscription.unsubscribeReminders();
     }
     Object.values(pendingTimers).forEach(t => clearTimeout(t));
     pendingTimers = {};
@@ -1565,10 +1584,11 @@
         saveStockDatabase(true);
       }
 
-      showToast(`📢 Alerte Rupture pour « ${product} » enregistrée pour les délégués (${radius} km).`, 'success');
+      showToast(`📢 Alerte Rupture pour « ${product} » enregistrée pour les délégués et grossistes (${radius} km).`, 'success');
       if (document.getElementById('stock-alert-product')) document.getElementById('stock-alert-product').value = '';
       if (document.getElementById('stock-alert-message')) document.getElementById('stock-alert-message').value = '';
       closeStockHub();
+      loadMyStockAlerts().catch(() => {});
     } catch (err) {
       console.error('Stock alert insert error:', err);
       showToast('❌ Impossible d\'enregistrer l\'alerte rupture : ' + (err && err.message ? err.message : 'vérifiez votre connexion'), 'error');
@@ -2202,8 +2222,71 @@
   // ═══════════════════════════════════════════════════════
   async function loadDelegateInteractions() {
     if (!currentPharmacy) return;
-    await loadReceivedPromotions();
-    await loadReceivedVisits();
+    await Promise.allSettled([
+      loadReceivedPromotions(),
+      loadReceivedVisits(),
+      loadMyStockAlerts()
+    ]);
+  }
+
+  async function loadMyStockAlerts() {
+    const container = document.getElementById('delegate-alerts-tracking-list');
+    if (!container || !currentPharmacy) return;
+    try {
+      const { data: rows, error } = await supabase
+        .from('stock_alerts')
+        .select('id, product_name, urgency, message, radius, is_resolved, created_at')
+        .eq('pharmacy_id', currentPharmacy.id)
+        .order('created_at', { ascending: false })
+        .limit(30);
+      if (error) throw error;
+      if (!rows || rows.length === 0) {
+        container.innerHTML = '<div class="empty-state" style="padding:24px 16px; text-align:center; color:var(--text-muted);">Aucune alerte rupture diffusée pour le moment. Utilisez « Signaler une rupture » depuis votre stock.</div>';
+        return;
+      }
+      container.innerHTML = rows.map((a) => {
+        const isRes = Boolean(a.is_resolved);
+        const urgColor = a.urgency === 'critical' ? '#f87171' : (a.urgency === 'urgent' ? '#fbbf24' : '#38bdf8');
+        const urgLabel = a.urgency === 'critical' ? '🚨 Critique' : (a.urgency === 'urgent' ? '⚠️ Urgent' : 'ℹ️ Normal');
+        return `
+          <div class="pharm-card" style="margin-bottom:10px; border-color:${isRes ? 'rgba(148,163,184,0.22)' : 'rgba(245,158,11,0.4)'}; opacity:${isRes ? '0.72' : '1'};">
+            <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px; flex-wrap:wrap;">
+              <div>
+                <div style="font-weight:800; font-size:14px; color:#fff;">💊 ${escapeHtml(a.product_name)}</div>
+                <div style="font-size:11.5px; color:var(--text-muted); margin-top:2px;">
+                  <span style="color:${urgColor}; font-weight:700;">${urgLabel}</span> · Rayon ${Number(a.radius || 15)} km · ${escapeHtml(new Date(a.created_at || Date.now()).toLocaleString('fr-FR', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }))}
+                </div>
+                ${a.message ? `<div style="font-size:12px; color:#cbd5e1; margin-top:5px;">${escapeHtml(a.message)}</div>` : ''}
+              </div>
+              <div style="display:flex; align-items:center; gap:6px;">
+                ${isRes
+                  ? '<span class="chip chip--green" style="font-size:11px;">✓ Résolue</span>'
+                  : `<button type="button" class="btn btn--sm btn--primary" data-ph-action="resolve-stock-alert" data-alert-id="${escapeHtml(a.id)}" style="font-size:11.5px; font-weight:800;">✓ Marquer résolue</button>`}
+              </div>
+            </div>
+          </div>
+        `;
+      }).join('');
+    } catch (e) {
+      console.error('loadMyStockAlerts error:', e);
+      container.innerHTML = '<div style="padding:18px; text-align:center; color:#fca5a5;">⚠️ Impossible de charger vos alertes ruptures.</div>';
+    }
+  }
+
+  async function resolveStockAlert(alertId) {
+    if (!currentPharmacy || !alertId) return;
+    try {
+      const { error } = await supabase
+        .from('stock_alerts')
+        .update({ is_resolved: true })
+        .eq('id', alertId)
+        .eq('pharmacy_id', currentPharmacy.id);
+      if (error) throw error;
+      showToast('✅ Alerte rupture marquée comme résolue.', 'success');
+      loadMyStockAlerts();
+    } catch (e) {
+      showToast('❌ Impossible de clôturer l\'alerte : ' + (e && e.message ? e.message : 'erreur serveur'), 'error');
+    }
   }
 
   async function loadReceivedPromotions() {
@@ -2651,6 +2734,12 @@
   // ═══════════════════════════════════════════════════════
   //  REAL-TIME SUBSCRIPTIONS & TIMERS
   // ═══════════════════════════════════════════════════════
+  function pushBellNotif(n) {
+    if (window.PharmDash && typeof window.PharmDash.pushNotification === 'function') {
+      window.PharmDash.pushNotification(n);
+    }
+  }
+
   function subscribeToRealTimeRequests() {
     if (!currentPharmacy) return;
     if (realtimeChannel) { try { supabase.removeChannel(realtimeChannel); } catch (e) {} realtimeChannel = null; }
@@ -2666,6 +2755,14 @@
           showToast('🔔 Nouvelle demande patient dans votre secteur !', 'info');
           const meds = Array.isArray(newlyAdded.medicines) ? newlyAdded.medicines.slice(0, 3).join(', ') : 'Ordonnance patient';
           playNotificationSound('Nouvelle demande patient', meds);
+          pushBellNotif({
+            type: 'patient',
+            title: '🔍 Nouvelle recherche patient',
+            desc: meds,
+            space: 'clients',
+            subtab: 'requests',
+            targetId: 'active-requests'
+          });
         }
       })
       .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'requests' }, (payload) => {
@@ -2683,9 +2780,18 @@
     if (reservationChannel) { try { supabase.removeChannel(reservationChannel); } catch (e) {} reservationChannel = null; }
     reservationChannel = supabase
       .channel('pharmacy_reservations_' + currentPharmacy.id)
-      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'reservations', filter: `pharmacy_id=eq.${currentPharmacy.id}` }, () => {
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'reservations', filter: `pharmacy_id=eq.${currentPharmacy.id}` }, (payload) => {
+        const row = (payload && payload.new) || {};
         showToast('🔔 Nouvelle réservation patient (60 min) reçue !', 'info');
         playNotificationSound('Nouvelle réservation (60 min)', 'Un patient vient de réserver ses médicaments dans votre officine.');
+        pushBellNotif({
+          type: 'reservation',
+          title: `🎟️ Réservation ${row.reservation_code || '(60 min)'}`,
+          desc: Array.isArray(row.medicines) ? row.medicines.slice(0, 3).join(', ') : 'Un patient arrive au comptoir',
+          space: 'clients',
+          subtab: 'reservations',
+          targetId: 'reservations-active-container'
+        });
         loadActiveReservations();
       })
       .subscribe();
@@ -2705,6 +2811,14 @@
           if (payload.eventType === 'INSERT') {
             showToast('🔔 Nouvelle demande de visite d\'un délégué médical !', 'info');
             playNotificationSound('Demande de visite délégué', 'Nouvelle sollicitation de visite médicale.');
+            pushBellNotif({
+              type: 'delegate',
+              title: '🤝 Nouvelle demande de visite délégué',
+              desc: (payload.new && payload.new.purpose) || 'Consultez l\'onglet Visites',
+              space: 'delegates',
+              subtab: 'visits',
+              targetId: 'delegate-visits-list'
+            });
           }
         })
         .on('postgres_changes', {
@@ -2715,6 +2829,75 @@
           if (payload.eventType === 'INSERT') {
             showToast('📢 Nouvelle promotion reçue d\'un laboratoire !', 'info');
             playNotificationSound('Nouvelle promotion laboratoire', 'Consultez l\'onglet Délégués Médicaux.');
+            pushBellNotif({
+              type: 'delegate',
+              title: '🎁 Nouvelle offre promotionnelle labo',
+              desc: 'Consultez l\'onglet Promotions Délégués',
+              space: 'delegates',
+              subtab: 'promos',
+              targetId: 'delegate-promos-list'
+            });
+          }
+        })
+        .subscribe();
+    } catch (e) {}
+  }
+
+  function subscribeToB2BWholesalerUpdates() {
+    if (!currentPharmacy || typeof supabase.channel !== 'function') return;
+    if (stockAlertChannel) { try { supabase.removeChannel(stockAlertChannel); } catch (e) {} stockAlertChannel = null; }
+    try {
+      const statusLabels = {
+        confirmed: 'confirmée par le grossiste',
+        preparing: 'en cours de préparation',
+        shipped: 'expédiée vers votre officine',
+        delivered: 'marquée livrée',
+        rejected: 'rejetée par le grossiste',
+        cancelled: 'annulée'
+      };
+      stockAlertChannel = supabase
+        .channel('pharmacy_b2b_' + currentPharmacy.id)
+        .on('postgres_changes', {
+          event: 'UPDATE', schema: 'public', table: 'wholesaler_orders',
+          filter: 'pharmacy_id=eq.' + currentPharmacy.id
+        }, (payload) => {
+          const ord = (payload && payload.new) || {};
+          const stText = statusLabels[ord.status] || ord.status || 'mise à jour';
+          const title = `🏭 Commande ${ord.order_code || 'B2B'} ${stText}`;
+          showToast(title, ord.status === 'rejected' ? 'error' : 'success');
+          if (window.PGNotify && PGNotify.alert) {
+            PGNotify.alert(title, { body: `Suivi grossiste en direct (${ord.status || ''})`, tag: 'pg_wh_ord_' + (ord.id || Date.now()), url: '/pharmacien.html' });
+          }
+          pushBellNotif({
+            type: 'wholesaler',
+            title,
+            desc: 'Mise à jour en temps réel de votre commande B2B',
+            space: 'wholesalers',
+            subtab: 'orders',
+            targetId: 'pharm-wh-orders-container'
+          });
+          if (window.PharmDash && typeof window.PharmDash.loadPharmacyB2BOrders === 'function') {
+            window.PharmDash.loadPharmacyB2BOrders();
+          }
+        })
+        .on('postgres_changes', {
+          event: 'INSERT', schema: 'public', table: 'wholesaler_campaigns'
+        }, (payload) => {
+          const c = (payload && payload.new) || {};
+          const aud = String(c.target_audience || 'both').toLowerCase();
+          if (aud === 'delegates') return;
+          const title = `🚢 Nouvel arrivage B2B : ${c.title || 'Annonce grossiste'}`;
+          showToast(title, 'info');
+          pushBellNotif({
+            type: 'wholesaler',
+            title,
+            desc: String(c.description || '').slice(0, 90),
+            space: 'wholesalers',
+            subtab: 'campaigns',
+            targetId: 'pharm-wh-campaigns-container'
+          });
+          if (window.PharmDash && typeof window.PharmDash.loadWholesalerCampaignsForPharmacy === 'function') {
+            window.PharmDash.loadWholesalerCampaignsForPharmacy();
           }
         })
         .subscribe();

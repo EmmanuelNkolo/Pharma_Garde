@@ -1730,12 +1730,14 @@ const App = (() => {
     renderPatientResponses();
     updatePharmacies();
     if (firstNew) {
-      showToast('🔔 Nouvelle réponse d\'une pharmacie !', 'info');
+      showToast('🔔 Nouvelle réponse d\'une pharmacie !', 'success');
       if (window.PGNotify) {
-        PGNotify.notify('💊 Une pharmacie vient de répondre !', {
+        const fn = typeof PGNotify.alert === 'function' ? PGNotify.alert : PGNotify.notify;
+        fn('💊 Une pharmacie vient de répondre !', {
           body: `${firstNew.resp.pharmacy_name || 'Une pharmacie'} a vérifié la disponibilité de votre ordonnance.`,
           tag: 'pg_resp_' + firstNew.key,
-          url: '/index.html'
+          url: '/index.html',
+          sound: 'success'
         });
       }
     }

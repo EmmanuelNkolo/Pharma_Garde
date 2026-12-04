@@ -728,12 +728,59 @@
     });
   }
 
+  let reminderBroadcastChannel = null;
+
+  function unsubscribeReminders() {
+    if (reminderBroadcastChannel) {
+      try {
+        if (window.supabase && typeof window.supabase.removeChannel === 'function') {
+          window.supabase.removeChannel(reminderBroadcastChannel);
+        }
+      } catch (e) {}
+      reminderBroadcastChannel = null;
+    }
+  }
+
+  /**
+   * Écoute le canal Broadcast serveur `pg_sub_alerts_<userId>` émis par
+   * l'Edge Function `subscription-reminders` (rappels J-7 / J-3 / J-1 / Expiration).
+   */
+  function subscribeToReminders(user, role, bannerId) {
+    if (!user || !user.id || !window.supabase || typeof window.supabase.channel !== 'function') return null;
+    unsubscribeReminders();
+    const channelName = 'pg_sub_alerts_' + String(user.id);
+    try {
+      reminderBroadcastChannel = window.supabase
+        .channel(channelName)
+        .on('broadcast', { event: 'subscription_reminder' }, async (payload) => {
+          const data = (payload && payload.payload) || {};
+          await syncWithSupabase(user, role).catch(() => {});
+          if (bannerId) checkAndShowReminders(user, role, bannerId);
+          const msg = data.message || `Rappel abonnement Pharma-Garde (${data.stage || 'échéance proche'}).`;
+          if (window.PGNotify && typeof window.PGNotify.alert === 'function') {
+            window.PGNotify.alert('💎 Rappel Abonnement Pro', {
+              body: msg,
+              tag: 'pg_sub_rem_' + (data.stage || 'alert'),
+              force: true,
+              critical: data.stage === 'expired' || data.stage === 'j1'
+            });
+          } else if (window.PG && typeof window.PG.toast === 'function') {
+            window.PG.toast('💎 ' + msg, 'warning');
+          }
+        })
+        .subscribe();
+    } catch (e) {}
+    return reminderBroadcastChannel;
+  }
+
   window.PGSubscription = {
     PLANS_BY_ROLE,
     getStatusInfo,
     syncWithSupabase,
     renderHeaderBadge,
     checkAndShowReminders,
+    subscribeToReminders,
+    unsubscribeReminders,
     enforcePaywall,
     openPaywallModal,
     downloadSubscriptionReceipt
