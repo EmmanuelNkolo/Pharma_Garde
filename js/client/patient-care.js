@@ -162,6 +162,7 @@
         }
         if (MedecinStore.syncConsultations) tasks.push(MedecinStore.syncConsultations());
         if (MedecinStore.syncPrescriptions) tasks.push(MedecinStore.syncPrescriptions());
+        if (MedecinStore.syncPatientAppointments) tasks.push(MedecinStore.syncPatientAppointments());
         Promise.allSettled(tasks).then(() => {
           if (currentMode !== 'doctors') return;
           if (activeConsultId && MedecinStore.syncMessages) {
@@ -200,9 +201,16 @@
       }
       await ensureStoreLoaded('facility');
       if (currentMode !== 'labs' && currentMode !== 'hospitals') return;
+      const facTasks = [];
       if (!syncedFacsOnce && window.FacilityStore && FacilityStore.syncFacilities) {
         syncedFacsOnce = true;
-        FacilityStore.syncFacilities().then(() => {
+        facTasks.push(FacilityStore.syncFacilities());
+      }
+      if (window.FacilityStore && FacilityStore.syncPatientBookings) {
+        facTasks.push(FacilityStore.syncPatientBookings());
+      }
+      if (facTasks.length > 0) {
+        Promise.allSettled(facTasks).then(() => {
           if (currentMode === 'labs' || currentMode === 'hospitals') {
             renderCarePanel();
             updateFacilityMarkersOnMap();
@@ -297,6 +305,19 @@
     const mySid = MedecinStore.getPatientSessionId();
     const myConsults = MedecinStore.getConsultations().filter((c) => c.patient_session_id === mySid);
     const myRxs = MedecinStore.getPrescriptions().filter((r) => r.patient_session_id === mySid);
+    const myAppts = (MedecinStore.getAppointments ? MedecinStore.getAppointments() : [])
+      .filter((a) => !a.patient_session_id || a.patient_session_id === mySid)
+      .slice(0, 6);
+    const apptStatusBadge = (st) => {
+      const m = {
+        confirmed: { label: '✅ Confirmé', color: '#34d399' },
+        rescheduled: { label: '🔄 Reprogrammé', color: '#38bdf8' },
+        cancelled: { label: '❌ Annulé', color: '#f87171' },
+        completed: { label: '✔️ Terminé', color: '#94a3b8' },
+        pending: { label: '⏳ En attente', color: '#fbbf24' }
+      }[st] || { label: '⏳ En attente', color: '#fbbf24' };
+      return `<span style="font-size:10.5px; font-weight:800; color:${m.color};">${m.label}</span>`;
+    };
     const activeConsult = myConsults.find((c) => c.id === activeConsultId) || myConsults[0] || null;
     if (activeConsult) activeConsultId = activeConsult.id;
 
@@ -374,6 +395,23 @@
             <input type="text" id="pat-chat-input" class="form-input" maxlength="2000" placeholder="Écrire à votre médecin (Entrée pour envoyer)..." style="flex:1; min-height:38px;">
             <button type="submit" id="pat-chat-send-btn" class="btn btn--primary btn--sm">Envoyer</button>
           </form>
+        </div>
+      ` : ''}
+
+      ${myAppts.length > 0 ? `
+        <div style="margin-bottom:12px;">
+          <div style="font-size:11.5px; font-weight:800; color:#38bdf8; text-transform:uppercase; margin-bottom:6px;">📅 Mes Rendez-vous Médicaux (${myAppts.length})</div>
+          ${myAppts.map((a) => `
+            <div style="padding:10px 11px; border-radius:11px; background:rgba(56,189,248,0.08); border:1px solid rgba(56,189,248,0.3); margin-bottom:6px; font-size:12px;">
+              <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
+                <strong style="color:#fff;">🩺 ${esc(a.doctor_name || 'Médecin')}</strong>
+                ${apptStatusBadge(a.status)}
+              </div>
+              <div style="font-size:11px; color:#94a3b8; margin-top:3px;">
+                📆 ${esc(a.scheduled_at ? new Date(a.scheduled_at).toLocaleString('fr-FR', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'À préciser')} · ${a.mode === 'cabinet' ? '🏥 Au cabinet' : '💻 Téléconsultation'}
+              </div>
+            </div>
+          `).join('')}
         </div>
       ` : ''}
 
@@ -469,8 +507,34 @@
     const expandedFallback = inRadius.length === 0 && all.length > 0;
     const pool = inRadius.length > 0 ? inRadius : all.slice(0, 10);
     const displayed = pool.slice(0, facLimit);
+    const myBookings = (FacilityStore.getBookings ? FacilityStore.getBookings() : []).slice(0, 5);
+    const bStatusBadge = (st) => {
+      const m = {
+        confirmed: { label: '✅ Confirmé', color: '#34d399' },
+        completed: { label: '✔️ Réalisé', color: '#94a3b8' },
+        cancelled: { label: '❌ Annulé', color: '#f87171' },
+        pending: { label: '⏳ En attente', color: '#fbbf24' }
+      }[st] || { label: '⏳ En attente', color: '#fbbf24' };
+      return `<span style="font-size:10.5px; font-weight:800; color:${m.color};">${m.label}</span>`;
+    };
 
     host.innerHTML = `
+      ${myBookings.length > 0 ? `
+        <div style="margin-bottom:12px;">
+          <div style="font-size:11.5px; font-weight:800; color:#c4b5fd; text-transform:uppercase; margin-bottom:6px;">🧪 Mes Réservations d'Examens (${myBookings.length})</div>
+          ${myBookings.map((b) => `
+            <div style="padding:9px 11px; border-radius:11px; background:rgba(139,92,246,0.1); border:1px solid rgba(167,139,250,0.35); margin-bottom:6px; font-size:12px;">
+              <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
+                <strong style="color:#fff;">🔬 ${esc(b.service_name || 'Examen')}</strong>
+                ${bStatusBadge(b.status)}
+              </div>
+              <div style="font-size:11px; color:#cbd5e1; margin-top:2px;">
+                ${esc(b.facility_name || 'Établissement')} · 📆 ${esc(b.preferred_date ? new Date(b.preferred_date).toLocaleDateString('fr-FR') : '—')}${b.home_sampling ? ' · 🏠 À domicile' : ''}${Number(b.service_price) > 0 ? ' · ' + Number(b.service_price).toLocaleString('fr-FR') + ' F' : ''}
+              </div>
+            </div>
+          `).join('')}
+        </div>
+      ` : ''}
       <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; flex-wrap:wrap; gap:6px;">
         <div style="font-weight:800; font-size:13.5px; color:#c4b5fd;">${title} (${pool.length})</div>
         <span style="font-size:11px; color:#94a3b8;">${!expandedFallback ? `Dans un rayon de ${radius} km` : `Hors rayon (${radius} km)`}</span>
@@ -992,21 +1056,26 @@
       modal.querySelector('#fac-rdv-form').addEventListener('submit', async (e) => {
         e.preventDefault();
         const customSvc = document.getElementById('fac-rdv-custom-svc').value.trim();
-        const chosenSvc = customSvc || document.getElementById('fac-rdv-service').value || 'Examen médical';
+        const selEl = document.getElementById('fac-rdv-service');
+        const chosenSvc = customSvc || (selEl && selEl.value) || 'Examen médical';
+        const optEl = (!customSvc && selEl && selEl.options && selEl.selectedIndex >= 0) ? selEl.options[selEl.selectedIndex] : null;
+        const chosenPrice = optEl ? (Number(optEl.getAttribute('data-price')) || 0) : 0;
         const btn = document.getElementById('fac-rdv-submit');
         if (btn) { btn.disabled = true; btn.textContent = '⏳ Envoi...'; }
         try {
-          FacilityStore.bookFacilityService({
+          await FacilityStore.bookFacilityService({
             facility_id: document.getElementById('fac-rdv-id').value,
             facility_name: document.getElementById('fac-rdv-facname').value,
             patient_name: document.getElementById('fac-rdv-name').value.trim(),
             patient_phone: document.getElementById('fac-rdv-phone').value.trim(),
             service_name: chosenSvc,
+            service_price: chosenPrice,
             preferred_date: document.getElementById('fac-rdv-date').value,
             home_sampling: document.getElementById('fac-rdv-home').checked
           });
           modal.classList.remove('active');
           notify(`📅 Demande d'examen (« ${chosenSvc} ») enregistrée !`, 'success');
+          if (currentMode === 'labs' || currentMode === 'hospitals') renderCarePanel();
         } catch (err) {
           notify('❌ Erreur réservation examen : ' + (err && err.message ? err.message : 'vérifiez les champs'), 'error');
         } finally {
@@ -1021,9 +1090,9 @@
     document.getElementById('fac-rdv-subtitle').textContent = `${fac.name} · ${fac.address || fac.city}`;
     const sel = document.getElementById('fac-rdv-service');
     const svcs = Array.isArray(fac.services) && fac.services.length > 0
-      ? fac.services.map((s) => s.name)
-      : ['Bilan / Examen Médical'];
-    sel.innerHTML = svcs.map((name) => `<option value="${esc(name)}">${esc(name)}</option>`).join('');
+      ? fac.services.map((s) => ({ name: s.name, price: Number(s.price) || 0 }))
+      : [{ name: 'Bilan / Examen Médical', price: 0 }];
+    sel.innerHTML = svcs.map((s) => `<option value="${esc(s.name)}" data-price="${s.price}">${esc(s.name)}${s.price > 0 ? ' — ' + s.price.toLocaleString('fr-FR') + ' F' : ''}</option>`).join('');
     document.getElementById('fac-rdv-custom-svc').value = '';
     const dInp = document.getElementById('fac-rdv-date');
     dInp.min = new Date().toISOString().slice(0, 10);

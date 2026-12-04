@@ -136,6 +136,9 @@
     }
 
     resetAutoLockTimer();
+    if (typeof PGPatientDMP.syncCloudData === 'function') {
+      PGPatientDMP.syncCloudData(pat).catch(() => {});
+    }
 
     // 3. Carnet Médical Déverrouillé
     const records = PGPatientDMP.getPatientRecords(pat.patient_code);

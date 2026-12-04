@@ -185,10 +185,10 @@
       else if (act === 'open-b2b-modal') openB2BOrderModal(actEl.getAttribute('data-item-id'));
       else if (act === 'open-wh-geo') {
         if (window.PGProGeo) {
-          PGProGeo.openActorModal('wholesaler', {
-            id: actEl.getAttribute('data-wh-id') || '',
-            name: actEl.getAttribute('data-wh-name') || ''
-          });
+          const whId = actEl.getAttribute('data-wh-id') || '';
+          const whName = actEl.getAttribute('data-wh-name') || '';
+          const fullWh = (cachedWholesalers || []).find((w) => String(w.id) === String(whId)) || { id: whId, name: whName, company_name: whName };
+          PGProGeo.openActorModal('wholesaler', fullWh);
         }
       } else if (act === 'wh-catalog') switchWholesalerSubtab('catalog');
     });
@@ -1188,9 +1188,11 @@
 
     const statusMeta = {
       pending: { label: '⏳ En attente de confirmation', cls: 'chip--gold' },
-      confirmed: { label: '✅ Confirmée & en préparation', cls: 'chip--blue' },
+      confirmed: { label: '✅ Confirmée', cls: 'chip--blue' },
+      preparing: { label: '📦 En cours de préparation', cls: 'chip--blue' },
       shipped: { label: '🚚 En cours de livraison', cls: 'chip--green' },
-      delivered: { label: '📦 Livrée à l\'officine', cls: 'chip--green' },
+      delivered: { label: '✔️ Livrée à l\'officine', cls: 'chip--green' },
+      cancelled: { label: '🚫 Annulée', cls: 'chip--red' },
       rejected: { label: '❌ Rejetée', cls: 'chip--red' }
     };
 
@@ -1232,16 +1234,22 @@
   async function loadWholesalerCampaignsForPharmacy() {
     const container = document.getElementById('pharm-wh-campaigns-container');
     if (!container || !window.GrossisteCampaigns) return;
-    cachedB2BCampaigns = await window.GrossisteCampaigns.loadCampaigns(null);
+    const allCamps = await window.GrossisteCampaigns.loadCampaigns(null);
+    // Filtrer strictement les campagnes destinées aux officines (jamais les alertes internes 'delegates')
+    cachedB2BCampaigns = (allCamps || []).filter((c) => {
+      const aud = String(c.target_audience || 'both').toLowerCase();
+      return aud === 'both' || aud === 'pharmacies' || aud === 'all';
+    });
     if (!cachedB2BCampaigns || cachedB2BCampaigns.length === 0) {
       container.innerHTML = '<div class="pharm-card" style="text-align:center; padding:24px; color:var(--text-muted);">Aucune annonce d\'arrivage en cours.</div>';
       return;
     }
     container.innerHTML = cachedB2BCampaigns.map((c) => {
+      const pct = Number(c.discount_percent || 0);
       const badge = c.campaign_type === 'arrival'
         ? '<span class="chip chip--green">🚢 Nouvel Arrivage</span>'
         : c.campaign_type === 'promo'
-          ? `<span class="chip chip--gold">🏷️ Promo -${Number(c.discount_percent || 0)}%</span>`
+          ? `<span class="chip chip--gold">${pct > 0 ? '🏷️ Promo -' + pct + '%' : '🏷️ Offre Promotionnelle'}</span>`
           : '<span class="chip chip--red">⚠️ Info Tension</span>';
       const whName = c.wholesaler_name || 'Grossiste';
       return `

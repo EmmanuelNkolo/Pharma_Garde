@@ -1269,7 +1269,7 @@
 
     realtimeChannel = ch;
 
-    // Filet de sécurité léger (8s) pour les sessions anonymes scopées par RPC
+    // Filet de sécurité léger (8s) pour les sessions anonymes scopées par RPC (consultations, messages, ordonnances, RDV)
     realtimePollTimer = setInterval(async () => {
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
       const cid = typeof o.getActiveConsultId === 'function' ? o.getActiveConsultId() : o.consultId;
@@ -1278,10 +1278,15 @@
         const after = (await syncMessages(cid)).length;
         if (after !== before) onUpdate({ type: 'message', consultationId: cid });
       }
-      if (o.doctorId) {
-        const prevC = getConsultations().length;
-        const nextC = (await syncConsultations(o.doctorId)).length;
-        if (nextC !== prevC) onUpdate({ type: 'consultation' });
+      const prevSnap = getConsultations().map((c) => `${c.id}:${c.status}:${c.doctor_id || ''}`).join('|');
+      const nextList = await syncConsultations(o.doctorId);
+      const nextSnap = (nextList || []).map((c) => `${c.id}:${c.status}:${c.doctor_id || ''}`).join('|');
+      if (nextSnap !== prevSnap) onUpdate({ type: 'consultation' });
+
+      if (!o.doctorId) {
+        const prevRx = getPrescriptions().length;
+        const nextRx = (await syncPrescriptions()).length;
+        if (nextRx !== prevRx) onUpdate({ type: 'prescription' });
       }
     }, 8000);
 
@@ -1684,6 +1689,7 @@
       doctor_signature: rx.doctor_signature_url,
       doctor_signature_url: rx.doctor_signature_url,
       patient_session_id: rx.patient_session_id,
+      patient_user_id: (consult && consult.patient_user_id) || null,
       patient_alias: rx.patient_alias,
       diagnosis: rx.diagnosis,
       medications: rx.medications,
@@ -1814,6 +1820,20 @@
     return appt;
   }
 
+  async function syncPatientAppointments() {
+    if (!window.supabase || typeof window.supabase.rpc !== 'function') return getAppointments();
+    try {
+      const { data, error } = await window.supabase.rpc('patient_get_appointments', {
+        p_session_id: getPatientSessionId()
+      });
+      if (!error && Array.isArray(data)) {
+        saveAppointments(data);
+        return data;
+      }
+    } catch (e) {}
+    return getAppointments();
+  }
+
   async function updateAppointmentStatus(id, status) {
     if (!id) throw new Error('Identifiant rendez-vous manquant.');
     if (window.supabase && !String(id).startsWith('demo_')) {
@@ -1875,6 +1895,7 @@
     syncMessages,
     syncPrescriptions,
     syncAppointments,
+    syncPatientAppointments,
     subscribeRealtime,
     unsubscribeRealtime,
     getMessages,

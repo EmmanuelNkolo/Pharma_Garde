@@ -277,11 +277,8 @@
       if (act === 'add-param-row') addParamRow();
       else if (act === 'submit-order') submitOrder();
       else if (act === 'publish-order') publishExistingOrder(btn.getAttribute('data-id'));
-      else if (act === 'download-dmp-pdf') {
-        const recId = btn.getAttribute('data-id');
-        if (window.PGPatientDMP && typeof PGPatientDMP.downloadAnalysisPDF === 'function') {
-          PGPatientDMP.downloadAnalysisPDF(recId);
-        }
+      else if (act === 'download-dmp-pdf' || act === 'download-order-pdf') {
+        downloadOrderPDF(btn.getAttribute('data-id'));
       } else if (act === 'test-daemon') testLocalDaemon();
       else if (act === 'copy-webhook') {
         const u = 'https://kcbcvdinuhckrpotngbw.supabase.co/functions/v1/lab-results-webhook';
@@ -450,7 +447,7 @@
                   </div>
                   <div style="display:flex; gap:6px; flex-wrap:wrap;">
                     ${!isPub ? `<button type="button" class="btn btn--primary btn--sm" data-lab-action="publish-order" data-id="${esc(o.id)}">🔔 Valider &amp; Publier</button>` : ''}
-                    ${o.dmp_record_id ? `<button type="button" class="btn btn--secondary btn--sm" data-lab-action="download-dmp-pdf" data-id="${esc(o.dmp_record_id)}">📄 PDF Officiel</button>` : ''}
+                    ${isPub ? `<button type="button" class="btn btn--secondary btn--sm" data-lab-action="download-order-pdf" data-id="${esc(o.id)}">📄 PDF Officiel</button>` : ''}
                     ${isPub && waPhone ? `<a href="https://wa.me/237${esc(waPhone)}?text=${waMsg}" target="_blank" rel="noopener noreferrer" class="btn btn--secondary btn--sm" style="color:#34d399; border-color:rgba(52,211,153,0.4);">💬 Alerte WhatsApp</a>` : ''}
                   </div>
                 </div>
@@ -610,6 +607,82 @@
       renderAnalysesPanel(document.getElementById('fpanel-analyses'), facility);
     } catch (err) {
       toast('❌ ' + err.message, 'error');
+    }
+  }
+
+  async function downloadOrderPDF(orderId) {
+    const order = getOrders().find((o) => String(o.id) === String(orderId) || String(o.dmp_record_id) === String(orderId));
+    if (!order) {
+      toast('⚠️ Compte-rendu introuvable.', 'error');
+      return;
+    }
+    try {
+      if (window.PGLoadHtml2Pdf) await window.PGLoadHtml2Pdf();
+      const params = Array.isArray(order.parameters) ? order.parameters : [];
+      const dt = new Date(order.published_at || order.created_at || Date.now()).toLocaleString('fr-FR');
+      const rowsHtml = params.map((p) => {
+        const fl = String(p.flag || 'normal').toLowerCase();
+        const flColor = fl === 'critical' ? '#dc2626' : (fl === 'high' || fl === 'low' ? '#d97706' : '#059669');
+        const flLabel = fl === 'critical' ? 'CRITIQUE' : (fl === 'high' ? 'Élevé' : fl === 'low' ? 'Bas' : 'Normal');
+        return `<tr>
+          <td style="padding:7px 8px; border-bottom:1px solid #e2e8f0; font-weight:600;">${esc(p.name)}</td>
+          <td style="padding:7px 8px; border-bottom:1px solid #e2e8f0; font-weight:800; color:${flColor};">${esc(p.value)} ${esc(p.unit || '')}</td>
+          <td style="padding:7px 8px; border-bottom:1px solid #e2e8f0; color:#475569;">${esc(p.ref_range || '—')}</td>
+          <td style="padding:7px 8px; border-bottom:1px solid #e2e8f0; font-weight:700; color:${flColor};">${flLabel}</td>
+        </tr>`;
+      }).join('');
+      const el = document.createElement('div');
+      el.style.cssText = 'font-family:Inter,Arial,sans-serif; color:#0f172a; padding:24px; background:#fff; max-width:740px;';
+      el.innerHTML = `
+        <div style="display:flex; justify-content:space-between; border-bottom:3px solid #7c3aed; padding-bottom:12px; margin-bottom:14px;">
+          <div>
+            <div style="font-size:18px; font-weight:900; color:#5b21b6;">🔬 ${esc(order.facility_name || 'Laboratoire Pharma-Garde')}</div>
+            <div style="font-size:12px; color:#475569;">Compte-rendu Officiel d'Analyse Médicale · Cameroun</div>
+          </div>
+          <div style="text-align:right; font-size:12px;">
+            <div style="font-family:monospace; font-weight:800; color:#0f172a;">Réf : ${esc(order.order_code)}</div>
+            <div style="color:#64748b;">${esc(dt)}</div>
+          </div>
+        </div>
+        <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:10px 12px; margin-bottom:14px; font-size:12.5px;">
+          <strong>Patient :</strong> ${esc(order.patient_name)} &nbsp;·&nbsp;
+          <strong>Code DMP :</strong> ${esc(order.patient_code || 'Non lié')} &nbsp;·&nbsp;
+          <strong>Examen :</strong> ${esc(order.exam_name)}
+        </div>
+        ${params.length > 0 ? `
+          <table style="width:100%; border-collapse:collapse; font-size:12px; margin-bottom:14px;">
+            <thead>
+              <tr style="background:#ede9fe; text-align:left;">
+                <th style="padding:7px 8px;">Paramètre</th>
+                <th style="padding:7px 8px;">Résultat</th>
+                <th style="padding:7px 8px;">Valeurs de référence</th>
+                <th style="padding:7px 8px;">Interprétation</th>
+              </tr>
+            </thead>
+            <tbody>${rowsHtml}</tbody>
+          </table>
+        ` : ''}
+        ${order.conclusion ? `<div style="padding:10px 12px; border-left:4px solid #7c3aed; background:#faf5ff; font-size:12.5px; margin-bottom:14px;"><strong>Conclusion biologique :</strong> ${esc(order.conclusion)}</div>` : ''}
+        <div style="display:flex; justify-content:space-between; align-items:flex-end; border-top:1px solid #e2e8f0; padding-top:10px; font-size:11.5px; color:#475569;">
+          <div>Validé par : <strong>${esc(order.validator_name || 'Biologiste responsable')}</strong></div>
+          <div>Pharma-Garde Cameroun · Document authentifié</div>
+        </div>
+      `;
+      if (typeof window.html2pdf === 'function') {
+        await window.html2pdf().set({
+          margin: 10,
+          filename: `${order.order_code || 'resultat-analyse'}.pdf`,
+          image: { type: 'jpeg', quality: 0.96 },
+          html2canvas: { scale: 2 },
+          jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' }
+        }).from(el).save();
+        toast('📄 Compte-rendu PDF téléchargé.', 'success');
+      } else {
+        const w = window.open('', '_blank', 'width=820,height=920');
+        if (w) { w.document.write('<!doctype html><html><body>' + el.outerHTML + '</body></html>'); w.document.close(); w.print(); }
+      }
+    } catch (err) {
+      toast('❌ Impossible de générer le PDF : ' + (err && err.message ? err.message : 'erreur'), 'error');
     }
   }
 

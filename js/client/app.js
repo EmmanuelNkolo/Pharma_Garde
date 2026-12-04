@@ -359,7 +359,7 @@ const App = (() => {
   function bindEvents() {
     // Portail Admin : chargé UNIQUEMENT à la demande (session admin active, ?admin=1 ou Ctrl+Shift+A)
     try {
-      const hasAdminSess = !!sessionStorage.getItem('pharmagarde_admin_session_v13');
+      const hasAdminSess = !!(sessionStorage.getItem('pharmagarde_super_admin_session') || sessionStorage.getItem('pharmagarde_admin_session_v13'));
       const wantsAdmin = typeof location !== 'undefined' && /[?&]admin=1\b/.test(location.search || '');
       if (hasAdminSess || wantsAdmin) loadAdminPortal();
     } catch (e) {}
@@ -367,7 +367,11 @@ const App = (() => {
       if (e.ctrlKey && e.shiftKey && String(e.key || '').toLowerCase() === 'a') {
         if (!window.PGAdmin) {
           e.preventDefault();
-          loadAdminPortal().then((adm) => { if (adm && typeof adm.openUnlockModal === 'function') adm.openUnlockModal(); });
+          loadAdminPortal().then((adm) => {
+            if (!adm) return;
+            if (adm.isAdmin && adm.isAdmin() && adm.openConsoleModal) adm.openConsoleModal();
+            else if (typeof adm.openUnlockModal === 'function') adm.openUnlockModal(adm.openConsoleModal);
+          });
         }
       }
     });

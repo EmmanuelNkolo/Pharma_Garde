@@ -93,7 +93,7 @@
   }
 
   try {
-    if (sessionStorage.getItem('pharmagarde_admin_session_v13') || /[?&]admin=1\b/.test(window.location.search)) {
+    if (sessionStorage.getItem('pharmagarde_super_admin_session') || sessionStorage.getItem('pharmagarde_admin_session_v13') || /[?&]admin=1\b/.test(window.location.search)) {
       loadAdminPortalOnDemand().catch(() => {});
     }
   } catch (e) {}
@@ -101,7 +101,11 @@
   document.addEventListener('keydown', (e) => {
     if (e.ctrlKey && e.shiftKey && (e.key === 'A' || e.key === 'a')) {
       loadAdminPortalOnDemand()
-        .then(() => { if (window.PGAdmin && PGAdmin.openModal) PGAdmin.openModal(); })
+        .then(() => {
+          if (!window.PGAdmin) return;
+          if (PGAdmin.isAdmin && PGAdmin.isAdmin() && PGAdmin.openConsoleModal) PGAdmin.openConsoleModal();
+          else if (PGAdmin.openUnlockModal) PGAdmin.openUnlockModal(PGAdmin.openConsoleModal);
+        })
         .catch(() => {});
     }
   });
@@ -1120,6 +1124,8 @@
     }
   }
 
+  let delegateChatChannel = null;
+
   function unsubscribeRealtime() {
     if (delegateRealtimeChannel) {
       try {
@@ -1128,6 +1134,13 @@
         }
       } catch (e) {}
       delegateRealtimeChannel = null;
+    }
+    if (delegateChatChannel) {
+      try {
+        if (typeof delegateChatChannel === 'function') delegateChatChannel();
+        else if (typeof supabase !== 'undefined' && typeof supabase.removeChannel === 'function') supabase.removeChannel(delegateChatChannel);
+      } catch (e) {}
+      delegateChatChannel = null;
     }
   }
 
@@ -2711,7 +2724,7 @@
     try {
       const { data: alerts, error } = await supabase
         .from('stock_alerts')
-        .select('id, product_name, urgency, message, pharmacy_id, pharmacy_name, pharmacy_lat, pharmacy_lng, radius, created_at, pharmacy:pharmacy_id(id, name, phone, address, city, quarter, lat, lng)')
+        .select('id, product_name, urgency, message, pharmacy_id, pharmacy_lat, pharmacy_lng, radius, created_at, pharmacy:pharmacy_id(id, name, phone, address, city, quarter, lat, lng)')
         .eq('is_resolved', false)
         .order('created_at', { ascending: false })
         .limit(30);
@@ -3209,10 +3222,21 @@
       }, (payload) => {
         loadStats();
         const status = payload && payload.new ? payload.new.status : '';
-        if (status === 'confirmed') showToast('Votre demande de visite a été confirmée !', 'success');
-        else if (status === 'cancelled') showToast('Votre demande de visite a été refusée.', 'error');
+        if (status === 'confirmed') showToast('✅ Votre demande de visite a été confirmée !', 'success');
+        else if (status === 'rescheduled') showToast('🔄 Une pharmacie a proposé une nouvelle date pour votre visite.', 'info');
+        else if (status === 'cancelled') showToast('❌ Votre demande de visite a été refusée.', 'error');
       })
       .subscribe();
+
+    // Messagerie directe temps réel Pharmacie -> Délégué (PGConnect)
+    if (window.PGConnect && PGConnect.chat && typeof PGConnect.chat.listen === 'function') {
+      delegateChatChannel = PGConnect.chat.listen('delegate', currentDelegate.id, (payload) => {
+        if (typeof PGConnect.handleIncoming === 'function') PGConnect.handleIncoming(payload);
+        if (payload && payload.eventType === 'INSERT' && payload.new && payload.new.sender_role !== 'delegate') {
+          showToast('💬 Nouveau message d\'une officine partenaire !', 'info');
+        }
+      });
+    }
   }
 
   // ── Boot ───────────────────────────────────────────────

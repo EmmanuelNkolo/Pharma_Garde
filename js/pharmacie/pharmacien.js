@@ -70,13 +70,17 @@
     return loadScriptOnce('js/shared/admin-portal.js?v=23.0');
   }
   try {
-    if (sessionStorage.getItem('pharmagarde_admin_session_v13') || /[?&]admin=1\b/.test(window.location.search)) {
+    if (sessionStorage.getItem('pharmagarde_super_admin_session') || sessionStorage.getItem('pharmagarde_admin_session_v13') || /[?&]admin=1\b/.test(window.location.search)) {
       loadAdminPortalOnDemand().catch(() => {});
     }
   } catch (e) {}
   document.addEventListener('keydown', (e) => {
     if (e.ctrlKey && e.shiftKey && (e.key === 'A' || e.key === 'a')) {
-      loadAdminPortalOnDemand().then(() => { if (window.PGAdmin && PGAdmin.openModal) PGAdmin.openModal(); }).catch(() => {});
+      loadAdminPortalOnDemand().then(() => {
+        if (!window.PGAdmin) return;
+        if (PGAdmin.isAdmin && PGAdmin.isAdmin() && PGAdmin.openConsoleModal) PGAdmin.openConsoleModal();
+        else if (PGAdmin.openUnlockModal) PGAdmin.openUnlockModal(PGAdmin.openConsoleModal);
+      }).catch(() => {});
     }
   });
 
@@ -836,7 +840,15 @@
       if (act === 'respond-visit') { respondToVisit(el.getAttribute('data-visit-id'), el.getAttribute('data-status')); return; }
       if (act === 'open-reschedule') { openRescheduleVisit(el.getAttribute('data-visit-id'), el.getAttribute('data-date') || ''); return; }
       if (act === 'open-delegate-chat') {
-        openDelegateChat(el.getAttribute('data-del-id'), el.getAttribute('data-del-name'), el.getAttribute('data-del-phone'), el.getAttribute('data-del-code'));
+        openDelegateChat(
+          el.getAttribute('data-del-id'),
+          el.getAttribute('data-del-name'),
+          el.getAttribute('data-del-lab') || 'Laboratoire partenaire',
+          el.getAttribute('data-del-phone') || '',
+          el.getAttribute('data-del-wa') || el.getAttribute('data-del-phone') || '',
+          el.getAttribute('data-del-code') || '',
+          el.getAttribute('data-del-avatar') || ''
+        );
         return;
       }
     });
@@ -1645,7 +1657,13 @@
       const isExpired = !!item.is_expired;
       const medStatus = item.medicines_status || {};
       const medListHtml = Object.entries(medStatus).map(([m, s]) => {
-        const label = s === 'en_stock_assure' ? '✅ En stock assuré' : s === 'en_stock_non_assure' ? '⚠️ En stock non assuré' : s === 'en_stock' ? '✅ En stock' : '❌ Rupture';
+        const label = s === 'en_stock_assure'
+          ? '✅ En stock assuré'
+          : s === 'en_stock_non_assure'
+            ? '⚠️ En stock non assuré'
+            : (s === 'en_stock' || s === 'reserved')
+              ? '✅ Réservé (en stock)'
+              : '❌ Rupture';
         return `<div style="display:flex; justify-content:space-between; padding:4px 0; border-bottom:1px dashed rgba(255,255,255,0.1); font-size:12.5px;"><span>💊 ${escapeHtml(m)}</span><span style="font-weight:700;">${label}</span></div>`;
       }).join('') || '<div style="font-size:12px; color:var(--text-muted);">Détails médicaments enregistrés</div>';
 
@@ -1745,7 +1763,7 @@
   function renderActiveRequests(errMsg) {
     const container = document.getElementById('active-requests');
     const badge = document.getElementById('requests-count-badge');
-    const spaceBadge = document.getElementById('badge-space-clients');
+    const spaceBadge = document.getElementById('space-badge-clients') || document.getElementById('badge-space-clients');
     if (!container) return;
 
     const now = Date.now();
@@ -2195,7 +2213,7 @@
     try {
       const { data: targets, error } = await supabase
         .from('promotion_targets')
-        .select('id, status, sent_at, created_at, delegate_promotions(id, delegate_id, product_name, lab_name, description, document_url)')
+        .select('id, status, sent_at, delegate_promotions(id, delegate_id, product_name, lab_name, description, document_url)')
         .eq('pharmacy_id', currentPharmacy.id)
         .order('sent_at', { ascending: false })
         .limit(50);
@@ -2232,14 +2250,14 @@
         return `
           <div class="pharm-card" style="margin-bottom:12px; border-color:rgba(251,191,36,0.3); background: rgba(15, 23, 42, 0.85);">
             <div style="display:flex; justify-content:space-between; align-items:center; padding-bottom:10px; margin-bottom:10px; border-bottom:1px solid rgba(255,255,255,0.07); gap:8px; flex-wrap:wrap;">
-              <button type="button" class="pg-who" data-ph-action="open-delegate-chat" data-del-id="${escapeHtml(delId)}" data-del-name="${escapeHtml(delName)}" data-del-phone="${escapeHtml(del.phone || '')}" data-del-code="${escapeHtml(delCard)}" title="Voir le profil du délégué et l'historique complet">
+              <button type="button" class="pg-who" data-ph-action="open-delegate-chat" data-del-id="${escapeHtml(delId)}" data-del-name="${escapeHtml(delName)}" data-del-lab="${escapeHtml(promo.lab_name || 'Partenaire')}" data-del-phone="${escapeHtml(del.phone || '')}" data-del-wa="${escapeHtml(del.whatsapp || del.phone || '')}" data-del-code="${escapeHtml(delCard)}" data-del-avatar="${escapeHtml(delAvatar)}" title="Voir le profil du délégué et l'historique complet">
                 ${avatarMarkup}
                 <div>
                   <span class="pg-who__name">💼 ${escapeHtml(delName)} ${isDelVerified ? '<span style="color:#10b981; font-size:11px;">✔️ Vérifié</span>' : '<span style="color:#fbbf24; font-size:11px;">⏳ Non vérifié</span>'}</span>
                   <span class="pg-who__sub">Laboratoire : ${escapeHtml(promo.lab_name || 'Partenaire')} · Matricule : ${escapeHtml(delCard)}</span>
                 </div>
               </button>
-              <button type="button" class="btn btn--sm" data-ph-action="open-delegate-chat" data-del-id="${escapeHtml(delId)}" data-del-name="${escapeHtml(delName)}" data-del-phone="${escapeHtml(del.phone || '')}" data-del-code="${escapeHtml(delCard)}" style="background:rgba(251,191,36,0.14); color:#fbbf24; border:1px solid rgba(251,191,36,0.4); font-weight:800; font-size:11.5px;">
+              <button type="button" class="btn btn--sm" data-ph-action="open-delegate-chat" data-del-id="${escapeHtml(delId)}" data-del-name="${escapeHtml(delName)}" data-del-lab="${escapeHtml(promo.lab_name || 'Partenaire')}" data-del-phone="${escapeHtml(del.phone || '')}" data-del-wa="${escapeHtml(del.whatsapp || del.phone || '')}" data-del-code="${escapeHtml(delCard)}" data-del-avatar="${escapeHtml(delAvatar)}" style="background:rgba(251,191,36,0.14); color:#fbbf24; border:1px solid rgba(251,191,36,0.4); font-weight:800; font-size:11.5px;">
                 💬 Échanges &amp; Profil
               </button>
             </div>
@@ -2305,7 +2323,7 @@
 
       if (error) throw error;
 
-      const delBadge = document.getElementById('badge-space-delegates');
+      const delBadge = document.getElementById('space-badge-delegates') || document.getElementById('badge-space-delegates');
       const pendingCount = (visits || []).filter(v => v.status === 'pending').length;
       if (delBadge) {
         delBadge.textContent = String(pendingCount);
@@ -2358,7 +2376,7 @@
               <button type="button" class="btn btn--sm" data-ph-action="respond-visit" data-visit-id="${escapeHtml(v.id)}" data-status="cancelled" style="background:rgba(239,68,68,0.15); color:#f87171; border:1px solid rgba(239,68,68,0.35);">
                 ❌ Rejeter
               </button>
-              <button type="button" class="btn btn--sm" data-ph-action="open-delegate-chat" data-del-id="${escapeHtml(v.delegate_id || '')}" data-del-name="${escapeHtml(delName)}" data-del-phone="${escapeHtml(del.phone || '')}" data-del-code="${escapeHtml(delCard)}" style="background:rgba(59,130,246,0.15); color:#60a5fa; border:1px solid rgba(59,130,246,0.4); font-weight:800;">
+              <button type="button" class="btn btn--sm" data-ph-action="open-delegate-chat" data-del-id="${escapeHtml(v.delegate_id || '')}" data-del-name="${escapeHtml(delName)}" data-del-lab="Visite médicale" data-del-phone="${escapeHtml(del.phone || '')}" data-del-wa="${escapeHtml(del.whatsapp || del.phone || '')}" data-del-code="${escapeHtml(delCard)}" data-del-avatar="${escapeHtml(del.avatar_url || '')}" style="background:rgba(59,130,246,0.15); color:#60a5fa; border:1px solid rgba(59,130,246,0.4); font-weight:800;">
                 💬 Contacter
               </button>
             </div>

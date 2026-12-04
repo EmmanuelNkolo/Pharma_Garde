@@ -199,23 +199,34 @@
     };
 
     if (window.supabase) {
-      try {
-        if (window.supabase.auth) {
-          const { data: sData } = await window.supabase.auth.signUp({ email: authEmail, password });
-          if (sData && sData.user && sData.user.id) {
-            profile.user_id = sData.user.id;
-            profile.id = sData.user.id;
+      if (window.supabase.auth) {
+        const { data: sData, error: sErr } = await window.supabase.auth.signUp({ email: authEmail, password });
+        if (sErr) {
+          const msg = String(sErr.message || '');
+          if (/already registered|already exists/i.test(msg)) {
+            throw new Error('Un carnet médical existe déjà avec cet email ou téléphone. Connectez-vous.');
           }
+          throw new Error('Impossible de créer le compte Carnet Médical : ' + msg);
         }
+        if (sData && sData.user && sData.user.id) {
+          profile.user_id = sData.user.id;
+          profile.id = sData.user.id;
+        }
+      }
+      if (window.supabase.from) {
         const dbRow = Object.assign({}, profile, { email: rawEmail || authEmail });
         delete dbRow._pwd_hash;
-        await window.supabase.from('patient_profiles').upsert([dbRow], { onConflict: 'email' });
-      } catch (e) { }
+        const { error: upErr } = await window.supabase.from('patient_profiles').upsert([dbRow], { onConflict: 'email' });
+        if (upErr) {
+          console.warn('[PGPatientDMP] patient_profiles upsert:', upErr.message);
+        }
+      }
     }
 
     savePatientSession(profile);
     sessionStorage.setItem(UNLOCK_KEY, profile.patient_code);
     logAuditEntry(profile.patient_code, 'patient', profile.full_name, 'VAULT_CREATED', 'Création du Carnet Médical Numérique');
+    syncCloudData(profile).catch(() => {});
     return profile;
   }
 
@@ -238,6 +249,7 @@
               if ('pin_plain_hint' in row) delete row.pin_plain_hint;
               savePatientSession(row);
               sessionStorage.setItem(UNLOCK_KEY, row.patient_code);
+              await syncCloudData(row).catch(() => {});
               return row;
             }
           }
@@ -309,6 +321,104 @@
       saveAllRecords(all);
       document.dispatchEvent(new CustomEvent('pgDmpUpdated'));
     }
+    if (window.supabase && window.supabase.from) {
+      try {
+        window.supabase
+          .from('patient_medical_records')
+          .update({ is_read: true })
+          .eq('patient_code', code)
+          .eq('is_read', false)
+          .then(() => {}, () => {});
+      } catch (e) {}
+    }
+  }
+
+  let lastCloudSyncAt = 0;
+  let cloudSyncPromise = null;
+
+  /**
+   * Hydrate les traces médicales, codes de partage et journal d'audit depuis Supabase
+   * (résout définitivement la désynchronisation cloud -> localStorage sur résultats labo/SIL).
+   */
+  async function syncCloudData(profile, force) {
+    const pat = profile || getCurrentPatient();
+    if (!pat || !pat.patient_code || !window.supabase || typeof window.supabase.from !== 'function') return null;
+    if (!force && cloudSyncPromise) return cloudSyncPromise;
+    if (!force && Date.now() - lastCloudSyncAt < 8000) return null;
+
+    cloudSyncPromise = (async () => {
+      try {
+        const code = pat.patient_code;
+        const [recRes, grantRes, auditRes] = await Promise.all([
+          window.supabase.from('patient_medical_records')
+            .select('id, patient_code, patient_user_id, category, title, summary, issuer_type, issuer_id, issuer_name, occurred_at, source_system, external_ref, content_json, integrity_hash, is_read, notified_at, created_at')
+            .eq('patient_code', code)
+            .order('occurred_at', { ascending: false })
+            .limit(200),
+          window.supabase.from('patient_share_grants')
+            .select('id, patient_code, share_code, target_role, target_name, allowed_categories, allow_append, expires_at, revoked_at, created_at')
+            .eq('patient_code', code)
+            .order('created_at', { ascending: false })
+            .limit(60),
+          window.supabase.from('patient_access_audit')
+            .select('id, patient_code, actor_role, actor_name, actor_id, action, details, created_at')
+            .eq('patient_code', code)
+            .order('created_at', { ascending: false })
+            .limit(150)
+        ]);
+
+        let updated = false;
+
+        if (!recRes.error && Array.isArray(recRes.data)) {
+          const existing = getAllRecords();
+          const others = existing.filter((r) => r.patient_code !== code);
+          const localOnly = existing.filter((r) =>
+            r.patient_code === code &&
+            !/^[0-9a-f-]{36}$/i.test(String(r.id || '')) &&
+            !recRes.data.some((c) => c.external_ref && r.external_ref && c.external_ref === r.external_ref)
+          );
+          const merged = [...recRes.data, ...localOnly, ...others];
+          saveAllRecords(merged);
+          updated = true;
+        }
+
+        if (!grantRes.error && Array.isArray(grantRes.data)) {
+          const existingG = getAllGrants();
+          const othersG = existingG.filter((g) => g.patient_code !== code);
+          const cloudCodes = new Set(grantRes.data.map((g) => g.share_code));
+          const localOnlyG = existingG.filter((g) => g.patient_code === code && !cloudCodes.has(g.share_code));
+          saveAllGrants([...grantRes.data, ...localOnlyG, ...othersG]);
+          updated = true;
+        }
+
+        if (!auditRes.error && Array.isArray(auditRes.data)) {
+          const existingA = readLS(AUDIT_KEY, []);
+          const othersA = existingA.filter((a) => a.patient_code !== code);
+          const localOnlyA = existingA.filter((a) => a.patient_code === code && !/^[0-9a-f-]{36}$/i.test(String(a.id || '')));
+          const mergedA = [...auditRes.data, ...localOnlyA, ...othersA]
+            .sort((a, b) => new Date(b.created_at || 0) - new Date(a.created_at || 0));
+          writeLS(AUDIT_KEY, mergedA.slice(0, 300));
+          updated = true;
+        }
+
+        lastCloudSyncAt = Date.now();
+        if (updated) {
+          document.dispatchEvent(new CustomEvent('pgDmpUpdated', { detail: { synced: true } }));
+        }
+        return {
+          records: (recRes && recRes.data) || [],
+          grants: (grantRes && grantRes.data) || [],
+          audit: (auditRes && auditRes.data) || []
+        };
+      } catch (e) {
+        console.warn('[PGPatientDMP] syncCloudData error:', e && e.message ? e.message : e);
+        return null;
+      } finally {
+        cloudSyncPromise = null;
+      }
+    })();
+
+    return cloudSyncPromise;
   }
 
   /**
@@ -319,7 +429,10 @@
     const cur = getCurrentPatient();
     const targetCode = (typeof target === 'string' && /^PG-PAT-/i.test(target.trim()))
       ? target.trim().toUpperCase()
-      : (target && target.patient_code) || (cur && cur.patient_code) || 'PG-PAT-237890';
+      : (target && target.patient_code) || (cur && cur.patient_code) || '';
+    if (!targetCode) {
+      throw new Error('Identifiant Carnet Médical Patient (PG-PAT-...) requis.');
+    }
     const targetPhone = (target && target.patient_phone)
       ? String(target.patient_phone).replace(/\D/g, '').replace(/^237/, '')
       : (typeof target === 'string' && /^\d{8,12}$/.test(target.replace(/\D/g, '')) ? target.replace(/\D/g, '').replace(/^237/, '') : (cur && cur.phone) || '');
@@ -356,6 +469,34 @@
       created_at: nowIso
     };
 
+    // Persistance serveur sécurisée via RPC pro_push_dmp_record (résout patient_user_id + vérifie consentement)
+    if (window.supabase && typeof window.supabase.rpc === 'function') {
+      const { data: rpcData, error: rpcErr } = await window.supabase.rpc('pro_push_dmp_record', {
+        p_payload: {
+          patient_code: entry.patient_code,
+          category: entry.category,
+          title: entry.title,
+          summary: entry.summary,
+          issuer_type: entry.issuer_type,
+          issuer_name: entry.issuer_name,
+          source_system: entry.source_system,
+          external_ref: entry.external_ref,
+          content_json: entry.content_json,
+          integrity_hash: entry.integrity_hash
+        }
+      });
+      if (rpcErr) {
+        throw new Error(rpcErr.message || 'Impossible de déposer ce document dans le Carnet Médical serveur.');
+      }
+      if (rpcData && rpcData.ok === false) {
+        throw new Error(rpcData.error || 'Autorisation insuffisante pour écrire dans ce Carnet Médical.');
+      }
+      if (rpcData && rpcData.record && rpcData.record.id) {
+        entry.id = rpcData.record.id;
+        entry.patient_user_id = rpcData.record.patient_user_id || null;
+      }
+    }
+
     const all = getAllRecords();
     all.unshift(entry);
     saveAllRecords(all);
@@ -370,29 +511,6 @@
           : entry.category === 'pharmacy_dispensation' ? 'PUSH_DISPENSATION' : 'ADD_RECORD',
       `${entry.title} (${entry.external_ref})`
     );
-
-    if (window.supabase) {
-      try {
-        const dbPayload = {
-          patient_code: entry.patient_code,
-          patient_user_id: (cur && cur.user_id) || null,
-          category: entry.category,
-          title: entry.title,
-          summary: entry.summary,
-          issuer_type: entry.issuer_type,
-          issuer_id: entry.issuer_id,
-          issuer_name: entry.issuer_name,
-          occurred_at: entry.occurred_at,
-          source_system: entry.source_system,
-          external_ref: entry.external_ref,
-          content_json: entry.content_json,
-          integrity_hash: entry.integrity_hash,
-          is_read: entry.is_read,
-          notified_at: entry.notified_at
-        };
-        await window.supabase.from('patient_medical_records').insert([dbPayload]);
-      } catch (e) { }
-    }
 
     document.dispatchEvent(new CustomEvent('pgDmpUpdated', { detail: { record: entry } }));
     return entry;
@@ -505,6 +623,13 @@
           p_actor_name: actorName || 'Professionnel de santé'
         });
       } catch (e) { rpcRes = null; }
+      if (rpcRes && rpcRes.error) {
+        // Ne pas masquer un refus serveur (sauf si un grant local hors-ligne existe pour les tests)
+        const hasLocal = getAllGrants().some((g) => g.share_code === clean);
+        if (!hasLocal) {
+          throw new Error(rpcRes.error.message || 'Vérification serveur du code de partage refusée.');
+        }
+      }
       if (rpcRes && rpcRes.data) {
         if (rpcRes.data.ok === false && rpcRes.data.error) {
           throw new Error(rpcRes.data.error);
@@ -828,9 +953,12 @@
     setTimeout(() => document.getElementById('pro-dmp-code-input')?.focus(), 80);
   }
 
-  // Auto-démarrage du listener Realtime si le patient est déjà connecté
+  // Auto-démarrage du listener Realtime + hydratation cloud Supabase si le patient est déjà connecté
   const existing = getCurrentPatient();
-  if (existing) startRealtimeListener(existing);
+  if (existing) {
+    startRealtimeListener(existing);
+    syncCloudData(existing).catch(() => {});
+  }
 
   window.PGPatientDMP = {
     CATEGORIES,
@@ -843,6 +971,7 @@
     isVaultUnlocked,
     lockVault,
     unlockVaultWithPin,
+    syncCloudData,
     getPatientRecords,
     getUnreadCount,
     markRecordRead,

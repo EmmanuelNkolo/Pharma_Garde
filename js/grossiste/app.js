@@ -82,7 +82,7 @@
   }
 
   try {
-    if (sessionStorage.getItem('pharmagarde_admin_session_v13') || /[?&]admin=1\b/.test(window.location.search)) {
+    if (sessionStorage.getItem('pharmagarde_super_admin_session') || sessionStorage.getItem('pharmagarde_admin_session_v13') || /[?&]admin=1\b/.test(window.location.search)) {
       loadAdminPortalOnDemand().catch(() => {});
     }
   } catch (e) {}
@@ -90,7 +90,11 @@
   document.addEventListener('keydown', (e) => {
     if (e.ctrlKey && e.shiftKey && (e.key === 'A' || e.key === 'a')) {
       loadAdminPortalOnDemand()
-        .then(() => { if (window.PGAdmin && PGAdmin.openModal) PGAdmin.openModal(); })
+        .then(() => {
+          if (!window.PGAdmin) return;
+          if (PGAdmin.isAdmin && PGAdmin.isAdmin() && PGAdmin.openConsoleModal) PGAdmin.openConsoleModal();
+          else if (PGAdmin.openUnlockModal) PGAdmin.openUnlockModal(PGAdmin.openConsoleModal);
+        })
         .catch(() => {});
     } else if (e.key === 'Escape') {
       document.querySelectorAll('.modal-overlay.active').forEach((m) => m.classList.remove('active'));

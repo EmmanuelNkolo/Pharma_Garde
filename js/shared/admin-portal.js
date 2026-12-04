@@ -277,32 +277,19 @@
     notify('🔒 Session Administrateur révoquée et verrouillée.', 'info');
   }
 
-  // ── Privilèges automatiques dans chaque espace ──────────────────
+  // ── Privilèges & Ouverture Console dans chaque espace ───────────
   async function enterCurrentSpaceAsAdmin(customTarget) {
     if (!isAdmin()) { openUnlockModal(() => enterCurrentSpaceAsAdmin(customTarget)); return; }
     const space = currentPageSpace();
     logAudit('ADMIN_ENTER_SPACE', space);
-    if (space === 'pharmacy' && window.PharmDash && typeof PharmDash.adminEnter === 'function') {
-      await PharmDash.adminEnter(customTarget);
-      notify('👑 Accès Administrateur Espace Pharmacie activé', 'success');
-    } else if (space === 'doctor' && window.MedecinApp && typeof MedecinApp.adminEnter === 'function') {
-      await MedecinApp.adminEnter(customTarget);
-      notify('👑 Accès Administrateur Espace Médecin ONMC activé', 'success');
-    } else if (space === 'facility' && window.FacilityApp && typeof FacilityApp.adminEnter === 'function') {
-      await FacilityApp.adminEnter(customTarget);
-      notify('👑 Accès Administrateur Espace Labo / Hôpital activé', 'success');
-    } else if (space === 'delegate' && window.DelegateApp && typeof DelegateApp.adminEnter === 'function') {
-      await DelegateApp.adminEnter();
-      notify('👑 Accès Administrateur Espace Délégué activé (Licence Illimitée)', 'success');
-    } else if (space === 'wholesaler' && window.GrossisteApp && typeof GrossisteApp.adminEnter === 'function') {
-      await GrossisteApp.adminEnter(customTarget);
-      notify('👑 Accès Administrateur Espace Grossiste B2B activé', 'success');
-    } else if (space === 'client') {
+    if (space === 'client') {
       if (window.Payment && typeof Payment.createSession === 'function') Payment.createSession('ADMIN_PASS_' + Date.now(), Payment.getSavedClientPhone ? Payment.getSavedClientPhone() : '');
       const ws = document.getElementById('welcome-screen');
       if (ws && !ws.classList.contains('hidden')) { const btn = document.getElementById('btn-espace-client'); if (btn) btn.click(); }
       if (window.App && typeof App.updateSessionUI === 'function') App.updateSessionUI();
-      notify('👑 Pass Admin Illimité activé sur l\'Espace Patient (0 FCFA)', 'success');
+      notify('👑 Pass Admin actif sur l\'Espace Patient', 'success');
+    } else {
+      openConsoleModal();
     }
   }
 
@@ -458,6 +445,20 @@
     renderConsoleTab();
   }
 
+  async function invokeAdminAction(action, extra) {
+    const sess = getSession();
+    if (!window.supabase || !window.supabase.functions || !sess || !sess.token) {
+      throw new Error('Session serveur Administrateur requise (verrouillez puis reconnectez-vous).');
+    }
+    const { data, error } = await window.supabase.functions.invoke('admin-auth', {
+      body: Object.assign({ action, token: sess.token, space: currentPageSpace() }, extra || {})
+    });
+    if (error || !data || !data.success) {
+      throw new Error((data && data.error) || (error && error.message) || ('Erreur action serveur ' + action));
+    }
+    return data;
+  }
+
   async function safeCount(table, filterFn) {
     if (!window.supabase) return '—';
     try {
@@ -469,78 +470,65 @@
   }
 
   async function setActorVerification(role, id, name, newStatus) {
-    const map = getVerificationMap();
-    map[`${role}:${id}`] = newStatus;
-    saveVerificationMap(map);
-
-    const tableMap = { pharmacy: 'pharmacies', doctor: 'doctors', facility: 'health_facilities', delegate: 'delegates', wholesaler: 'wholesalers' };
-    const sess = getSession();
-    if (window.supabase && tableMap[role]) {
-      try {
-        await window.supabase.from(tableMap[role]).update({
-          verification_status: newStatus,
-          verified_at: newStatus === 'verified' ? new Date().toISOString() : null,
-          verified_by: (sess && sess.email) || 'super_admin'
-        }).eq('id', id);
-      } catch (e) { }
+    try {
+      await invokeAdminAction('verify_actor', { role, id, name, status: newStatus });
+      const map = getVerificationMap();
+      map[`${role}:${id}`] = newStatus;
+      saveVerificationMap(map);
+      if (role === 'doctor' && window.MedecinStore && typeof MedecinStore.saveDoctorInDirectory === 'function') {
+        try { MedecinStore.saveDoctorInDirectory({ id, verification_status: newStatus }); } catch (e) { }
+      }
+      if (role === 'facility' && window.FacilityStore && typeof FacilityStore.saveFacilityInDir === 'function') {
+        try { FacilityStore.saveFacilityInDir({ id, verification_status: newStatus }); } catch (e) { }
+      }
+      logAudit('ONCP_ONMC_VERIFICATION', `${role} ${name} (${id}) -> ${newStatus}`);
+      const labels = { verified: '✓ Certifié ONCP/ONMC/DPML', pending: '⏳ Mis en attente', rejected: '🚫 Rejeté / Suspendu' };
+      notify(`${labels[newStatus] || newStatus} : ${name}`, newStatus === 'verified' ? 'success' : 'info');
+      renderConsoleTab();
+    } catch (err) {
+      notify('❌ ' + (err && err.message ? err.message : 'Échec vérification serveur'), 'error');
     }
-    // Synchroniser aussi les registres locaux Médecins & Établissements
-    if (role === 'doctor' && window.MedecinStore && typeof MedecinStore.saveDoctorInDirectory === 'function') {
-      try { MedecinStore.saveDoctorInDirectory({ id, verification_status: newStatus }); } catch (e) { }
-    }
-    if (role === 'facility' && window.FacilityStore && typeof FacilityStore.saveFacilityInDir === 'function') {
-      try { FacilityStore.saveFacilityInDir({ id, verification_status: newStatus }); } catch (e) { }
-    }
-    logAudit('ONCP_ONMC_VERIFICATION', `${role} ${name} (${id}) -> ${newStatus}`);
-    const labels = { verified: '✓ Certifié ONCP/ONMC/DPML', pending: '⏳ Mis en attente', rejected: '🚫 Rejeté / Suspendu' };
-    notify(`${labels[newStatus] || newStatus} : ${name}`, newStatus === 'verified' ? 'success' : 'info');
-    renderConsoleTab();
   }
 
   async function renderConsoleTab() {
     const body = document.getElementById('pg-admin-console-body');
     if (!body) return;
 
-    // 1. VUE GLOBALE
+    // 1. VUE GLOBALE (Lecture Serveur via admin-auth -> service_role)
     if (currentConsoleTab === 'overview') {
       body.innerHTML = '<div style="text-align:center; padding:28px; color:#94a3b8;">⏳ Chargement des indicateurs plateforme...</div>';
       const t0 = performance.now();
-      const [phTotal, phGuard, reqTotal, respTotal, resTotal, docTotal, facTotal, delTotal, wsTotal, ordTotal] = await Promise.all([
-        safeCount('pharmacies'),
-        safeCount('pharmacies', (q) => q.eq('is_on_duty', true)),
-        safeCount('requests'),
-        safeCount('responses'),
-        safeCount('reservations'),
-        safeCount('doctors'),
-        safeCount('health_facilities'),
-        safeCount('delegates'),
-        safeCount('wholesalers'),
-        safeCount('wholesaler_orders')
-      ]);
+      let k = null;
+      try {
+        const res = await invokeAdminAction('overview_kpis');
+        k = res.kpis || {};
+      } catch (err) {
+        body.innerHTML = `<div class="pg-admin-kpi" style="border-color:rgba(251,191,36,0.45); color:#fde68a;">🔐 ${esc(err.message)}</div>`;
+        return;
+      }
       const pingMs = Math.round(performance.now() - t0);
-      const adminsCount = getAdminsRegistry().filter((a) => a.is_active !== false).length;
-      const localDocs = (window.MedecinStore && typeof MedecinStore.getDoctors === 'function') ? MedecinStore.getDoctors().length : docTotal;
-      const localFacs = (window.FacilityStore && typeof FacilityStore.getFacilities === 'function') ? FacilityStore.getFacilities().length : facTotal;
 
       body.innerHTML = `
         <div class="pg-admin-kpi-grid">
-          <div class="pg-admin-kpi"><div class="pg-admin-kpi__label">🏥 Officines inscrites</div><div class="pg-admin-kpi__val">${esc(phTotal)}</div></div>
-          <div class="pg-admin-kpi"><div class="pg-admin-kpi__label">🌙 Officines de garde</div><div class="pg-admin-kpi__val pg-admin-kpi__val--gold">${esc(phGuard)}</div></div>
-          <div class="pg-admin-kpi"><div class="pg-admin-kpi__label">🩺 Médecins ONMC</div><div class="pg-admin-kpi__val pg-admin-kpi__val--blue">${esc(docTotal === '—' ? localDocs : docTotal)}</div></div>
-          <div class="pg-admin-kpi"><div class="pg-admin-kpi__label">🔬 Labos &amp; Hôpitaux</div><div class="pg-admin-kpi__val pg-admin-kpi__val--gold">${esc(facTotal === '—' ? localFacs : facTotal)}</div></div>
-          <div class="pg-admin-kpi"><div class="pg-admin-kpi__label">🔍 Demandes Patients</div><div class="pg-admin-kpi__val pg-admin-kpi__val--blue">${esc(reqTotal)}</div></div>
-          <div class="pg-admin-kpi"><div class="pg-admin-kpi__label">✅ Réponses / Résa</div><div class="pg-admin-kpi__val">${esc(respTotal)} / ${esc(resTotal)}</div></div>
-          <div class="pg-admin-kpi"><div class="pg-admin-kpi__label">💼 Délégués Médicaux</div><div class="pg-admin-kpi__val pg-admin-kpi__val--blue">${esc(delTotal)}</div></div>
-          <div class="pg-admin-kpi"><div class="pg-admin-kpi__label">🏭 Grossistes / Cmd B2B</div><div class="pg-admin-kpi__val pg-admin-kpi__val--gold">${esc(wsTotal)} / ${esc(ordTotal)}</div></div>
-          <div class="pg-admin-kpi"><div class="pg-admin-kpi__label">👑 Super-Admins Actifs</div><div class="pg-admin-kpi__val pg-admin-kpi__val--gold">${adminsCount}</div></div>
+          <div class="pg-admin-kpi"><div class="pg-admin-kpi__label">🏥 Officines inscrites</div><div class="pg-admin-kpi__val">${esc(k.pharmacies ?? 0)}</div></div>
+          <div class="pg-admin-kpi"><div class="pg-admin-kpi__label">🌙 Officines de garde</div><div class="pg-admin-kpi__val pg-admin-kpi__val--gold">${esc(k.pharmacies_guard ?? 0)}</div></div>
+          <div class="pg-admin-kpi"><div class="pg-admin-kpi__label">🩺 Médecins ONMC</div><div class="pg-admin-kpi__val pg-admin-kpi__val--blue">${esc(k.doctors ?? 0)}</div></div>
+          <div class="pg-admin-kpi"><div class="pg-admin-kpi__label">🔬 Labos &amp; Hôpitaux</div><div class="pg-admin-kpi__val pg-admin-kpi__val--gold">${esc(k.facilities ?? 0)}</div></div>
+          <div class="pg-admin-kpi"><div class="pg-admin-kpi__label">🔍 Demandes Patients</div><div class="pg-admin-kpi__val pg-admin-kpi__val--blue">${esc(k.requests ?? 0)}</div></div>
+          <div class="pg-admin-kpi"><div class="pg-admin-kpi__label">✅ Réponses / Résa</div><div class="pg-admin-kpi__val">${esc(k.responses ?? 0)} / ${esc(k.reservations ?? 0)}</div></div>
+          <div class="pg-admin-kpi"><div class="pg-admin-kpi__label">💼 Délégués Médicaux</div><div class="pg-admin-kpi__val pg-admin-kpi__val--blue">${esc(k.delegates ?? 0)}</div></div>
+          <div class="pg-admin-kpi"><div class="pg-admin-kpi__label">🏭 Grossistes / Cmd B2B</div><div class="pg-admin-kpi__val pg-admin-kpi__val--gold">${esc(k.wholesalers ?? 0)} / ${esc(k.wholesaler_orders ?? 0)}</div></div>
+          <div class="pg-admin-kpi"><div class="pg-admin-kpi__label">🚨 Alertes Rupture Actives</div><div class="pg-admin-kpi__val pg-admin-kpi__val--gold">${esc(k.active_stock_alerts ?? 0)}</div></div>
+          <div class="pg-admin-kpi"><div class="pg-admin-kpi__label">🧪 Réservations Examens</div><div class="pg-admin-kpi__val pg-admin-kpi__val--blue">${esc(k.facility_bookings ?? 0)}</div></div>
+          <div class="pg-admin-kpi"><div class="pg-admin-kpi__label">👑 Super-Admins Actifs</div><div class="pg-admin-kpi__val pg-admin-kpi__val--gold">${esc(k.admins_active ?? 1)}</div></div>
         </div>
         <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center; justify-content:space-between; padding:14px; border-radius:14px; background:rgba(16,185,129,0.08); border:1px solid rgba(16,185,129,0.3);">
           <div>
-            <div style="font-weight:800; color:#34d399; font-size:13.5px;">⚡ Accès Rapide Privilégié aux 6 Espaces</div>
-            <div style="font-size:12px; color:#94a3b8; margin-top:2px;">Latence Supabase : <strong style="color:#fff;">${pingMs} ms</strong> · Session Admin active</div>
+            <div style="font-weight:800; color:#34d399; font-size:13.5px;">⚡ Navigation Rapide Inter-Espaces (Session Serveur Vérifiée)</div>
+            <div style="font-size:12px; color:#94a3b8; margin-top:2px;">Latence serveur : <strong style="color:#fff;">${pingMs} ms</strong> · Compteurs temps réel PostgreSQL</div>
           </div>
           <div style="display:flex; gap:8px; flex-wrap:wrap;">
-            <button type="button" class="btn btn--sm btn--primary" id="pg-adm-go-cur">👑 Ouvrir cet espace en Admin</button>
+            <a href="index.html" class="btn btn--sm btn--secondary">👤 Patient</a>
             <a href="pharmacien.html?admin=1" class="btn btn--sm btn--secondary">🏥 Pharmacie</a>
             <a href="medecin.html?admin=1" class="btn btn--sm btn--secondary">🩺 Médecin</a>
             <a href="etablissement.html?admin=1" class="btn btn--sm btn--secondary">🔬 Labo/Hôp.</a>
@@ -549,8 +537,6 @@
           </div>
         </div>
       `;
-      const goCur = document.getElementById('pg-adm-go-cur');
-      if (goCur) goCur.addEventListener('click', () => { closeModals(); enterCurrentSpaceAsAdmin(); });
       return;
     }
 
@@ -750,46 +736,21 @@
       return;
     }
 
-    // 2. WORKFLOW DE VALIDATION ONCP / ONMC / DPML / MINSANTE (Officines, Médecins, Labos/Hôpitaux, Délégués, Grossistes)
+    // 2. WORKFLOW DE VALIDATION ONCP / ONMC / DPML / MINSANTE (Lecture & Écriture Serveur via admin-auth)
     if (currentConsoleTab === 'verification') {
       body.innerHTML = '<div style="text-align:center; padding:24px; color:#94a3b8;">⏳ Chargement de la file de validation ONCP / ONMC / DPML...</div>';
       const queue = [];
-      if (window.supabase) {
-        try {
-          const [ph, doc, fac, del, ws] = await Promise.all([
-            window.supabase.from('pharmacies').select('id, name, city, license_number, phone, verification_status').limit(40),
-            window.supabase.from('doctors').select('id, title, full_name, specialty, onmc_number, city, phone, verification_status').limit(40),
-            window.supabase.from('health_facilities').select('id, name, facility_type, authorization_number, city, phone, verification_status').limit(40),
-            window.supabase.from('delegates').select('id, first_name, last_name, pro_card_number, phone, verification_status').limit(40),
-            window.supabase.from('wholesalers').select('id, company_name, city, license_number, phone, verification_status').limit(40)
-          ]);
-          (ph.data || []).forEach((x) => queue.push({ role: 'pharmacy', roleLabel: '🏥 Officine', id: x.id, name: x.name, license: x.license_number || 'ONPC à vérifier', meta: x.city || x.phone || '', status: x.verification_status || getVerificationStatus('pharmacy', x.id) }));
-          (doc.data || []).forEach((x) => queue.push({ role: 'doctor', roleLabel: '🩺 Médecin', id: x.id, name: `${x.title || 'Dr.'} ${x.full_name || ''}`.trim(), license: x.onmc_number || 'ONMC à vérifier', meta: `${x.specialty || ''} · ${x.city || ''}`, status: x.verification_status || getVerificationStatus('doctor', x.id) }));
-          (fac.data || []).forEach((x) => queue.push({ role: 'facility', roleLabel: x.facility_type === 'laboratory' ? '🔬 Labo' : '🏥 Hôpital', id: x.id, name: x.name, license: x.authorization_number || 'MINSANTE', meta: x.city || '', status: x.verification_status || getVerificationStatus('facility', x.id) }));
-          (del.data || []).forEach((x) => queue.push({ role: 'delegate', roleLabel: '💼 Délégué', id: x.id, name: `${x.first_name || ''} ${x.last_name || ''}`.trim() || 'Délégué', license: x.pro_card_number || 'Carte Pro', meta: x.phone || '', status: x.verification_status || getVerificationStatus('delegate', x.id) }));
-          (ws.data || []).forEach((x) => queue.push({ role: 'wholesaler', roleLabel: '🏭 Grossiste', id: x.id, name: x.company_name, license: x.license_number || 'DPML', meta: x.city || '', status: x.verification_status || getVerificationStatus('wholesaler', x.id) }));
-        } catch (e) { }
-      }
-      if (window.MedecinStore && typeof MedecinStore.getDoctors === 'function') {
-        MedecinStore.getDoctors().forEach((d) => {
-          if (!queue.some((q) => q.role === 'doctor' && q.id === d.id)) {
-            queue.push({ role: 'doctor', roleLabel: '🩺 Médecin', id: d.id, name: `${d.title || 'Dr.'} ${d.full_name}`, license: d.onmc_number || 'ONMC', meta: `${d.specialty || ''} · ${d.city || ''}`, status: d.verification_status || getVerificationStatus('doctor', d.id) });
-          }
-        });
-      }
-      if (window.FacilityStore && typeof FacilityStore.getFacilities === 'function') {
-        FacilityStore.getFacilities().forEach((f) => {
-          if (!queue.some((q) => q.role === 'facility' && q.id === f.id)) {
-            queue.push({ role: 'facility', roleLabel: f.facility_type === 'laboratory' ? '🔬 Labo' : '🏥 Hôpital', id: f.id, name: f.name, license: f.authorization_number || 'MINSANTE', meta: f.city || '', status: f.verification_status || getVerificationStatus('facility', f.id) });
-          }
-        });
-      }
-      if (window.GrossisteAuth && typeof GrossisteAuth.getDirectory === 'function') {
-        GrossisteAuth.getDirectory().forEach((w) => {
-          if (!queue.some((q) => q.role === 'wholesaler' && q.id === w.id)) {
-            queue.push({ role: 'wholesaler', roleLabel: '🏭 Grossiste', id: w.id, name: w.company_name, license: w.license_number || 'DPML', meta: w.city || '', status: getVerificationStatus('wholesaler', w.id) });
-          }
-        });
+      try {
+        const res = await invokeAdminAction('list_actors');
+        const a = res.actors || {};
+        (a.pharmacies || []).forEach((x) => queue.push({ role: 'pharmacy', roleLabel: '🏥 Officine', id: x.id, name: x.name, license: x.license_number || 'ONPC à vérifier', meta: x.city || x.phone || '', status: x.verification_status || 'pending' }));
+        (a.doctors || []).forEach((x) => queue.push({ role: 'doctor', roleLabel: '🩺 Médecin', id: x.id, name: `${x.title || 'Dr.'} ${x.full_name || ''}`.trim(), license: x.onmc_number || 'ONMC à vérifier', meta: `${x.specialty || ''} · ${x.city || ''}`, status: x.verification_status || 'pending' }));
+        (a.facilities || []).forEach((x) => queue.push({ role: 'facility', roleLabel: x.facility_type === 'laboratory' ? '🔬 Labo' : '🏥 Hôpital', id: x.id, name: x.name, license: x.license_number || 'MINSANTE', meta: x.city || '', status: x.verification_status || 'pending' }));
+        (a.delegates || []).forEach((x) => queue.push({ role: 'delegate', roleLabel: '💼 Délégué', id: x.id, name: `${x.first_name || ''} ${x.last_name || ''}`.trim() || 'Délégué', license: x.pro_card_number || 'Carte Pro', meta: x.phone || '', status: x.verification_status || (x.is_verified ? 'verified' : 'pending') }));
+        (a.wholesalers || []).forEach((x) => queue.push({ role: 'wholesaler', roleLabel: '🏭 Grossiste', id: x.id, name: x.company_name, license: x.license_number || 'DPML', meta: x.city || '', status: x.verification_status || (x.is_verified ? 'verified' : 'pending') }));
+      } catch (err) {
+        body.innerHTML = `<div class="pg-admin-kpi" style="border-color:rgba(251,191,36,0.45); color:#fde68a;">🔐 ${esc(err.message)}</div>`;
+        return;
       }
 
       const verifiedCount = queue.filter((q) => q.status === 'verified').length;
@@ -841,15 +802,16 @@
       return;
     }
 
-    // 3. MODÉRATION OFFICINES
+    // 3. MODÉRATION OFFICINES (Lecture & Mutation Serveur via admin-auth)
     if (currentConsoleTab === 'pharmacies') {
       body.innerHTML = '<div style="text-align:center; padding:24px; color:#94a3b8;">⏳ Chargement des officines Supabase...</div>';
       let rows = [];
-      if (window.supabase) {
-        try {
-          const { data } = await window.supabase.from('pharmacies').select('id, name, city, quarter, phone, status, is_open, is_on_duty, lat, lng').order('created_at', { ascending: false }).limit(60);
-          rows = data || [];
-        } catch (e) { }
+      try {
+        const res = await invokeAdminAction('list_actors');
+        rows = (res.actors && res.actors.pharmacies) || [];
+      } catch (err) {
+        body.innerHTML = `<div class="pg-admin-kpi" style="border-color:rgba(251,191,36,0.45); color:#fde68a;">🔐 ${esc(err.message)}</div>`;
+        return;
       }
       if (!rows.length) { body.innerHTML = '<div style="text-align:center; padding:24px; color:#94a3b8;">Aucune officine trouvée dans Supabase.</div>'; return; }
       body.innerHTML = `
@@ -861,7 +823,7 @@
               ${rows.map((p) => {
         const st = p.is_on_duty ? '🌙 Garde' : (p.is_open !== false ? '🟢 Ouverte' : '🔴 Fermée');
         return `<tr data-search="${esc((p.name + ' ' + (p.city || '') + ' ' + (p.quarter || '')).toLowerCase())}">
-                  <td><strong>${esc(p.name)}</strong> ${verifiedBadge('pharmacy', p.id)}<div style="font-size:11px; color:#94a3b8;">${esc(p.phone || '')}</div></td>
+                  <td><strong>${esc(p.name)}</strong> ${p.verification_status === 'verified' ? '<span style="color:#34d399; font-size:10.5px;">✓</span>' : ''}<div style="font-size:11px; color:#94a3b8;">${esc(p.phone || '')}</div></td>
                   <td>${esc(p.city || '—')} ${p.quarter ? '· ' + esc(p.quarter) : ''}</td>
                   <td>${st}</td>
                   <td>
@@ -869,7 +831,6 @@
                       <button type="button" class="btn btn--sm" data-adm-status="open" data-pid="${esc(p.id)}" style="padding:4px 8px; font-size:11px;">🟢</button>
                       <button type="button" class="btn btn--sm" data-adm-status="guard" data-pid="${esc(p.id)}" style="padding:4px 8px; font-size:11px;">🌙</button>
                       <button type="button" class="btn btn--sm" data-adm-status="closed" data-pid="${esc(p.id)}" style="padding:4px 8px; font-size:11px;">🔴</button>
-                      ${currentPageSpace() === 'pharmacy' ? `<button type="button" class="btn btn--sm btn--primary" data-adm-impersonate="${esc(p.id)}" style="padding:4px 8px; font-size:11px;">👁️ Inspecter</button>` : ''}
                     </div>
                   </td>
                 </tr>`;
@@ -887,29 +848,31 @@
         btn.addEventListener('click', async () => {
           const pid = btn.dataset.pid, st = btn.dataset.admStatus;
           try {
-            await window.supabase.from('pharmacies').update({ status: st, is_open: st !== 'closed', is_on_duty: st === 'guard' }).eq('id', pid);
+            await invokeAdminAction('moderate_pharmacy', { pharmacy_id: pid, status: st });
             logAudit('ADMIN_PHARMACY_STATUS', `${pid} -> ${st}`);
             if (window.PGPharmacyService) PGPharmacyService.invalidate();
-            notify(`✅ Statut mis à jour : ${st}`, 'success');
+            notify(`✅ Statut officine mis à jour côté serveur : ${st}`, 'success');
             renderConsoleTab();
           } catch (e) { notify('❌ Erreur mise à jour statut : ' + e.message, 'error'); }
-        });
-      });
-      body.querySelectorAll('[data-adm-impersonate]').forEach((btn) => {
-        btn.addEventListener('click', () => {
-          const found = rows.find((x) => String(x.id) === btn.dataset.admImpersonate);
-          if (found) { closeModals(); enterCurrentSpaceAsAdmin(found); }
         });
       });
       return;
     }
 
-    // 4. GESTION DES SUPER-ADMINISTRATEURS (INSCRIRE / SUPPRIMER)
+    // 4. GESTION DES SUPER-ADMINISTRATEURS (100 % Serveur PBKDF2 via admin-auth)
     if (currentConsoleTab === 'admins') {
-      const admins = getAdminsRegistry();
+      body.innerHTML = '<div style="text-align:center; padding:24px; color:#94a3b8;">⏳ Chargement des administrateurs serveur...</div>';
+      let admins = [];
+      try {
+        const res = await invokeAdminAction('list_admins');
+        admins = Array.isArray(res.admins) ? res.admins : [];
+      } catch (err) {
+        body.innerHTML = `<div class="pg-admin-kpi" style="border-color:rgba(251,191,36,0.45); color:#fde68a;">🔐 ${esc(err.message)}</div>`;
+        return;
+      }
       body.innerHTML = `
         <div class="pg-admin-kpi" style="margin-bottom:16px;">
-          <div style="font-weight:800; color:#fbbf24; margin-bottom:10px;">➕ Inscrire un Nouveau Super-Administrateur</div>
+          <div style="font-weight:800; color:#fbbf24; margin-bottom:10px;">➕ Inscrire un Nouveau Super-Administrateur (PBKDF2 Serveur)</div>
           <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(180px, 1fr)); gap:8px; margin-bottom:10px;">
             <input type="text" id="new-adm-name" class="form-input" placeholder="Nom complet *">
             <input type="email" id="new-adm-email" class="form-input" placeholder="Email administrateur *">
@@ -917,27 +880,25 @@
               <option value="super_admin">👑 Super-Administrateur (Accès total)</option>
               <option value="moderator">🛡️ Modérateur ONCP / DPML</option>
             </select>
-            <input type="password" id="new-adm-code" class="form-input" placeholder="Code d'accès (8 car. min.) *">
+            <input type="password" id="new-adm-code" class="form-input" placeholder="Code d'accès (10 car. min.) *">
           </div>
           <button type="button" class="btn btn--primary btn--sm" id="btn-create-super-admin">👑 Inscrire cet Administrateur</button>
         </div>
 
         <div class="pg-admin-kpi">
-          <div style="font-weight:800; color:#34d399; margin-bottom:10px;">👥 Liste des Super-Administrateurs (${admins.length})</div>
+          <div style="font-weight:800; color:#34d399; margin-bottom:10px;">👥 Liste des Administrateurs Enregistrés (${admins.length})</div>
           <div style="overflow-x:auto;">
             <table class="pg-admin-table">
               <thead><tr><th>Nom</th><th>Email</th><th>Rôle</th><th>Créé le</th><th>Action</th></tr></thead>
               <tbody>
-                ${admins.map((a) => `
+                ${admins.length === 0 ? '<tr><td colspan="5" style="text-align:center;color:#94a3b8;">Seul le compte Fondateur est configuré.</td></tr>' : admins.map((a) => `
                   <tr>
-                    <td><strong>${esc(a.full_name)}</strong> ${a.is_founder ? '<span style="color:#fbbf24; font-size:10.5px;">(Fondateur)</span>' : ''}</td>
+                    <td><strong>${esc(a.full_name)}</strong></td>
                     <td>${esc(a.email)}</td>
                     <td><span style="color:${a.role === 'super_admin' ? '#fbbf24' : '#60a5fa'}; font-weight:800;">${a.role === 'super_admin' ? '👑 Super-Admin' : '🛡️ Modérateur'}</span></td>
                     <td style="font-size:11px; color:#94a3b8;">${esc(new Date(a.created_at || Date.now()).toLocaleDateString('fr-FR'))}</td>
                     <td>
-                      ${a.is_founder
-          ? '<span style="font-size:11px; color:#64748b;">Protégé</span>'
-          : `<button type="button" class="btn btn--sm" data-del-adm="${esc(a.id)}" style="padding:4px 9px; font-size:11px; background:rgba(239,68,68,0.14); color:#f87171; border:1px solid rgba(239,68,68,0.35);">🗑️ Supprimer</button>`}
+                      <button type="button" class="btn btn--sm" data-del-adm-email="${esc(a.email)}" data-del-adm-name="${esc(a.full_name)}" style="padding:4px 9px; font-size:11px; background:rgba(239,68,68,0.14); color:#f87171; border:1px solid rgba(239,68,68,0.35);">🗑️ Supprimer</button>
                     </td>
                   </tr>
                 `).join('')}
@@ -952,145 +913,139 @@
         const email = (document.getElementById('new-adm-email').value || '').trim().toLowerCase();
         const role = document.getElementById('new-adm-role').value || 'super_admin';
         const code = (document.getElementById('new-adm-code').value || '').trim();
-        if (!name || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email) || code.length < 8) {
-          notify('⚠️ Nom, email valide et code d\'accès (8 caractères min.) requis.', 'error');
+        if (!name || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email) || code.length < 10) {
+          notify('⚠️ Nom, email valide et code d\'accès (10 caractères min.) requis.', 'error');
           return;
         }
-        const list = getAdminsRegistry();
-        if (list.some((x) => (x.email || '').toLowerCase() === email)) {
-          notify('⚠️ Un administrateur existe déjà avec cet email.', 'error');
-          return;
+        try {
+          await invokeAdminAction('add_admin', { full_name: name, email, role, access_code: code });
+          logAudit('ADMIN_ADDED', `${name} <${email}> (${role})`);
+          notify(`👑 Administrateur ${name} enregistré sur le serveur (PBKDF2) !`, 'success');
+          renderConsoleTab();
+        } catch (err) {
+          notify('❌ ' + (err && err.message ? err.message : 'Erreur création administrateur'), 'error');
         }
-        const hash = await sha256Hex(code);
-        const sess = getSession();
-        const entry = {
-          id: 'adm_' + Date.now(),
-          full_name: name,
-          email,
-          role,
-          is_founder: false,
-          is_active: true,
-          access_code_hash: hash,
-          added_by: (sess && sess.email) || 'super_admin',
-          created_at: new Date().toISOString()
-        };
-        list.push(entry);
-        saveAdminsRegistry(list);
-
-        if (window.supabase) {
-          try {
-            await window.supabase.from('platform_admins').upsert([{
-              email: entry.email,
-              full_name: entry.full_name,
-              role: entry.role,
-              is_active: true,
-              access_code_hash: entry.access_code_hash,
-              added_by: entry.added_by
-            }], { onConflict: 'email' });
-          } catch (e) { }
-        }
-
-        logAudit('ADMIN_ADDED', `${name} <${email}> (${role})`);
-        notify(`👑 Administrateur ${name} inscrit avec succès !`, 'success');
-        renderConsoleTab();
       });
 
-      body.querySelectorAll('[data-del-adm]').forEach((btn) => {
+      body.querySelectorAll('[data-del-adm-email]').forEach((btn) => {
         btn.addEventListener('click', async () => {
-          const targetId = btn.dataset.delAdm;
-          const list = getAdminsRegistry();
-          const target = list.find((a) => a.id === targetId);
-          if (!target) return;
-          const superAdminsLeft = list.filter((a) => a.role === 'super_admin' && a.is_active !== false && a.id !== targetId).length;
-          if (target.role === 'super_admin' && superAdminsLeft < 1) {
-            notify('⚠️ Impossible de supprimer le dernier Super-Administrateur actif.', 'error');
-            return;
-          }
+          const targetEmail = btn.dataset.delAdmEmail;
+          const targetName = btn.dataset.delAdmName || targetEmail;
           const ok = (window.PG && PG.confirmModal)
-            ? await PG.confirmModal('Supprimer cet administrateur', `Révoquer définitivement l'accès de ${target.full_name} (${target.email}) ?`)
+            ? await PG.confirmModal('Supprimer cet administrateur', `Révoquer définitivement l'accès de ${targetName} (${targetEmail}) ?`)
             : true;
           if (!ok) return;
-
-          saveAdminsRegistry(list.filter((a) => a.id !== targetId));
-          if (window.supabase) {
-            try {
-              const curSess = getSession();
-              if (window.supabase.functions && curSess && curSess.token) {
-                await window.supabase.functions.invoke('admin-auth', {
-                  body: { action: 'remove_admin', token: curSess.token, email: target.email, space: currentPageSpace() }
-                });
-              } else {
-                await window.supabase.from('platform_admins').delete().eq('email', target.email);
-              }
-            } catch (e) { }
+          try {
+            await invokeAdminAction('remove_admin', { email: targetEmail });
+            logAudit('ADMIN_DELETED', `${targetName} <${targetEmail}>`);
+            notify(`🗑️ Accès administrateur de ${targetName} révoqué.`, 'info');
+            renderConsoleTab();
+          } catch (err) {
+            notify('❌ ' + (err && err.message ? err.message : 'Erreur suppression administrateur'), 'error');
           }
-          logAudit('ADMIN_DELETED', `${target.full_name} <${target.email}>`);
-          notify(`🗑️ Accès administrateur de ${target.full_name} supprimé.`, 'info');
-          renderConsoleTab();
         });
       });
       return;
     }
 
-    // 5. ABONNEMENTS
+    // 5. ABONNEMENTS PRO (Attribution Serveur en Base PostgreSQL)
     if (currentConsoleTab === 'subs') {
+      body.innerHTML = '<div style="text-align:center; padding:24px; color:#94a3b8;">⏳ Chargement des comptes professionnels...</div>';
+      let actors = {};
+      try {
+        const res = await invokeAdminAction('list_actors');
+        actors = res.actors || {};
+      } catch (err) {
+        body.innerHTML = `<div class="pg-admin-kpi" style="border-color:rgba(251,191,36,0.45); color:#fde68a;">🔐 ${esc(err.message)}</div>`;
+        return;
+      }
+      const allAccounts = [];
+      (actors.pharmacies || []).forEach((x) => allAccounts.push({ role: 'pharmacy', roleLabel: '🏥 Officine', id: x.id, name: x.name, status: x.subscription_status || 'trial', exp: x.subscription_expires_at }));
+      (actors.doctors || []).forEach((x) => allAccounts.push({ role: 'doctor', roleLabel: '🩺 Médecin', id: x.id, name: `${x.title || 'Dr.'} ${x.full_name || ''}`.trim(), status: x.subscription_status || 'trial', exp: x.subscription_expires_at }));
+      (actors.facilities || []).forEach((x) => allAccounts.push({ role: 'facility', roleLabel: '🔬 Labo/Hôp.', id: x.id, name: x.name, status: x.subscription_status || 'trial', exp: x.subscription_expires_at }));
+      (actors.delegates || []).forEach((x) => allAccounts.push({ role: 'delegate', roleLabel: '💼 Délégué', id: x.id, name: `${x.first_name || ''} ${x.last_name || ''}`.trim() || 'Délégué', status: x.subscription_status || 'trial', exp: x.subscription_expires_at }));
+      (actors.wholesalers || []).forEach((x) => allAccounts.push({ role: 'wholesaler', roleLabel: '🏭 Grossiste', id: x.id, name: x.company_name, status: x.subscription_status || 'trial', exp: x.subscription_expires_at }));
+
       body.innerHTML = `
         <div class="pg-admin-kpi">
-          <div style="font-weight:800; color:#fbbf24; margin-bottom:6px;">👑 Privilèges Abonnements &amp; Paywalls</div>
-          <p style="font-size:12.5px; color:#cbd5e1; margin:0 0 12px;">
-            Tant que la session Administrateur est active, tous les paywalls (Pass Patient 100 FCFA, Abonnement Délégué, Licence Officine et Grossiste B2B) sont automatiquement débloqués.
+          <div style="font-weight:800; color:#fbbf24; margin-bottom:6px;">💎 Attribution Serveur d'Abonnements Pro (${allAccounts.length} comptes)</div>
+          <p style="font-size:12px; color:#cbd5e1; margin:0 0 12px;">
+            Active directement <code>subscription_status = 'active'</code> dans PostgreSQL avec audit serveur.
           </p>
-          <div style="display:flex; gap:8px; flex-wrap:wrap;">
-            <button type="button" class="btn btn--sm btn--primary" data-grant-role="doctor" data-grant-days="365">🩺 Activer Pro Médecin (+365j)</button>
-            <button type="button" class="btn btn--sm btn--primary" data-grant-role="facility" data-grant-days="365">🔬 Activer Pro Labo/Hôp. (+365j)</button>
-            <button type="button" class="btn btn--sm btn--primary" data-grant-role="delegate" data-grant-days="365">💼 Activer Pro Délégué (+365j)</button>
-            <button type="button" class="btn btn--sm btn--primary" data-grant-role="wholesaler" data-grant-days="365">🏭 Activer Pro Grossiste (+365j)</button>
-            <button type="button" class="btn btn--sm btn--primary" data-grant-role="pharmacy" data-grant-days="365">🏥 Activer Pro Officine (+365j)</button>
+          <div style="overflow-x:auto; max-height:360px; overflow-y:auto;">
+            <table class="pg-admin-table">
+              <thead><tr><th>Espace</th><th>Compte</th><th>Statut &amp; Expiration</th><th>Octroyer</th></tr></thead>
+              <tbody>
+                ${allAccounts.length === 0 ? '<tr><td colspan="4" style="text-align:center;color:#94a3b8;">Aucun compte professionnel inscrit.</td></tr>' : allAccounts.map((ac) => `
+                  <tr>
+                    <td><strong>${ac.roleLabel}</strong></td>
+                    <td>${esc(ac.name)}</td>
+                    <td style="font-size:11.5px;">
+                      <strong style="color:${ac.status === 'active' ? '#34d399' : '#fbbf24'};">${esc(ac.status)}</strong>
+                      ${ac.exp ? `<div style="color:#94a3b8; font-size:10.5px;">Exp : ${esc(new Date(ac.exp).toLocaleDateString('fr-FR'))}</div>` : ''}
+                    </td>
+                    <td>
+                      <div style="display:flex; gap:5px; flex-wrap:wrap;">
+                        <button type="button" class="btn btn--sm btn--secondary" data-grant-role="${esc(ac.role)}" data-grant-id="${esc(ac.id)}" data-grant-days="30" style="padding:4px 8px; font-size:11px;">+30j</button>
+                        <button type="button" class="btn btn--sm btn--primary" data-grant-role="${esc(ac.role)}" data-grant-id="${esc(ac.id)}" data-grant-days="365" style="padding:4px 8px; font-size:11px;">+365j</button>
+                      </div>
+                    </td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
           </div>
         </div>
       `;
-      body.querySelectorAll('[data-grant-role]').forEach((btn) => {
-        btn.addEventListener('click', () => {
-          const role = btn.dataset.grantRole, days = Number(btn.dataset.grantDays) || 365;
-          const exp = Date.now() + days * 24 * 3600 * 1000;
-          const keys = Object.keys(localStorage).filter((k) => k.startsWith('pharmagarde_sub_' + role + '_'));
-          if (!keys.length) keys.push('pharmagarde_sub_' + role + '_admin_' + role);
-          keys.forEach((k) => localStorage.setItem(k, JSON.stringify({
-            subscriberId: k.replace('pharmagarde_sub_' + role + '_', ''), role, status: 'active',
-            planId: 'annual', planLabel: 'Licence Admin Pro (365j)', startsAt: Date.now(), expiresAt: exp, reference: 'ADMIN_GRANT_' + Date.now()
-          })));
-          logAudit('ADMIN_GRANT_SUB', `${role} +${days}j`);
-          notify(`✅ Licence Pro ${role} activée pour ${days} jours.`, 'success');
+      body.querySelectorAll('[data-grant-id]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          const role = btn.dataset.grantRole;
+          const actorId = btn.dataset.grantId;
+          const days = Number(btn.dataset.grantDays) || 365;
+          try {
+            await invokeAdminAction('grant_subscription', { role, actor_id: actorId, days });
+            notify(`✅ Licence Pro ${role} activée côté serveur pour ${days} jours.`, 'success');
+            renderConsoleTab();
+          } catch (err) {
+            notify('❌ ' + (err && err.message ? err.message : 'Échec activation licence'), 'error');
+          }
         });
       });
       return;
     }
 
-    // 6. SÉCURITÉ & AUDIT
+    // 6. SÉCURITÉ & AUDIT (Journal d'Audit Serveur PostgreSQL)
     if (currentConsoleTab === 'security') {
-      const logs = getAuditLogs();
+      body.innerHTML = '<div style="text-align:center; padding:24px; color:#94a3b8;">⏳ Chargement du journal d\'audit serveur...</div>';
+      let logs = [];
+      try {
+        const res = await invokeAdminAction('list_audit_logs', { limit: 100 });
+        logs = Array.isArray(res.logs) ? res.logs : [];
+      } catch (err) {
+        logs = getAuditLogs();
+      }
       body.innerHTML = `
         <div style="display:grid; gap:16px;">
           <div class="pg-admin-kpi">
-            <div style="font-weight:800; color:#fbbf24; margin-bottom:8px;">🔑 Modifier votre Code Maître Administrateur (SHA-256)</div>
+            <div style="font-weight:800; color:#fbbf24; margin-bottom:8px;">🔑 Modifier votre Code Maître Administrateur (PBKDF2 Serveur)</div>
             <div style="display:flex; gap:8px; flex-wrap:wrap;">
-              <input type="password" id="pg-adm-new-code" class="form-input" placeholder="Nouveau code maître (min. 8 caractères)" style="flex:1; min-width:220px;">
+              <input type="password" id="pg-adm-new-code" class="form-input" placeholder="Nouveau code maître (min. 10 caractères)" style="flex:1; min-width:220px;">
               <button type="button" class="btn btn--primary btn--sm" id="pg-adm-save-code">💾 Mettre à jour le Code</button>
             </div>
           </div>
           <div class="pg-admin-kpi">
             <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; flex-wrap:wrap; gap:8px;">
-              <div style="font-weight:800; color:#34d399;">📜 Journal d'Audit Administrateur (${logs.length})</div>
+              <div style="font-weight:800; color:#34d399;">📜 Journal d'Audit Serveur (${logs.length})</div>
               <div style="display:flex; gap:8px;">
                 <button type="button" class="btn btn--secondary btn--sm" id="pg-adm-clear-cache">🧹 Vider Caches Locaux</button>
                 <button type="button" class="btn btn--secondary btn--sm" id="pg-adm-export-audit">📥 Exporter Audit CSV</button>
               </div>
             </div>
-            <div style="max-height:220px; overflow-y:auto;">
+            <div style="max-height:260px; overflow-y:auto;">
               <table class="pg-admin-table">
                 <thead><tr><th>Date</th><th>Admin</th><th>Espace</th><th>Action</th><th>Détails</th></tr></thead>
                 <tbody>
-                  ${logs.slice(0, 35).map((l) => `<tr><td>${esc(new Date(l.ts).toLocaleString('fr-FR'))}</td><td>${esc(l.actor || 'admin')}</td><td>${esc(l.space)}</td><td><strong>${esc(l.action)}</strong></td><td>${esc(l.details)}</td></tr>`).join('') || '<tr><td colspan="5" style="text-align:center;color:#94a3b8;">Aucune entrée</td></tr>'}
+                  ${logs.slice(0, 60).map((l) => `<tr><td>${esc(new Date(l.created_at || l.ts || Date.now()).toLocaleString('fr-FR'))}</td><td>${esc(l.admin_email || l.actor || 'admin')}</td><td>${esc(l.space || '—')}</td><td><strong>${esc(l.action)}</strong></td><td>${esc(l.details)}</td></tr>`).join('') || '<tr><td colspan="5" style="text-align:center;color:#94a3b8;">Aucune entrée</td></tr>'}
                 </tbody>
               </table>
             </div>
@@ -1100,27 +1055,21 @@
       document.getElementById('pg-adm-save-code').addEventListener('click', async () => {
         const val = (document.getElementById('pg-adm-new-code').value || '').trim();
         if (val.length < 10) { notify('⚠️ Le nouveau code maître doit contenir au moins 10 caractères.', 'error'); return; }
-        const h = await sha256Hex(val);
         const sess = getSession();
-        if (window.supabase && window.supabase.functions && sess && sess.token) {
-          try {
-            const { data: rotData } = await window.supabase.functions.invoke('admin-auth', {
-              body: { action: 'change_master_code', token: sess.token, new_code: val, space: currentPageSpace() }
-            });
-            if (rotData && rotData.success && rotData.token) {
-              sess.token = rotData.token;
-              if (rotData.admin && rotData.admin.expiresAt) sess.expiresAt = rotData.admin.expiresAt;
-              sessionStorage.setItem(SESSION_KEY, JSON.stringify(sess));
-            }
-          } catch (e) { }
+        try {
+          const rotData = await invokeAdminAction('change_master_code', { new_code: val });
+          if (rotData && rotData.token && sess) {
+            sess.token = rotData.token;
+            if (rotData.admin && rotData.admin.expiresAt) sess.expiresAt = rotData.admin.expiresAt;
+            sessionStorage.setItem(SESSION_KEY, JSON.stringify(sess));
+          }
+          document.getElementById('pg-adm-new-code').value = '';
+          logAudit('ADMIN_CODE_CHANGED', 'Rotation PBKDF2 + révocation ancien code & sessions');
+          notify('✅ Code Maître mis à jour (PBKDF2) : ancien code et anciennes sessions révoqués.', 'success');
+          renderConsoleTab();
+        } catch (err) {
+          notify('❌ ' + (err && err.message ? err.message : 'Erreur rotation code maître'), 'error');
         }
-        localStorage.setItem(HASH_KEY, h);
-        const list = getAdminsRegistry();
-        const founder = list.find((a) => a.is_founder);
-        if (founder) { founder.access_code_hash = h; saveAdminsRegistry(list); }
-        document.getElementById('pg-adm-new-code').value = '';
-        logAudit('ADMIN_CODE_CHANGED', 'Rotation PBKDF2 + révocation ancien code & sessions');
-        notify('✅ Code Maître mis à jour (PBKDF2) : ancien code et anciennes sessions révoqués.', 'success');
       });
       document.getElementById('pg-adm-clear-cache').addEventListener('click', async () => {
         Object.keys(localStorage).forEach((k) => { if (k.startsWith('pg_osm_') || k.startsWith('pg_loc_') || k.startsWith('pg_reg_')) localStorage.removeItem(k); });
@@ -1131,7 +1080,7 @@
       document.getElementById('pg-adm-export-audit').addEventListener('click', () => {
         if (window.PG && PG.exportCSV) {
           PG.exportCSV('pharmagarde_admin_audit.csv', ['Date', 'Admin', 'Espace', 'Action', 'Details'],
-            logs.map((l) => [l.ts, l.actor || 'admin', l.space, l.action, l.details]));
+            logs.map((l) => [l.created_at || l.ts, l.admin_email || l.actor || 'admin', l.space, l.action, l.details]));
         }
       });
     }
@@ -1183,6 +1132,7 @@
     getSession,
     authenticate,
     logout,
+    openModal: openUnlockModal,
     openUnlockModal,
     openConsoleModal,
     enterCurrentSpaceAsAdmin,

@@ -70,9 +70,36 @@
 
   async function ensureDmpLoaded() {
     if (window.PGPatientDMP) return window.PGPatientDMP;
-    await loadScriptOnce('js/shared/patient-dmp.js?v=24.0');
+    await loadScriptOnce('js/shared/patient-dmp.js?v=27.0');
     return window.PGPatientDMP || null;
   }
+
+  function loadAdminPortalOnDemand() {
+    if (window.PGAdmin) return Promise.resolve(true);
+    if (!document.querySelector('link[href*="admin-portal.css"]')) {
+      const l = document.createElement('link');
+      l.rel = 'stylesheet';
+      l.href = 'css/admin-portal.css?v=27.0';
+      document.head.appendChild(l);
+    }
+    return loadScriptOnce('js/shared/admin-portal.js?v=27.0');
+  }
+
+  try {
+    if (sessionStorage.getItem('pharmagarde_super_admin_session') || sessionStorage.getItem('pharmagarde_admin_session_v13') || /[?&]admin=1\b/.test(window.location.search)) {
+      loadAdminPortalOnDemand().catch(() => {});
+    }
+  } catch (e) {}
+
+  document.addEventListener('keydown', (e) => {
+    if (e.ctrlKey && e.shiftKey && (e.key === 'A' || e.key === 'a')) {
+      loadAdminPortalOnDemand().then(() => {
+        if (!window.PGAdmin) return;
+        if (PGAdmin.isAdmin && PGAdmin.isAdmin() && PGAdmin.openConsoleModal) PGAdmin.openConsoleModal();
+        else if (PGAdmin.openUnlockModal) PGAdmin.openUnlockModal(PGAdmin.openConsoleModal);
+      }).catch(() => {});
+    }
+  });
 
   // ── Pad de Signature Manuscrite Tactile & Souris (avec `.destroy()` anti-fuite M4) ──
   function createSignaturePad(canvasId) {
@@ -723,8 +750,9 @@
     if (!host || !currentDoctor) return;
     const isVerified = currentDoctor.verification_status === 'verified';
     const all = MedecinStore.getConsultations();
-    const incoming = all.filter((c) => c.status === 'searching');
-    const mine = all.filter((c) => c.doctor_id === currentDoctor.id);
+    const incoming = all.filter((c) => c.status === 'searching' || (c.status === 'active_48h' && c.doctor_id === currentDoctor.id && c.doctor_payout_status === 'pending'));
+    const incomingIds = new Set(incoming.map((c) => c.id));
+    const mine = all.filter((c) => c.doctor_id === currentDoctor.id && !incomingIds.has(c.id));
 
     const badge = document.getElementById('doc-badge-consults');
     if (badge) badge.textContent = String(incoming.length + mine.filter((c) => c.status === 'active' || c.status === 'active_48h').length);

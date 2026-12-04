@@ -77,7 +77,7 @@
         campQuery,
         window.supabase
           .from('stock_alerts')
-          .select('id, product_name, urgency, message, pharmacy_id, pharmacy_name, pharmacy_lat, pharmacy_lng, created_at, pharmacy:pharmacy_id(id, name, phone, city, quarter, address, lat, lng)')
+          .select('id, product_name, urgency, message, pharmacy_id, pharmacy_lat, pharmacy_lng, created_at, pharmacy:pharmacy_id(id, name, phone, city, quarter, address, lat, lng)')
           .eq('is_resolved', false)
           .order('created_at', { ascending: false })
           .limit(30)
@@ -87,13 +87,16 @@
         ? campRes.data.map(normalizeCampaign)
         : [];
 
+      if (alertRes.error) {
+        console.warn('[GrossisteCampaigns] stock_alerts query error:', alertRes.error.message);
+      }
       ruptureAlerts = (!alertRes.error && Array.isArray(alertRes.data))
         ? alertRes.data.map((a) => {
             const ph = a.pharmacy || {};
             return {
               id: a.id,
               pharmacy_id: ph.id || a.pharmacy_id || '',
-              pharmacy_name: ph.name || a.pharmacy_name || 'Pharmacie',
+              pharmacy_name: ph.name || 'Pharmacie',
               pharmacy_city: ph.city || 'Cameroun',
               pharmacy_phone: ph.phone || '',
               pharmacy_address: ph.address || ph.quarter || '',

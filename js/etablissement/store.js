@@ -430,6 +430,23 @@
     return getBookings();
   }
 
+  async function syncPatientBookings() {
+    if (!window.supabase || typeof window.supabase.rpc !== 'function') return getBookings();
+    try {
+      const sid = (window.MedecinStore && typeof MedecinStore.getPatientSessionId === 'function')
+        ? MedecinStore.getPatientSessionId()
+        : (localStorage.getItem('pg_patient_uid_v12') || '');
+      const { data, error } = await window.supabase.rpc('patient_get_facility_bookings', {
+        p_session_id: sid
+      });
+      if (!error && Array.isArray(data)) {
+        saveBookings(data);
+        return data;
+      }
+    } catch (e) {}
+    return getBookings();
+  }
+
   async function bookFacilityService(payload) {
     if (!payload.facility_id || !payload.patient_name || !payload.service_name) {
       throw new Error('Établissement, nom du patient et service requis.');
@@ -498,6 +515,7 @@
     getBookings,
     saveBookings,
     syncBookings,
+    syncPatientBookings,
     bookFacilityService,
     updateBookingStatus
   };
