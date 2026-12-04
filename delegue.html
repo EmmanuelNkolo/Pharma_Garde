@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <meta name="description" content="Pharma-Garde — Espace Délégué Médical. Gérez vos promotions et interagissez avec les pharmacies.">
+  <meta name="description" content="Pharma-Garde — Espace Délégué Médical. Gérez vos promotions, visites officines et suivis laboratoires.">
   <meta name="theme-color" content="#0a0f1c">
   <title>Pharma-Garde — Espace Délégué Médical</title>
 
@@ -19,20 +19,21 @@
   <!-- Open Graph -->
   <meta property="og:type" content="website">
   <meta property="og:title" content="Pharma-Garde — Espace Délégué Médical">
-  <meta property="og:image" content="icon-512.png">
+  <meta property="og:description" content="Pilotez vos tournées officines, promotions laboratoires et visites médicales au Cameroun.">
+  <meta property="og:image" content="https://pharma-garde.vercel.app/icon-512.png">
 
   <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
-  <link rel="stylesheet" href="css/design-system.css?v=12.0">
-  <link rel="stylesheet" href="css/pro.css?v=12.0">
-  <link rel="stylesheet" href="css/pharma-auth.css?v=15.1">
-  <link rel="stylesheet" href="css/delegue-theme.css?v=12.0">
-  <link rel="stylesheet" href="css/pg-connect.css?v=12.0">
-  <link rel="stylesheet" href="css/pg-share.css?v=12.0">
-  <link rel="stylesheet" href="css/admin-portal.css?v=12.0">
-  <link rel="stylesheet" href="css/wellness-v12.css?v=12.0">
-  <link rel="stylesheet" href="css/pro-polish-v15.css?v=18.1">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha384-sHL9NAb7lN7rfvG5lfHpm643Xkcjzp4jFvuavGOndn6pjVqS6ny56CAt3nsEVT4H" crossorigin="anonymous">
+  <link rel="stylesheet" href="css/design-system.css?v=26.0">
+  <link rel="stylesheet" href="css/pro.css?v=26.0">
+  <link rel="stylesheet" href="css/pharma-auth.css?v=26.0">
+  <link rel="stylesheet" href="css/delegue-theme.css?v=26.0">
+  <link rel="stylesheet" href="css/pg-connect.css?v=26.0">
+  <link rel="stylesheet" href="css/pg-share.css?v=26.0">
+  <link rel="stylesheet" href="css/wellness-v12.css?v=26.0">
+  <link rel="stylesheet" href="css/pro-polish-v15.css?v=26.0">
 </head>
 <body>
   <div class="app-container">
@@ -42,7 +43,7 @@
       <div class="pa-wrap" style="width: 100%; max-width: 480px;">
 
         <div class="pa-topbar">
-          <a href="index.html" class="btn btn--ghost btn--sm" onclick="try{sessionStorage.removeItem('pharmagarde_delegate_session');localStorage.removeItem('pharmagarde_delegate_session');}catch(e){}">
+          <a href="index.html" id="btn-home-login" class="btn btn--ghost btn--sm" aria-label="Retour à l'accueil">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="15 18 9 12 15 6"/></svg>
             <span data-i18n="back">Retour</span>
           </a>
@@ -53,31 +54,31 @@
         </div>
 
         <div class="pa-auth-tabs" role="tablist" aria-label="Mode d'accès Délégué">
-          <button type="button" class="pa-auth-tab active" data-del-tab="login">🔐 Connexion</button>
-          <button type="button" class="pa-auth-tab" data-del-tab="register">📝 Inscription Délégué</button>
+          <button type="button" class="pa-auth-tab active" role="tab" aria-selected="true" data-del-tab="login">🔐 Connexion</button>
+          <button type="button" class="pa-auth-tab" role="tab" aria-selected="false" data-del-tab="register">📝 Inscription Délégué</button>
         </div>
 
         <!-- Login Form -->
-        <div id="login-form" class="glass-card" style="padding: 32px;">
+        <form id="login-form" class="glass-card" style="padding: 32px;" novalidate>
           <div style="text-align: center; margin-bottom: 24px;">
             <div style="width: 56px; height: 56px; background: linear-gradient(135deg, rgba(16,185,129,0.15), rgba(52,211,153,0.08)); border-radius: 50%; display: flex; align-items: center; justify-content: center; margin: 0 auto 12px; font-size: 24px;">💼</div>
-            <h2 style="font-size: 22px; font-weight: 800; color: var(--amber-400); text-shadow: 0 0 10px rgba(251,191,36,0.3);" data-i18n="del_login_title">Connexion Délégué</h2>
+            <h1 style="font-size: 22px; font-weight: 800; color: var(--amber-400); text-shadow: 0 0 10px rgba(251,191,36,0.3); margin: 0;" data-i18n="del_login_title">Connexion Délégué</h1>
           </div>
           <div class="form-group">
-            <label class="form-label" style="color: var(--emerald-400);" data-i18n="pharm_email">Email</label>
-            <input type="email" id="login-email" class="form-input" placeholder="email@exemple.com" data-i18n-placeholder="email_placeholder">
+            <label class="form-label" for="login-email" style="color: var(--emerald-400);" data-i18n="pharm_email">Email</label>
+            <input type="email" id="login-email" class="form-input" placeholder="email@exemple.com" data-i18n-placeholder="email_placeholder" autocomplete="email" required>
           </div>
           <div class="form-group">
-            <label class="form-label" style="color: var(--emerald-400);" data-i18n="pharm_password">Mot de passe</label>
+            <label class="form-label" for="login-password" style="color: var(--emerald-400);" data-i18n="pharm_password">Mot de passe</label>
             <div class="pa-pwd">
-              <input type="password" id="login-password" class="form-input" placeholder="••••••••" data-i18n-placeholder="password_placeholder" autocomplete="current-password">
+              <input type="password" id="login-password" class="form-input" placeholder="••••••••" data-i18n-placeholder="password_placeholder" autocomplete="current-password" required>
               <button type="button" class="pa-pwd__toggle" data-toggle-pwd="login-password" aria-label="Afficher le mot de passe">👁</button>
             </div>
           </div>
           <div style="text-align: right; margin-top: 6px;">
-            <button type="button" id="btn-show-reset" class="pa-forgot" style="background:none; border:none; color:var(--text-muted); font-size:12px; cursor:pointer;">Mot de passe oublié ?</button>
+            <button type="button" id="btn-show-reset" class="pa-forgot" style="background:none; border:none; color:#cbd5e1; font-size:12px; cursor:pointer;">Mot de passe oublié ?</button>
           </div>
-          <button id="btn-login" class="btn btn--primary btn--block" style="margin-top: 16px;">
+          <button type="submit" id="btn-login" class="btn btn--primary btn--block" style="margin-top: 16px;">
             <span data-i18n="login_btn">Connexion</span>
           </button>
           <div style="text-align: center; margin-top: 16px;">
@@ -85,66 +86,93 @@
               <span data-i18n="del_register_title">Créer un compte</span>
             </button>
           </div>
-        </div>
+        </form>
 
         <!-- Reset Password Form -->
-        <div id="reset-form" class="glass-card hidden" style="padding: 32px;">
+        <form id="reset-form" class="glass-card hidden" style="padding: 32px; display: none;" novalidate>
           <div style="text-align: center; margin-bottom: 20px;">
             <div style="font-size: 28px; margin-bottom: 8px;">🔑</div>
-            <h2 style="font-size: 20px; font-weight: 800; color: var(--amber-400);">Mot de passe oublié</h2>
-            <p style="font-size: 13px; color: var(--text-muted); margin-top: 6px;">Saisissez votre email professionnel pour recevoir le lien de réinitialisation.</p>
+            <h2 style="font-size: 20px; font-weight: 800; color: var(--amber-400); margin: 0;">Mot de passe oublié</h2>
+            <p style="font-size: 13px; color: #cbd5e1; margin-top: 6px;">Saisissez votre email professionnel pour recevoir le lien de réinitialisation.</p>
           </div>
           <div class="form-group">
-            <label class="form-label" style="color: var(--emerald-400);">Email professionnel *</label>
-            <input type="email" id="reset-email" class="form-input" placeholder="jean.paul@labo.com" autocomplete="email">
+            <label class="form-label" for="reset-email" style="color: var(--emerald-400);">Email professionnel *</label>
+            <input type="email" id="reset-email" class="form-input" placeholder="jean.paul@labo.com" autocomplete="email" required>
           </div>
-          <button type="button" id="btn-reset-password" class="btn btn--primary btn--block" style="margin-top: 14px;">Envoyer le lien</button>
+          <button type="submit" id="btn-reset-password" class="btn btn--primary btn--block" style="margin-top: 14px;">Envoyer le lien</button>
           <div style="text-align: center; margin-top: 14px;">
             <button type="button" id="btn-back-login-reset" class="btn btn--ghost" style="font-size: 13px; color: var(--emerald-400);">← Retour à la connexion</button>
           </div>
-        </div>
+        </form>
+
+        <!-- New Password Recovery Form (after clicking email reset link) -->
+        <form id="new-password-form" class="glass-card hidden" style="padding: 32px; display: none;" novalidate>
+          <div style="text-align: center; margin-bottom: 20px;">
+            <div style="font-size: 28px; margin-bottom: 8px;">🔒</div>
+            <h2 style="font-size: 20px; font-weight: 800; color: var(--amber-400); margin: 0;">Nouveau mot de passe</h2>
+            <p style="font-size: 13px; color: #cbd5e1; margin-top: 6px;">Définissez un nouveau mot de passe sécurisé (8 car. min., majuscule, minuscule et chiffre).</p>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="new-pwd-1" style="color: var(--emerald-400);">Nouveau mot de passe *</label>
+            <div class="pa-pwd">
+              <input type="password" id="new-pwd-1" class="form-input" placeholder="••••••••" autocomplete="new-password" required>
+              <button type="button" class="pa-pwd__toggle" data-toggle-pwd="new-pwd-1" aria-label="Afficher le mot de passe">👁</button>
+            </div>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="new-pwd-2" style="color: var(--emerald-400);">Confirmer le mot de passe *</label>
+            <div class="pa-pwd">
+              <input type="password" id="new-pwd-2" class="form-input" placeholder="••••••••" autocomplete="new-password" required>
+              <button type="button" class="pa-pwd__toggle" data-toggle-pwd="new-pwd-2" aria-label="Afficher le mot de passe">👁</button>
+            </div>
+          </div>
+          <button type="submit" id="btn-save-new-pwd" class="btn btn--primary btn--block" style="margin-top: 14px;">Enregistrer le nouveau mot de passe</button>
+          <div style="text-align: center; margin-top: 14px;">
+            <button type="button" id="btn-back-login-newpwd" class="btn btn--ghost" style="font-size: 13px; color: var(--emerald-400);">← Retour à la connexion</button>
+          </div>
+        </form>
 
         <!-- Register Form -->
-        <div id="register-form" class="glass-card hidden" style="padding: 28px 24px;">
+        <form id="register-form" class="glass-card hidden" style="padding: 28px 24px; display: none;" novalidate>
           <div style="text-align: center; margin-bottom: 24px;">
-            <h2 style="font-size: 22px; font-weight: 800; color: var(--amber-400); text-shadow: 0 0 10px rgba(251,191,36,0.3);" data-i18n="del_register_title">Inscription Délégué Médical</h2>
+            <h2 style="font-size: 22px; font-weight: 800; color: var(--amber-400); text-shadow: 0 0 10px rgba(251,191,36,0.3); margin: 0;" data-i18n="del_register_title">Inscription Délégué Médical</h2>
           </div>
           <div class="pa-grid-2" style="margin-bottom: 14px;">
             <div class="form-group" style="margin-bottom: 0;">
-              <label class="form-label" style="color: var(--emerald-400);"><span data-i18n="del_lastname">Nom</span> *</label>
-              <input type="text" id="reg-lastname" class="form-input" placeholder="Ex: Ndi" data-i18n-placeholder="ph_lastname">
+              <label class="form-label" for="reg-lastname" style="color: var(--emerald-400);"><span data-i18n="del_lastname">Nom</span> *</label>
+              <input type="text" id="reg-lastname" class="form-input" placeholder="Ex: Ndi" data-i18n-placeholder="ph_lastname" autocomplete="family-name" required>
             </div>
             <div class="form-group" style="margin-bottom: 0;">
-              <label class="form-label" style="color: var(--emerald-400);"><span data-i18n="del_firstname">Prénom</span> *</label>
-              <input type="text" id="reg-firstname" class="form-input" placeholder="Ex: Jean Paul" data-i18n-placeholder="ph_firstname">
+              <label class="form-label" for="reg-firstname" style="color: var(--emerald-400);"><span data-i18n="del_firstname">Prénom</span> *</label>
+              <input type="text" id="reg-firstname" class="form-input" placeholder="Ex: Jean Paul" data-i18n-placeholder="ph_firstname" autocomplete="given-name" required>
             </div>
           </div>
 
           <div class="pa-grid-2" style="margin-bottom: 14px;">
             <div class="form-group" style="margin-bottom: 0;">
-              <label class="form-label" style="color: var(--emerald-400);"><span data-i18n="del_pro_card">N° Carte pro</span> *</label>
-              <input type="text" id="reg-procard" class="form-input" placeholder="Ex: DP-2023-4589" data-i18n-placeholder="ph_procard">
+              <label class="form-label" for="reg-procard" style="color: var(--emerald-400);"><span data-i18n="del_pro_card">N° Carte pro</span> *</label>
+              <input type="text" id="reg-procard" class="form-input" placeholder="Ex: DP-2023-4589" data-i18n-placeholder="ph_procard" required>
             </div>
             <div class="form-group" style="margin-bottom: 0;">
-              <label class="form-label" style="color: var(--emerald-400);"><span data-i18n="del_cni">N° CNI</span> *</label>
-              <input type="text" id="reg-cni" class="form-input" placeholder="Ex: 1122334455" data-i18n-placeholder="ph_cni">
+              <label class="form-label" for="reg-cni" style="color: var(--emerald-400);"><span data-i18n="del_cni">N° CNI</span> *</label>
+              <input type="text" id="reg-cni" class="form-input" placeholder="Ex: 1122334455" data-i18n-placeholder="ph_cni" required>
             </div>
           </div>
           <div class="form-group">
-            <label class="form-label" style="color: var(--emerald-400);"><span data-i18n="pharm_email">Email</span> *</label>
-            <input type="email" id="reg-email" class="form-input" placeholder="jean.paul@labo.com" data-i18n-placeholder="ph_email_del">
+            <label class="form-label" for="reg-email" style="color: var(--emerald-400);"><span data-i18n="pharm_email">Email</span> *</label>
+            <input type="email" id="reg-email" class="form-input" placeholder="jean.paul@labo.com" data-i18n-placeholder="ph_email_del" autocomplete="email" required>
           </div>
           <div class="form-group">
-            <label class="form-label" style="color: var(--emerald-400);"><span data-i18n="pharm_phone">Téléphone</span> *</label>
+            <label class="form-label" for="reg-phone" style="color: var(--emerald-400);"><span data-i18n="pharm_phone">Téléphone</span> *</label>
             <div class="pa-phone">
               <span class="pa-phone__prefix">+237</span>
-              <input type="tel" id="reg-phone" class="form-input" placeholder="Ex: 699 88 77 66" data-i18n-placeholder="ph_phone" inputmode="tel" maxlength="14">
+              <input type="tel" id="reg-phone" class="form-input" placeholder="Ex: 699 88 77 66" data-i18n-placeholder="ph_phone" inputmode="tel" maxlength="14" autocomplete="tel-national" required>
             </div>
           </div>
           <div class="form-group">
-            <label class="form-label" style="color: var(--emerald-400);"><span data-i18n="pharm_password">Mot de passe</span> *</label>
+            <label class="form-label" for="reg-password" style="color: var(--emerald-400);"><span data-i18n="pharm_password">Mot de passe</span> *</label>
             <div class="pa-pwd">
-              <input type="password" id="reg-password" class="form-input" placeholder="Créez un mot de passe sécurisé" data-i18n-placeholder="ph_pwd_create" autocomplete="new-password">
+              <input type="password" id="reg-password" class="form-input" placeholder="Créez un mot de passe sécurisé" data-i18n-placeholder="ph_pwd_create" autocomplete="new-password" required>
               <button type="button" class="pa-pwd__toggle" data-toggle-pwd="reg-password" aria-label="Afficher le mot de passe">👁</button>
             </div>
             <div class="pa-strength"><div id="pwd-strength-bar" class="pa-strength__bar"></div></div>
@@ -156,25 +184,33 @@
             </ul>
           </div>
           <div class="form-group">
-            <label class="form-label" style="color: var(--emerald-400);">Confirmer le mot de passe *</label>
+            <label class="form-label" for="reg-password-confirm" style="color: var(--emerald-400);">Confirmer le mot de passe *</label>
             <div class="pa-pwd">
-              <input type="password" id="reg-password-confirm" class="form-input" placeholder="Retapez le mot de passe" data-i18n-placeholder="ph_pwd_confirm" autocomplete="new-password">
+              <input type="password" id="reg-password-confirm" class="form-input" placeholder="Retapez le mot de passe" data-i18n-placeholder="ph_pwd_confirm" autocomplete="new-password" required>
               <button type="button" class="pa-pwd__toggle" data-toggle-pwd="reg-password-confirm" aria-label="Afficher le mot de passe">👁</button>
             </div>
             <div id="pwd-match" class="pa-match"></div>
           </div>
           <div class="form-group">
-            <label class="form-label" style="color: var(--emerald-400);" data-i18n="del_labs">Laboratoire(s) *</label>
+            <label class="form-label" for="reg-lab-first" style="color: var(--emerald-400);" data-i18n="del_labs">Laboratoire(s) *</label>
             <div id="labs-container" style="display: flex; flex-direction: column; gap: 8px;">
               <div class="lab-row">
-                <input type="text" class="form-input lab-input" placeholder="Ex: Axcel, Sanofi, Novartis...">
+                <input type="text" id="reg-lab-first" class="form-input lab-input" placeholder="Ex: Axcel, Sanofi, Novartis..." required>
               </div>
             </div>
             <button type="button" id="btn-add-lab" class="btn btn--ghost btn--sm" style="margin-top: 8px; color: var(--emerald-400); display: inline-flex; align-items: center; gap: 6px;">
               <span style="font-weight: 800; font-size: 15px;">+</span> <span data-i18n="del_add_lab">Ajouter un autre laboratoire</span>
             </button>
           </div>
-          <button id="btn-register" class="btn btn--primary btn--block" style="margin-top: 20px;">
+
+          <div class="form-group" style="margin-top: 14px;">
+            <label for="reg-cgu" style="display: flex; align-items: flex-start; gap: 8px; font-size: 12px; color: #cbd5e1; cursor: pointer; line-height: 1.45;">
+              <input type="checkbox" id="reg-cgu" style="margin-top: 3px;" required>
+              <span>J'atteste exercer en qualité de Délégué Médical accrédité et j'accepte les <a href="#" id="btn-open-legal" data-del-action="open-legal" style="color: #34d399; text-decoration: underline;">CGU &amp; la Politique de Confidentialité</a> (vérification de ma CNI et carte professionnelle, protégées par RLS).</span>
+            </label>
+          </div>
+
+          <button type="submit" id="btn-register" class="btn btn--primary btn--block" style="margin-top: 16px;">
             <span data-i18n="register_btn">S'inscrire</span>
           </button>
           <div style="text-align: center; margin-top: 12px;">
@@ -182,7 +218,7 @@
               Déjà un compte ? <span style="color: var(--emerald-400);">Se connecter</span>
             </button>
           </div>
-        </div>
+        </form>
       </div>
     </div>
 
@@ -190,33 +226,34 @@
     <div id="dashboard" class="hidden">
 
       <!-- Location Modal -->
-      <div id="location-modal" class="modal-overlay active">
+      <div id="location-modal" class="modal-overlay active" role="dialog" aria-modal="true" aria-labelledby="location-modal-title">
         <div class="modal-content" style="max-width: 380px;">
           <div class="modal-body" style="padding: 32px; text-align: center;">
             <div style="width: 64px; height: 64px; background: linear-gradient(135deg, rgba(16,185,129,0.15), rgba(52,211,153,0.08)); border-radius: 50%; display: flex; align-items: center; justify-content: center; margin: 0 auto 20px;">
               <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="var(--emerald-400)" stroke-width="2"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
             </div>
-            <h2 style="font-size: 20px; font-weight: 700; margin-bottom: 8px;" data-i18n="location_title">Votre Position</h2>
+            <h2 id="location-modal-title" style="font-size: 20px; font-weight: 700; margin-bottom: 8px;" data-i18n="location_title">Votre Position</h2>
             <p style="color: var(--text-secondary); font-size: 14px; line-height: 1.6; margin-bottom: 24px;" data-i18n="location_desc">Pour trouver les pharmacies proches, nous avons besoin de votre position.</p>
-            <button id="btn-gps" class="btn btn--primary btn--lg btn--block">
+            <button type="button" id="btn-gps" class="btn btn--primary btn--lg btn--block">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
               <span data-i18n="btn_detect">Détecter ma position</span>
+            </button>
+            <button type="button" id="btn-gps-skip" class="btn btn--ghost btn--sm" style="margin-top: 12px; color: #cbd5e1; font-size: 12.5px;">
+              Continuer sans GPS (Douala par défaut)
             </button>
           </div>
         </div>
       </div>
 
       <!-- Map -->
-      <div id="delegate-map"></div>
+      <div id="delegate-map" aria-label="Carte des officines partenaires"></div>
 
       <!-- Header -->
       <header class="app-header">
         <div class="app-header__logo-group">
-          <!-- Home Button (matching Client Space Capture 2) -->
-          <a href="index.html" class="btn btn--icon" id="btn-home-header" title="Accueil" style="color: var(--emerald-400); margin-right: 4px;" onclick="try{sessionStorage.removeItem('pharmagarde_delegate_session');localStorage.removeItem('pharmagarde_delegate_session');}catch(e){}">
+          <a href="index.html" class="btn btn--icon" id="btn-home-header" title="Accueil" aria-label="Retour à l'accueil" style="color: var(--emerald-400); margin-right: 4px;">
             <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path><polyline points="9 22 9 12 15 12 15 22"></polyline></svg>
           </a>
-          <!-- Logo with Gold Subtitle -->
           <div class="app-header__logo">
             <div class="cross"></div>
             <div style="display: flex; flex-direction: column; line-height: 1.15;">
@@ -227,13 +264,13 @@
         </div>
 
         <div class="app-header__actions">
-          <!-- Radius Selector in Header (matching Client Space Capture 2) -->
-          <div class="header-radius-pills" id="header-radius-pills">
-            <button type="button" class="radius-pill" data-radius="2">2 km</button>
-            <button type="button" class="radius-pill active" data-radius="5">5 km</button>
-            <button type="button" class="radius-pill" data-radius="10">10 km</button>
-            <button type="button" class="radius-pill" data-radius="15">15 km</button>
-            <button type="button" class="radius-pill" data-radius="20">20 km</button>
+          <!-- Radius Selector in Header -->
+          <div class="header-radius-pills" id="header-radius-pills" role="group" aria-label="Rayon de recherche">
+            <button type="button" class="radius-pill" data-radius="2" aria-pressed="false">2 km</button>
+            <button type="button" class="radius-pill active" data-radius="5" aria-pressed="true">5 km</button>
+            <button type="button" class="radius-pill" data-radius="10" aria-pressed="false">10 km</button>
+            <button type="button" class="radius-pill" data-radius="15" aria-pressed="false">15 km</button>
+            <button type="button" class="radius-pill" data-radius="20" aria-pressed="false">20 km</button>
           </div>
 
           <!-- Language Switch -->
@@ -251,58 +288,57 @@
           <!-- Badge Abonnement Pro Délégué -->
           <span id="delegate-sub-badge-slot" data-pg-sub-badge="true"></span>
 
-          <!-- Profil & Réglages Délégué dans le Header (remplace le bouton réglages) -->
-          <button type="button" class="pg-head-me" id="settings-open" title="Mon Profil &amp; Paramètres">
+          <!-- Profil & Réglages Délégué -->
+          <button type="button" class="pg-head-me" id="settings-open" title="Mon Profil &amp; Paramètres" aria-label="Ouvrir mon profil et paramètres">
             <span id="header-avatar-slot"></span>
             <span class="pg-head-me__name" id="header-delegate-name">Profil</span>
           </button>
         </div>
       </header>
 
-      <!-- Map Controls (with Fullscreen, Zoom & Recenter matching Capture 2) -->
+      <!-- Map Controls -->
       <div class="map-controls">
-        <button type="button" class="map-control-btn" id="btn-fullscreen" title="Plein Écran">
+        <button type="button" class="map-control-btn" id="btn-fullscreen" title="Plein Écran" aria-label="Basculer en plein écran">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg>
         </button>
-        <button type="button" class="map-control-btn" id="btn-zoom-in" title="Zoom +">
+        <button type="button" class="map-control-btn" id="btn-zoom-in" title="Zoom +" aria-label="Zoomer sur la carte">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
         </button>
-        <button type="button" class="map-control-btn" id="btn-zoom-out" title="Zoom -">
+        <button type="button" class="map-control-btn" id="btn-zoom-out" title="Zoom -" aria-label="Dézoomer la carte">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="5" y1="12" x2="19" y2="12"/></svg>
         </button>
-        <button type="button" class="map-control-btn" id="btn-recenter" title="Recentrer">
+        <button type="button" class="map-control-btn" id="btn-recenter" title="Recentrer" aria-label="Recentrer sur ma position">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 2v4m0 12v4M2 12h4m12 0h4"/></svg>
         </button>
       </div>
 
       <!-- Bottom Sheet / Left Sidebar -->
       <div id="bottom-sheet" class="delegate-sidebar">
-        <div class="bottom-sheet__handle delegate-sidebar__handle"></div>
-                <div class="delegate-sidebar__content">
-
+        <div id="sheet-handle" class="bottom-sheet__handle delegate-sidebar__handle" role="presentation" aria-hidden="true"></div>
+        <div class="delegate-sidebar__content">
 
           <!-- Bannière Rappel Échéance Abonnement J-7 / J-3 / J-1 -->
           <div id="delegate-reminder-banner"></div>
 
-          <!-- 5 Onglets Principaux (Pharmacies, Promotions, Grossistes, Stats, Alertes) -->
-          <div class="delegate-nav-tabs">
-            <button type="button" class="delegate-nav-tab active" id="btn-pharmacies">
+          <!-- 5 Onglets Principaux -->
+          <div class="delegate-nav-tabs" role="tablist" aria-label="Navigation Espace Délégué">
+            <button type="button" class="delegate-nav-tab active" id="btn-pharmacies" role="tab" aria-selected="true" aria-controls="panel-pharmacies">
               <span class="tab-icon">🏥</span>
               <span data-i18n="del_pharmacies">Pharmacies</span>
             </button>
-            <button type="button" class="delegate-nav-tab" id="btn-promotions">
+            <button type="button" class="delegate-nav-tab" id="btn-promotions" role="tab" aria-selected="false" aria-controls="panel-promotions">
               <span class="tab-icon">📢</span>
               <span data-i18n="del_promotions">Promotions</span>
             </button>
-            <button type="button" class="delegate-nav-tab" id="btn-wholesalers">
+            <button type="button" class="delegate-nav-tab" id="btn-wholesalers" role="tab" aria-selected="false" aria-controls="panel-wholesalers">
               <span class="tab-icon">🏭</span>
               <span data-i18n="del_wholesalers">Grossistes</span>
             </button>
-            <button type="button" class="delegate-nav-tab" id="btn-stats">
+            <button type="button" class="delegate-nav-tab" id="btn-stats" role="tab" aria-selected="false" aria-controls="panel-stats">
               <span class="tab-icon">📊</span>
               <span data-i18n="del_stats">Stats</span>
             </button>
-            <button type="button" class="delegate-nav-tab" id="btn-alerts" style="position: relative;">
+            <button type="button" class="delegate-nav-tab" id="btn-alerts" role="tab" aria-selected="false" aria-controls="panel-alerts" style="position: relative;">
               <span class="tab-icon">⚠️</span>
               <span data-i18n="del_alerts">Alertes</span>
               <span id="alerts-badge" class="tab-badge" style="display: none;">0</span>
@@ -310,7 +346,7 @@
           </div>
 
           <!-- Panel: Pharmacies -->
-          <div id="panel-pharmacies">
+          <div id="panel-pharmacies" role="tabpanel" aria-labelledby="btn-pharmacies">
             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; flex-wrap: wrap; gap: 8px;">
               <div style="display: flex; align-items: center; gap: 12px; font-size: 13px; font-weight: 600;">
                 <span style="color: var(--emerald-400); display: inline-flex; align-items: center; gap: 6px;">
@@ -323,8 +359,8 @@
                 </span>
               </div>
               <div style="display:flex; gap:6px; flex-wrap:wrap;">
-                <button type="button" class="btn btn--secondary btn--sm" style="border-color:rgba(251,191,36,0.45); color:#fbbf24; font-weight:800; padding:6px 10px;" onclick="DelegateApp.autoScheduleGuardVisits()">
-                  ⚡ Tournée Auto (Officines de Garde)
+                <button type="button" id="btn-open-delegate-pro" class="btn btn--secondary btn--sm" style="border-color:rgba(251,191,36,0.45); color:#fbbf24; font-weight:800; padding:6px 10px;">
+                  🗺️ Tournée &amp; Échantillons
                 </button>
                 <button type="button" class="btn btn--primary btn--sm" id="btn-new-promo" style="display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px;">
                   <span style="font-weight: 800; font-size: 14px;">+</span> <span data-i18n="del_new_promo">Nouvelle Promotion</span>
@@ -335,62 +371,67 @@
           </div>
 
           <!-- Panel: Promotions -->
-          <div id="panel-promotions" style="display: none;">
+          <div id="panel-promotions" role="tabpanel" aria-labelledby="btn-promotions" style="display: none;">
             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; flex-wrap: wrap; gap: 8px;">
-              <h4 style="font-size: 15px; font-weight: 700; color: var(--emerald-400); display: flex; align-items: center; gap: 6px;">
-                📢 <span>Mes Campagnes & Promotions</span>
-              </h4>
+              <h2 style="font-size: 15px; font-weight: 700; color: var(--emerald-400); display: flex; align-items: center; gap: 6px; margin: 0;">
+                📢 <span>Mes Campagnes &amp; Promotions</span>
+              </h2>
               <button type="button" class="btn btn--primary btn--sm" id="btn-new-promo-tab" style="display: inline-flex; align-items: center; gap: 6px; padding: 6px 14px;">
                 <span style="font-weight: 900; font-size: 15px;">+</span> <span data-i18n="del_new_promo">Créer une Promotion</span>
               </button>
             </div>
 
-            <!-- Filtres de période (Aujourd'hui, Semaine, Mois, Année) -->
-            <div id="promo-period-filters"></div>
+            <!-- Filtres de période Promotions -->
+            <div class="period-filter-bar" id="promo-period-filters">
+              <button type="button" class="period-pill active" data-period="all">Tout</button>
+              <button type="button" class="period-pill" data-period="today">Aujourd'hui</button>
+              <button type="button" class="period-pill" data-period="week">Semaine</button>
+              <button type="button" class="period-pill" data-period="month">Mois</button>
+              <button type="button" class="period-pill" data-period="year">Année</button>
+            </div>
 
             <div id="promotions-list"></div>
           </div>
 
           <!-- Panel: Stats -->
-          <div id="panel-stats" style="display: none;">
-            <div style="margin-bottom: 12px; display: flex; justify-content: space-between; align-items: center;">
-              <h4 style="font-size: 15px; font-weight: 700; color: var(--emerald-400);">📊 Tableau de bord & Indicateurs</h4>
-              <span style="font-size: 11px; color: var(--text-muted);">Cliquez sur un indicateur pour voir les détails</span>
+          <div id="panel-stats" role="tabpanel" aria-labelledby="btn-stats" style="display: none;">
+            <div style="margin-bottom: 12px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px;">
+              <h2 style="font-size: 15px; font-weight: 700; color: var(--emerald-400); margin: 0;">📊 Tableau de bord &amp; Indicateurs</h2>
+              <span style="font-size: 11px; color: #cbd5e1;">Cliquez sur un indicateur pour voir les détails</span>
             </div>
 
-            <!-- 4 KPI Cards Cliquables avec Modals Détaillés -->
+            <!-- 4 KPI Cards Cliquables -->
             <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 20px;">
-              <div class="stat-card clickable" id="kpi-card-promos" title="Cliquez pour afficher le tableau des promotions">
+              <button type="button" class="stat-card clickable" id="kpi-card-promos" title="Afficher le tableau des promotions">
                 <div class="stat-card__value" id="stat-total-promos">0</div>
                 <div class="stat-card__label" data-i18n="stat_total_promos">Total promotions</div>
                 <div class="stat-card__hint">👉 Voir tableau détaillé</div>
-              </div>
+              </button>
 
-              <div class="stat-card clickable" id="kpi-card-visits" title="Cliquez pour afficher le tableau des visites">
+              <button type="button" class="stat-card clickable" id="kpi-card-visits" title="Afficher le tableau des visites">
                 <div class="stat-card__value" id="stat-total-visits">0</div>
                 <div class="stat-card__label" data-i18n="stat_total_visits">Total visites</div>
                 <div class="stat-card__hint">👉 Voir tableau détaillé</div>
-              </div>
+              </button>
 
-              <div class="stat-card clickable" id="kpi-card-response" title="Cliquez pour afficher le ratio et détail des réponses">
+              <button type="button" class="stat-card clickable" id="kpi-card-response" title="Afficher le ratio et détail des réponses">
                 <div class="stat-card__value" id="stat-response-rate">0%</div>
                 <div class="stat-card__label" data-i18n="stat_response_rate">Taux de réponse</div>
-                <div class="stat-card__hint">👉 Ratio & avis labo</div>
-              </div>
+                <div class="stat-card__hint">👉 Ratio &amp; avis labo</div>
+              </button>
 
-              <div class="stat-card clickable" id="kpi-card-pending" title="Cliquez pour voir les pharmacies en attente">
+              <button type="button" class="stat-card clickable" id="kpi-card-pending" title="Afficher les pharmacies en attente">
                 <div class="stat-card__value" id="stat-pending-count" style="color: var(--amber-400);">0</div>
                 <div class="stat-card__label">Pharmacies en attente</div>
                 <div class="stat-card__hint">👉 Structure des attentes</div>
-              </div>
+              </button>
             </div>
 
             <!-- Historique des Visites avec Filtres -->
             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; flex-wrap: wrap; gap: 6px;">
-              <h4 style="font-size: 14px; font-weight: 700; color: var(--text-secondary); display: flex; align-items: center; gap: 6px;">
+              <h3 style="font-size: 14px; font-weight: 700; color: var(--text-secondary); display: flex; align-items: center; gap: 6px; margin: 0;">
                 📅 <span data-i18n="del_visit_history">Historique des visites</span>
-              </h4>
-              <!-- Filtres Période Visites -->
+              </h3>
               <div class="period-filter-bar" id="visit-period-filters" style="margin-bottom: 0;">
                 <button type="button" class="period-pill active" data-period="all">Tout</button>
                 <button type="button" class="period-pill" data-period="today">Aujourd'hui</button>
@@ -402,16 +443,16 @@
             <div id="visit-history-list"></div>
 
             <!-- Suivi des Promotions -->
-            <h4 style="font-size: 14px; font-weight: 700; color: var(--text-secondary); margin: 20px 0 10px; display: flex; align-items: center; gap: 6px;">
+            <h3 style="font-size: 14px; font-weight: 700; color: var(--text-secondary); margin: 20px 0 10px; display: flex; align-items: center; gap: 6px;">
               📊 <span data-i18n="del_promo_tracking">Suivi des promotions</span>
-            </h4>
+            </h3>
             <div id="promo-tracking-list"></div>
 
-            <!-- Graphiques Analytiques Exécutifs Pro (3-Charts Style Grossiste) -->
-            <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(260px, 1fr)); gap:12px; margin:16px 0;">
+            <!-- Graphiques Analytiques Réels -->
+            <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(240px, 1fr)); gap:12px; margin:16px 0;">
               <div style="background: rgba(15,23,42,0.85); border: 1px solid rgba(16,185,129,0.28); border-radius: 14px; padding: 14px;">
                 <h4 style="font-size: 13px; font-weight: 800; color: #34d399; margin: 0 0 10px;">
-                  📈 Évolution Hebdomadaire Promos, Visites &amp; Retours
+                  📈 Évolution 7 jours (Promos &amp; Visites)
                 </h4>
                 <div style="position: relative; height: 210px; width: 100%;">
                   <canvas id="delegate-chart-trend"></canvas>
@@ -419,7 +460,7 @@
               </div>
               <div style="background: rgba(15,23,42,0.85); border: 1px solid rgba(251,191,36,0.28); border-radius: 14px; padding: 14px;">
                 <h4 style="font-size: 13px; font-weight: 800; color: var(--amber-400); margin: 0 0 10px;">
-                  🎯 Répartition des Retours Officines &amp; Visites
+                  🎯 Répartition des Retours Officines
                 </h4>
                 <div style="position: relative; height: 210px; width: 100%;">
                   <canvas id="delegate-chart"></canvas>
@@ -429,7 +470,7 @@
 
             <div style="background: rgba(15,23,42,0.85); border: 1px solid rgba(59,130,246,0.28); border-radius: 14px; padding: 14px; margin-bottom: 16px;">
               <h4 style="font-size: 13px; font-weight: 800; color: #60a5fa; margin: 0 0 10px;">
-                🏆 Top Spécialités &amp; Gammes Promues auprès des Officines
+                🏆 Top Spécialités &amp; Gammes Promues
               </h4>
               <div style="position: relative; height: 200px; width: 100%;">
                 <canvas id="delegate-chart-top"></canvas>
@@ -447,43 +488,33 @@
             </div>
           </div>
 
-          <!-- Panel: Grossistes-Répartiteurs (NOUVEAU v9) -->
-          <div id="panel-wholesalers" style="display: none;">
+          <!-- Panel: Grossistes-Répartiteurs -->
+          <div id="panel-wholesalers" role="tabpanel" aria-labelledby="btn-wholesalers" style="display: none;">
             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; flex-wrap: wrap; gap: 8px;">
               <div>
-                <h4 style="font-size: 15px; font-weight: 800; color: var(--amber-400); display: flex; align-items: center; gap: 6px; margin: 0;">
-                  🏭 <span>Grossistes-Répartiteurs &amp; Disponibilité Gammes</span>
-                </h4>
-                <p style="font-size: 12px; color: var(--text-muted); margin-top: 2px;">
-                  Vérifiez la disponibilité de vos produits chez les grossistes et consultez leurs arrivages B2B.
+                <h2 style="font-size: 15px; font-weight: 800; color: var(--amber-400); display: flex; align-items: center; gap: 6px; margin: 0;">
+                  🏭 <span>Grossistes-Répartiteurs Vérifiés</span>
+                </h2>
+                <p style="font-size: 12px; color: #cbd5e1; margin-top: 2px;">
+                  Consultez les grossistes agréés enregistrés sur Pharma-Garde et leurs arrivages B2B réels.
                 </p>
               </div>
-              <div style="display:flex; gap:6px; flex-wrap:wrap;">
-                <button type="button" class="btn btn--primary btn--sm" style="font-size: 11.5px; background:linear-gradient(135deg,#10b981,#059669); font-weight:800;" onclick="DelegateApp.notifyWholesalersLabArrival()">
-                  ⚡ Signaler Dotation Labo aux Grossistes (1-Clic)
-                </button>
-                <a href="grossiste.html" class="btn btn--secondary btn--sm" style="font-size: 11.5px; color: #22d3ee; border-color: rgba(6,182,212,0.4); text-decoration: none;">
-                  🏭 Portail Grossiste →
-                </a>
-              </div>
+              <a href="grossiste.html" class="btn btn--secondary btn--sm" style="font-size: 11.5px; color: #22d3ee; border-color: rgba(6,182,212,0.4); text-decoration: none;">
+                🏭 Portail Grossiste →
+              </a>
             </div>
             <div id="delegate-wholesalers-list" style="display: flex; flex-direction: column; gap: 12px;"></div>
           </div>
 
           <!-- Panel: Alerts -->
-          <div id="panel-alerts" style="display: none;">
-            <div style="margin-bottom: 12px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
-              <div>
-                <h4 style="font-size: 15px; font-weight: 700; color: var(--emerald-400); display: flex; align-items: center; gap: 6px; margin:0;">
-                  🔔 <span data-i18n="del_stock_alerts">Alertes &amp; Ruptures Officines en temps réel</span>
-                </h4>
-                <p style="font-size: 12px; color: var(--text-muted); margin-top: 2px;">
-                  Retours de promotions, validations de visites et signalements de ruptures de stock.
-                </p>
-              </div>
-              <button type="button" class="btn btn--primary btn--sm" style="background:linear-gradient(135deg,#fbbf24,#d97706); color:#0f172a; font-weight:900; border:none;" onclick="DelegateApp.autoRespondAllStockAlerts()">
-                ⚡ Répondre &amp; Planifier Visites sur Ruptures (1-Clic)
-              </button>
+          <div id="panel-alerts" role="tabpanel" aria-labelledby="btn-alerts" style="display: none;">
+            <div style="margin-bottom: 12px;">
+              <h2 style="font-size: 15px; font-weight: 700; color: var(--emerald-400); display: flex; align-items: center; gap: 6px; margin:0;">
+                🔔 <span data-i18n="del_stock_alerts">Alertes &amp; Ruptures Officines en temps réel</span>
+              </h2>
+              <p style="font-size: 12px; color: #cbd5e1; margin-top: 4px;">
+                Signalements réels de ruptures de stock émis par les officines de votre secteur.
+              </p>
             </div>
             <div id="stock-alerts-list"></div>
           </div>
@@ -494,14 +525,14 @@
 
     <!-- ════════════════════ MODALS KPI DÉTAILLÉS ════════════════════ -->
 
-    <!-- 1. Modal KPI: Total Promotions (Date | Nom Produit | Pharmacies atteintes) -->
-    <div id="modal-kpi-promos" class="modal-overlay">
+    <!-- 1. Modal KPI: Total Promotions -->
+    <div id="modal-kpi-promos" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="modal-kpi-promos-title">
       <div class="modal-content modal-content--lg">
         <div class="modal-header">
-          <h3 style="color: var(--emerald-400); font-weight: 800; display: flex; align-items: center; gap: 8px;">
+          <h3 id="modal-kpi-promos-title" style="color: var(--emerald-400); font-weight: 800; display: flex; align-items: center; gap: 8px; margin: 0;">
             📢 <span>Tableau des Promotions Diffusées</span>
           </h3>
-          <button class="btn btn--icon" id="btn-close-modal-promos"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
+          <button type="button" class="btn btn--icon" id="btn-close-modal-promos" aria-label="Fermer"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
         </div>
         <div class="modal-body" style="padding: 16px;">
           <div class="pro-table-wrapper">
@@ -511,7 +542,7 @@
                   <th>Date</th>
                   <th>Nom du Produit</th>
                   <th>Laboratoire</th>
-                  <th>Pharmacies atteintes (1 par ligne)</th>
+                  <th>Pharmacies atteintes</th>
                   <th>Statut</th>
                 </tr>
               </thead>
@@ -522,14 +553,14 @@
       </div>
     </div>
 
-    <!-- 2. Modal KPI: Total Visites (Date | Heure | Nom Pharmacie | Confirmation) -->
-    <div id="modal-kpi-visits" class="modal-overlay">
+    <!-- 2. Modal KPI: Total Visites -->
+    <div id="modal-kpi-visits" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="modal-kpi-visits-title">
       <div class="modal-content modal-content--lg">
         <div class="modal-header">
-          <h3 style="color: var(--emerald-400); font-weight: 800; display: flex; align-items: center; gap: 8px;">
-            📅 <span>Tableau des Visites & Rendez-vous</span>
+          <h3 id="modal-kpi-visits-title" style="color: var(--emerald-400); font-weight: 800; display: flex; align-items: center; gap: 8px; margin: 0;">
+            📅 <span>Tableau des Visites &amp; Rendez-vous</span>
           </h3>
-          <button class="btn btn--icon" id="btn-close-modal-visits"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
+          <button type="button" class="btn btn--icon" id="btn-close-modal-visits" aria-label="Fermer"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
         </div>
         <div class="modal-body" style="padding: 16px;">
           <div class="pro-table-wrapper">
@@ -550,14 +581,14 @@
       </div>
     </div>
 
-    <!-- 3. Modal KPI: Taux de Réponse (5 Colonnes demandées manuscrit Image 3 & 4) -->
-    <div id="modal-kpi-response" class="modal-overlay">
+    <!-- 3. Modal KPI: Taux de Réponse -->
+    <div id="modal-kpi-response" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="modal-kpi-response-title">
       <div class="modal-content modal-content--lg">
         <div class="modal-header">
-          <h3 style="color: var(--emerald-400); font-weight: 800; display: flex; align-items: center; gap: 8px;">
-            📊 <span>Taux de Réponse & Retours Pharmacies</span>
+          <h3 id="modal-kpi-response-title" style="color: var(--emerald-400); font-weight: 800; display: flex; align-items: center; gap: 8px; margin: 0;">
+            📊 <span>Taux de Réponse &amp; Retours Pharmacies</span>
           </h3>
-          <button class="btn btn--icon" id="btn-close-modal-response"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
+          <button type="button" class="btn btn--icon" id="btn-close-modal-response" aria-label="Fermer"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
         </div>
         <div class="modal-body" style="padding: 16px;">
           <div class="pro-table-wrapper">
@@ -566,9 +597,9 @@
                 <tr>
                   <th>1. Promotion</th>
                   <th>2. Nb Atteintes</th>
-                  <th>3. Avis Favorable (Intéressée)</th>
-                  <th>4. Avis Défavorable (Ignorée)</th>
-                  <th>5. Sans avis (En attente)</th>
+                  <th>3. Avis Favorable</th>
+                  <th>4. Avis Défavorable</th>
+                  <th>5. Sans avis</th>
                 </tr>
               </thead>
               <tbody id="table-body-kpi-response"></tbody>
@@ -578,14 +609,14 @@
       </div>
     </div>
 
-    <!-- 4. Modal KPI: Pharmacies en attente (Pharmacie | Structure attente | Date) -->
-    <div id="modal-kpi-pending" class="modal-overlay">
+    <!-- 4. Modal KPI: Pharmacies en attente -->
+    <div id="modal-kpi-pending" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="modal-kpi-pending-title">
       <div class="modal-content modal-content--lg">
         <div class="modal-header">
-          <h3 style="color: var(--amber-400); font-weight: 800; display: flex; align-items: center; gap: 8px;">
+          <h3 id="modal-kpi-pending-title" style="color: var(--amber-400); font-weight: 800; display: flex; align-items: center; gap: 8px; margin: 0;">
             ⏳ <span>Pharmacies en Attente de Réponse</span>
           </h3>
-          <button class="btn btn--icon" id="btn-close-modal-pending"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
+          <button type="button" class="btn btn--icon" id="btn-close-modal-pending" aria-label="Fermer"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
         </div>
         <div class="modal-body" style="padding: 16px;">
           <div class="pro-table-wrapper">
@@ -605,26 +636,26 @@
       </div>
     </div>
 
-    <!-- ════════════════════ MODALS ════════════════════ -->
+    <!-- ════════════════════ MODALS MÉTIER ════════════════════ -->
 
     <!-- New Promotion Modal -->
-    <div id="new-promo-modal" class="modal-overlay">
+    <div id="new-promo-modal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="new-promo-title">
       <div class="modal-content">
         <div class="modal-header">
-          <h3 data-i18n="del_new_promo">Nouvelle Promotion</h3>
-          <button class="btn btn--icon" id="btn-cancel-promo"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
+          <h3 id="new-promo-title" data-i18n="del_new_promo" style="margin: 0;">Nouvelle Promotion</h3>
+          <button type="button" class="btn btn--icon" id="btn-cancel-promo" aria-label="Fermer"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
         </div>
         <div class="modal-body">
           <div class="form-group">
-            <label class="form-label" data-i18n="del_promo_lab">Laboratoire</label>
+            <label class="form-label" for="promo-lab" data-i18n="del_promo_lab">Laboratoire *</label>
             <select id="promo-lab" class="form-input form-select"><option value="">— Sélectionner —</option></select>
           </div>
           <div class="form-group">
-            <label class="form-label" data-i18n="del_promo_product">Nom du produit *</label>
+            <label class="form-label" for="promo-name" data-i18n="del_promo_product">Nom du produit *</label>
             <input type="text" id="promo-name" class="form-input" placeholder="Ex: Doliprane 1000mg">
           </div>
           <div class="form-group">
-            <label class="form-label" data-i18n="del_promo_type">Type de produit</label>
+            <label class="form-label" for="promo-type" data-i18n="del_promo_type">Type de produit</label>
             <select id="promo-type" class="form-input form-select">
               <option value="medicament">Médicament</option>
               <option value="complement">Complément alimentaire</option>
@@ -633,143 +664,158 @@
             </select>
           </div>
           <div class="form-group">
-            <label class="form-label" data-i18n="del_promo_desc">Description</label>
+            <label class="form-label" for="promo-desc" data-i18n="del_promo_desc">Description</label>
             <textarea id="promo-desc" class="form-input" rows="3" placeholder="Avantages, posologie, offre..."></textarea>
           </div>
           <div class="form-group">
-            <label class="form-label" data-i18n="del_promo_doc">Lien document</label>
+            <label class="form-label" for="promo-doc" data-i18n="del_promo_doc">Lien document (https://...)</label>
             <input type="url" id="promo-doc" class="form-input" placeholder="https://...">
           </div>
 
-          <!-- Buttons -->
           <div id="promo-buttons-container" style="display: flex; flex-direction: column; gap: 10px; margin-top: 20px;">
-            <button id="btn-save-promo-all" class="btn btn--primary btn--block" data-i18n="del_broadcast_all">Diffuser à toutes les pharmacies</button>
-            <button id="btn-save-promo-specific" class="btn btn--secondary btn--block" data-i18n="del_choose_pharmacy">Choisir une pharmacie</button>
+            <button type="button" id="btn-save-promo-all" class="btn btn--primary btn--block" data-i18n="del_broadcast_all">Diffuser à toutes les pharmacies</button>
+            <button type="button" id="btn-save-promo-specific" class="btn btn--secondary btn--block" data-i18n="del_choose_pharmacy">Choisir une pharmacie</button>
           </div>
           <div id="promo-specific-container" style="display: none; margin-top: 16px; flex-direction: column; gap: 12px; background: rgba(16,185,129,0.05); border: 1px solid rgba(16,185,129,0.2); border-radius: var(--radius-md); padding: 16px;">
-            <label class="form-label">Sélectionnez la pharmacie :</label>
+            <label class="form-label" for="promo-specific-pharmacy">Sélectionnez la pharmacie :</label>
             <select id="promo-specific-pharmacy" class="form-input form-select"></select>
-            <button id="btn-save-promo-specific-confirm" class="btn btn--primary btn--block" data-i18n="confirm">Confirmer</button>
-            <button class="btn btn--ghost btn--sm" id="btn-cancel-specific" data-i18n="back">Retour</button>
+            <button type="button" id="btn-save-promo-specific-confirm" class="btn btn--primary btn--block" data-i18n="confirm">Confirmer</button>
+            <button type="button" class="btn btn--ghost btn--sm" id="btn-cancel-specific" data-i18n="back">Retour</button>
           </div>
         </div>
       </div>
     </div>
 
     <!-- Visit Request Modal -->
-    <div id="visit-modal" class="modal-overlay">
+    <div id="visit-modal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="visit-modal-title">
       <div class="modal-content" style="max-width: 420px;">
         <div class="modal-header">
-          <h3 style="color: var(--emerald-400); font-weight: 800; display: flex; align-items: center; gap: 8px;">
+          <h3 id="visit-modal-title" style="color: var(--emerald-400); font-weight: 800; display: flex; align-items: center; gap: 8px; margin: 0;">
             <span style="font-size: 20px;">📅</span>
             <span data-i18n="del_visit_request">Demander une Visite</span>
           </h3>
-          <button class="btn btn--icon" id="btn-cancel-visit"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
+          <button type="button" class="btn btn--icon" id="btn-cancel-visit" aria-label="Fermer"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
         </div>
         <div class="modal-body">
           <input type="hidden" id="visit-pharmacy-id">
-          
+
           <div class="form-group">
-            <label class="form-label" style="color: var(--amber-400); font-weight: 800; font-size: 11px; letter-spacing: 0.8px; text-transform: uppercase; text-shadow: 0 0 8px rgba(251, 191, 36, 0.35);">
+            <label class="form-label" for="visit-pharmacy-name" style="color: var(--amber-400); font-weight: 800; font-size: 11px; letter-spacing: 0.8px; text-transform: uppercase;">
               ⭐ ESPACE PHARMACIE
             </label>
-            <input type="text" id="visit-pharmacy-name" class="form-input" disabled style="color: var(--amber-400, #fbbf24) !important; font-weight: 800; font-size: 16px; background: rgba(251, 191, 36, 0.08); border: 1px solid rgba(251, 191, 36, 0.4); text-shadow: 0 0 10px rgba(251, 191, 36, 0.3); -webkit-text-fill-color: #fbbf24 !important; opacity: 1 !important;">
+            <input type="text" id="visit-pharmacy-name" class="form-input" disabled style="color: var(--amber-400, #fbbf24) !important; font-weight: 800; font-size: 16px; background: rgba(251, 191, 36, 0.08); border: 1px solid rgba(251, 191, 36, 0.4); -webkit-text-fill-color: #fbbf24 !important; opacity: 1 !important;">
           </div>
 
           <div class="form-group">
-            <label class="form-label" style="color: var(--emerald-400); font-weight: 700; font-size: 12px; display: flex; align-items: center; gap: 6px;">
+            <label class="form-label" for="visit-date-only" style="color: var(--emerald-400); font-weight: 700; font-size: 12px; display: flex; align-items: center; gap: 6px;">
               <span>📅</span> <span>Date de la visite *</span>
             </label>
             <div style="position: relative; display: flex; align-items: center;">
               <input type="date" id="visit-date-only" class="form-input" required style="font-weight: 600; padding-right: 44px; color: var(--text-primary);">
-              <button type="button" id="btn-open-calendar" style="position: absolute; right: 10px; background: none; border: none; font-size: 20px; cursor: pointer; color: var(--emerald-400); padding: 4px;" title="Ouvrir le calendrier">📅</button>
+              <button type="button" id="btn-open-calendar" style="position: absolute; right: 10px; background: none; border: none; font-size: 20px; cursor: pointer; color: var(--emerald-400); padding: 4px;" title="Ouvrir le calendrier" aria-label="Ouvrir le calendrier">📅</button>
             </div>
           </div>
 
           <div class="form-group">
-            <label class="form-label" style="color: var(--emerald-400); font-weight: 700; font-size: 12px; display: flex; align-items: center; gap: 6px;">
-              <span>⏰</span> <span>Heure et minutes (faire défiler) *</span>
-            </label>
+            <span class="form-label" style="color: var(--emerald-400); font-weight: 700; font-size: 12px; display: flex; align-items: center; gap: 6px;">
+              <span>⏰</span> <span>Heure et minutes *</span>
+            </span>
             <div style="display: flex; align-items: center; gap: 10px;">
               <div style="flex: 1;">
-                <label style="display: block; font-size: 11px; color: var(--text-muted); margin-bottom: 4px; text-transform: uppercase; font-weight: 600;">Heures</label>
+                <label for="visit-hour" style="display: block; font-size: 11px; color: #cbd5e1; margin-bottom: 4px; text-transform: uppercase; font-weight: 600;">Heures</label>
                 <select id="visit-hour" class="form-input form-select" style="font-weight: 700; font-size: 15px; text-align: center; color: var(--emerald-400); height: 44px;"></select>
               </div>
-              <span style="font-size: 22px; font-weight: 900; color: var(--emerald-400); margin-top: 18px;">:</span>
+              <span style="font-size: 22px; font-weight: 900; color: var(--emerald-400); margin-top: 18px;" aria-hidden="true">:</span>
               <div style="flex: 1;">
-                <label style="display: block; font-size: 11px; color: var(--text-muted); margin-bottom: 4px; text-transform: uppercase; font-weight: 600;">Minutes</label>
+                <label for="visit-minute" style="display: block; font-size: 11px; color: #cbd5e1; margin-bottom: 4px; text-transform: uppercase; font-weight: 600;">Minutes</label>
                 <select id="visit-minute" class="form-input form-select" style="font-weight: 700; font-size: 15px; text-align: center; color: var(--emerald-400); height: 44px;"></select>
               </div>
             </div>
           </div>
 
           <div class="form-group">
-            <label class="form-label" style="color: var(--emerald-400); font-weight: 700; font-size: 12px;" data-i18n="del_visit_purpose">Objet de la visite</label>
+            <label class="form-label" for="visit-purpose" style="color: var(--emerald-400); font-weight: 700; font-size: 12px;" data-i18n="del_visit_purpose">Objet de la visite</label>
             <textarea id="visit-purpose" class="form-input" rows="2" placeholder="Ex : Présentation nouveaux produits, réapprovisionnement..."></textarea>
           </div>
 
           <div class="modal-footer" style="padding: 0; margin-top: 16px;">
-            <button class="btn btn--secondary" id="btn-cancel-visit-2" data-i18n="cancel">Annuler</button>
-            <button id="btn-send-visit" class="btn btn--primary" style="flex: 1;" data-i18n="send">Envoyer la demande</button>
+            <button type="button" class="btn btn--secondary" id="btn-cancel-visit-2" data-i18n="cancel">Annuler</button>
+            <button type="button" id="btn-send-visit" class="btn btn--primary" style="flex: 1;" data-i18n="send">Envoyer la demande</button>
           </div>
         </div>
       </div>
     </div>
 
     <!-- Send Promo Modal -->
-    <div id="send-promo-modal" class="modal-overlay">
+    <div id="send-promo-modal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="send-promo-title">
       <div class="modal-content" style="max-width: 420px;">
         <div class="modal-header">
-          <h3>Envoyer une Promotion</h3>
-          <button class="btn btn--icon" id="btn-cancel-send-promo"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
+          <h3 id="send-promo-title" style="margin: 0;">Envoyer une Promotion</h3>
+          <button type="button" class="btn btn--icon" id="btn-cancel-send-promo" aria-label="Fermer"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
         </div>
         <div class="modal-body">
           <input type="hidden" id="send-promo-pharmacy-id">
           <div class="form-group">
-            <label class="form-label">Pharmacie</label>
+            <label class="form-label" for="send-promo-pharmacy-name">Pharmacie</label>
             <input type="text" id="send-promo-pharmacy-name" class="form-input" disabled>
           </div>
           <div class="form-group">
-            <label class="form-label">Sélectionner une promotion</label>
+            <label class="form-label" for="send-promo-select">Sélectionner une promotion</label>
             <select id="send-promo-select" class="form-input form-select"><option value="">— Choisir —</option></select>
           </div>
           <div class="modal-footer" style="padding: 0; margin-top: 16px;">
-            <button class="btn btn--secondary" id="btn-cancel-send-promo-2" data-i18n="cancel">Annuler</button>
-            <button id="btn-confirm-send-promo" class="btn btn--primary" style="flex: 1;" data-i18n="send">Envoyer</button>
+            <button type="button" class="btn btn--secondary" id="btn-cancel-send-promo-2" data-i18n="cancel">Annuler</button>
+            <button type="button" id="btn-confirm-send-promo" class="btn btn--primary" style="flex: 1;" data-i18n="send">Envoyer</button>
           </div>
         </div>
       </div>
     </div>
 
     <!-- Delete Account Modal -->
-    <div id="delete-modal" class="modal-overlay">
+    <div id="delete-modal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="delete-modal-title">
       <div class="modal-content modal-content--sm" style="text-align: center; padding: 32px;">
         <div style="font-size: 48px; margin-bottom: 12px;">⚠️</div>
-        <h3 style="color: var(--red-400); margin-bottom: 8px;" data-i18n="delete_title">Supprimer mon compte</h3>
-        <p style="color: var(--text-muted); font-size: 14px; margin-bottom: 20px;" data-i18n="delete_warning">Cette action est irréversible.</p>
+        <h3 id="delete-modal-title" style="color: var(--red-400); margin-bottom: 8px;" data-i18n="delete_title">Supprimer mon compte</h3>
+        <p style="color: #cbd5e1; font-size: 14px; margin-bottom: 20px;" data-i18n="delete_warning">Cette action est irréversible.</p>
         <div style="display: flex; gap: 12px;">
-          <button class="btn btn--secondary" style="flex: 1;" id="delete-cancel" data-i18n="cancel">Annuler</button>
-          <button class="btn btn--danger" style="flex: 1;" id="delete-confirm" data-i18n="delete_btn">Supprimer</button>
+          <button type="button" class="btn btn--secondary" style="flex: 1;" id="delete-cancel" data-i18n="cancel">Annuler</button>
+          <button type="button" class="btn btn--danger" style="flex: 1;" id="delete-confirm" data-i18n="delete_btn">Supprimer</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Legal / CGU & Confidentialité CNI Modal -->
+    <div id="legal-modal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="legal-modal-title">
+      <div class="modal-content" style="max-width: 560px;">
+        <div class="modal-header">
+          <h3 id="legal-modal-title" style="color: var(--emerald-400); font-weight: 800; margin: 0;">🛡️ CGU &amp; Confidentialité — Délégués Médicaux</h3>
+          <button type="button" class="btn btn--icon" id="btn-close-legal" aria-label="Fermer"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
+        </div>
+        <div class="modal-body" style="font-size: 13px; color: #e2e8f0; line-height: 1.65; max-height: 68vh; overflow-y: auto;">
+          <p><strong>1. Finalité de la collecte (CNI &amp; Carte Pro) :</strong> Votre numéro de Carte Nationale d'Identité (CNI) et votre numéro de carte professionnelle de délégué médical sont collectés exclusivement pour prévenir l'usurpation d'identité auprès des pharmaciens d'officine.</p>
+          <p><strong>2. Protection &amp; Isolation RLS :</strong> Votre CNI, votre email et vos informations personnelles ne sont jamais exposés publiquement ni transmis aux autres utilisateurs. L'accès est strictement restreint à votre propre compte authentifié et aux administrateurs habilités Pharma-Garde.</p>
+          <p><strong>3. Déontologie Promotion Médicale :</strong> Les promotions, échantillons médicaux gratuits et visites planifiées doivent respecter la réglementation pharmaceutique camerounaise (DPML / MINSANTE) et ne concerner que des spécialités régulièrement autorisées.</p>
+          <p><strong>4. Vos droits :</strong> Vous pouvez modifier vos informations ou supprimer votre profil à tout moment depuis le panneau <em>Profil &amp; Paramètres</em>.</p>
         </div>
       </div>
     </div>
 
     <!-- Toast -->
-    <div class="toast-container">
+    <div class="toast-container" role="status" aria-live="polite" aria-atomic="true">
       <div id="toast" class="toast toast--success"><span id="toast-message"></span></div>
     </div>
 
     <!-- Settings Panel -->
-    <div id="settings-panel" style="display: none; position: fixed; top: 0; right: 0; bottom: 0; width: 100%; max-width: 400px; background: var(--bg-card); border-left: 1px solid var(--border-default); z-index: 2000; box-shadow: -8px 0 40px rgba(0,0,0,0.4); overflow-y: auto; padding: 24px; animation: modalSlideIn 0.3s ease;">
-            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px;">
-        <h3 style="font-size: 20px; font-weight: 800; color: var(--amber-400, #fbbf24); letter-spacing: 0.8px; text-shadow: 0 0 12px rgba(251, 191, 36, 0.45); display: flex; align-items: center; gap: 8px;">
+    <aside id="settings-panel" role="dialog" aria-modal="true" aria-labelledby="settings-panel-title" style="display: none; position: fixed; top: 0; right: 0; bottom: 0; width: 100%; max-width: 400px; background: var(--bg-card); border-left: 1px solid var(--border-default); z-index: 2000; box-shadow: -8px 0 40px rgba(0,0,0,0.4); overflow-y: auto; padding: 24px; animation: modalSlideIn 0.3s ease;">
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px;">
+        <h3 id="settings-panel-title" style="font-size: 20px; font-weight: 800; color: var(--amber-400, #fbbf24); letter-spacing: 0.8px; display: flex; align-items: center; gap: 8px; margin: 0;">
           <span>👤</span>
           <span>Profil</span>
         </h3>
-        <button class="btn btn--icon" id="settings-close"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
+        <button type="button" class="btn btn--icon" id="settings-close" aria-label="Fermer les paramètres"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
       </div>
 
-      <!-- Photo de profil Délégué (style WhatsApp) -->
+      <!-- Photo de profil Délégué -->
       <div class="pg-pedit" style="margin-bottom: 20px;">
         <div class="pg-pedit__photo">
           <span id="settings-avatar-slot"></span>
@@ -780,51 +826,41 @@
         </div>
         <button type="button" class="pg-pedit__remove" id="btn-remove-avatar" style="display:none;">Supprimer la photo</button>
       </div>
-      <div class="form-group"><label class="form-label" data-i18n="del_lastname">Nom</label><input type="text" id="settings-lastname" class="form-input"></div>
-      <div class="form-group"><label class="form-label" data-i18n="del_firstname">Prénom</label><input type="text" id="settings-firstname" class="form-input"></div>
-      <div class="form-group"><label class="form-label" data-i18n="pharm_email">Email</label><input type="email" id="settings-email" class="form-input" disabled></div>
-      <div class="form-group"><label class="form-label" data-i18n="pharm_phone">Téléphone</label><input type="text" id="settings-phone" class="form-input"></div>
-      <div class="form-group"><label class="form-label" data-i18n="del_labs">Laboratoires</label><div id="settings-labs" style="font-size: 14px; color: var(--text-secondary);"></div></div>
-      <button id="settings-save" class="btn btn--primary btn--block" style="margin-top: 16px;" data-i18n="save">Enregistrer</button>
+      <div class="form-group"><label class="form-label" for="settings-lastname" data-i18n="del_lastname">Nom</label><input type="text" id="settings-lastname" class="form-input"></div>
+      <div class="form-group"><label class="form-label" for="settings-firstname" data-i18n="del_firstname">Prénom</label><input type="text" id="settings-firstname" class="form-input"></div>
+      <div class="form-group"><label class="form-label" for="settings-email" data-i18n="pharm_email">Email</label><input type="email" id="settings-email" class="form-input" disabled></div>
+      <div class="form-group"><label class="form-label" for="settings-phone" data-i18n="pharm_phone">Téléphone</label><input type="tel" id="settings-phone" class="form-input"></div>
+      <div class="form-group"><span class="form-label" data-i18n="del_labs">Laboratoires</span><div id="settings-labs" style="font-size: 14px; color: var(--text-secondary);"></div></div>
+      <button type="button" id="settings-save" class="btn btn--primary btn--block" style="margin-top: 16px;" data-i18n="save">Enregistrer</button>
       <hr style="border-color: var(--border-default); margin: 24px 0;">
-      <!-- Support Développeur Pharma-Garde -->
       <div id="delegate-support-container" style="margin-top: 16px; margin-bottom: 16px;"></div>
       <button type="button" class="btn btn--secondary btn--block" id="btn-open-delegate-sub" style="margin-bottom: 10px; border-color: rgba(251,191,36,0.45); color: #fbbf24; font-weight: 800;">
         <span>💎</span> <span>Mon Abonnement Pro (Mobile Money)</span>
       </button>
-      <button type="button" class="btn btn--secondary btn--block" onclick="PharmaShare.openModal('share')" style="margin-bottom: 10px;">
+      <button type="button" class="btn btn--secondary btn--block" id="btn-share-app" style="margin-bottom: 10px;">
         <span>🔗</span> <span>Partager l'application &amp; QR Code</span>
       </button>
-      <button id="btn-logout" class="btn btn--secondary btn--block" data-i18n="del_logout">Déconnexion</button>
-      <button id="btn-delete-account" class="btn btn--ghost btn--block" style="margin-top: 8px; color: var(--red-400);" data-i18n="delete_title">Supprimer mon compte</button>
-    </div>
+      <button type="button" id="btn-logout" class="btn btn--secondary btn--block" data-i18n="del_logout">Déconnexion</button>
+      <button type="button" id="btn-delete-account" class="btn btn--ghost btn--block" style="margin-top: 8px; color: var(--red-400);" data-i18n="delete_title">Supprimer mon compte</button>
+    </aside>
 
   </div>
 
-  <!-- Scripts (Versions CDN figées + Modules Partagés) -->
-  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
-  <script src="js/core/supabaseClient.js?v=12.0"></script>
-  <script src="js/data/pharmacies.js?v=12.0"></script>
-  <script src="js/core/core.js?v=18.0"></script>
-  <script src="js/core/i18n.js?v=15.0"></script>
-  <script src="js/core/geolocation.js?v=12.0"></script>
-  <script src="js/client/location-intel.js?v=12.0"></script>
-  <script src="js/shared/network.js?v=12.0"></script>
-  <script src="js/shared/subscription.js?v=20.0"></script>
-  <script src="js/shared/charts.js?v=12.0"></script>
-  <script src="js/shared/reports.js?v=12.0"></script>
-  <script src="js/shared/pro-geolocation.js?v=15.1"></script>
-  <script src="js/grossiste/auth.js?v=12.0"></script>
-  <script src="js/grossiste/catalog.js?v=12.0"></script>
-  <script src="js/grossiste/campaigns.js?v=12.0"></script>
-  <script src="js/shared/pg-connect.js?v=12.0"></script>
-  <script src="js/shared/pg-share.js?v=12.0"></script>
-  <script src="js/shared/push-notifications.js?v=18.0"></script>
-  <script src="js/shared/admin-portal.js?v=20.0"></script>
-  <script src="js/delegue/delegate-pro.js?v=16.0"></script>
-  <script src="js/delegue/delegue.js?v=18.1"></script>
+  <!-- Scripts (Versions CDN figées avec SRI SHA-384 + Lazy-Loading Chart.js / html2pdf / reports / admin-portal) -->
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha384-cxOPjt7s7Iz04uaHJceBmS+qpjv2JkIHNVcuOrM+YHwZOmJGBXI00mdUXEq65HTH" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js" integrity="sha384-GFr3yTh5lJznCbZfpTtXnwboFsxqtTQoeTZCRHhE0579KrRmlCzen5AA8ohaB5ug" crossorigin="anonymous"></script>
+  <script src="js/core/supabaseClient.js?v=26.0"></script>
+  <script src="js/core/core.js?v=26.0"></script>
+  <script src="js/core/i18n.js?v=26.0"></script>
+  <script src="js/core/geolocation.js?v=26.0"></script>
+  <script src="js/client/location-intel.js?v=26.0"></script>
+  <script src="js/shared/network.js?v=26.0"></script>
+  <script src="js/shared/subscription.js?v=26.0"></script>
+  <script src="js/shared/pro-geolocation.js?v=26.0"></script>
+  <script src="js/shared/pg-connect.js?v=26.0"></script>
+  <script src="js/shared/pg-share.js?v=26.0"></script>
+  <script src="js/shared/push-notifications.js?v=26.0"></script>
+  <script src="js/delegue/delegate-pro.js?v=26.0"></script>
+  <script src="js/delegue/delegue.js?v=26.0"></script>
 </body>
 </html>

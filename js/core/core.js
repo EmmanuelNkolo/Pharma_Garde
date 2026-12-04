@@ -266,13 +266,21 @@
     return h + '</tbody></table></div>';
   }
   function exportCSV(filename, headers, rows) {
-    const escCsv = v => '"' + String(v === null || v === undefined ? '' : v).replace(/"/g, '""') + '"';
+    const escCsv = v => {
+      let s = String(v === null || v === undefined ? '' : v);
+      // CWE-1236 : neutraliser toute injection de formule Excel/LibreOffice
+      if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;
+      return '"' + s.replace(/"/g, '""') + '"';
+    };
     const csv = '\ufeff' + [headers.map(escCsv).join(';')].concat(rows.map(r => r.map(escCsv).join(';'))).join('\r\n');
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = filename;
     document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
   }
   async function exportPDF(html, filename) {
+    if (typeof window.html2pdf !== 'function' && typeof window.PGLoadHtml2Pdf === 'function') {
+      try { await window.PGLoadHtml2Pdf(); } catch (e) {}
+    }
     const wrap = document.createElement('div');
     wrap.style.cssText = 'position:fixed;left:-10000px;top:0;width:794px;background:#fff;color:#111;';
     wrap.innerHTML = html; document.body.appendChild(wrap);
@@ -280,7 +288,8 @@
       if (window.html2pdf) {
         await window.html2pdf().set({ margin: 10, filename, html2canvas: { scale: 2, backgroundColor: '#ffffff' }, jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' }, pagebreak: { mode: ['css', 'legacy'] } }).from(wrap.firstElementChild || wrap).save();
       } else {
-        const w = window.open('', '_blank'); w.document.write(html); w.document.close(); w.print();
+        const w = window.open('', '_blank', 'noopener,noreferrer');
+        if (w) { w.document.write(html); w.document.close(); w.print(); }
       }
     } finally { wrap.remove(); }
   }

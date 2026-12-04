@@ -117,7 +117,7 @@ function makeSandbox(extra = {}) {
   return vm.createContext(win);
 }
 
-console.log('🧪 Pharma-Garde v25.0 — Suite de Tests Automatisés (15 Suites)\n');
+console.log('🧪 Pharma-Garde v26.0 — Suite de Tests Automatisés (16 Suites)\n');
 
 // ════════════════════════════════════════════════════════════════
 // SUITE 1 — Syntaxe JS de tous les scripts du dépôt
@@ -170,7 +170,7 @@ for (const page of htmlPages) {
   }
   assert(dups.length === 0, `${page} has no duplicate IDs (found: ${dups.join(', ')})`);
   assert(html.includes('js/core/i18n.js'), `${page} loads i18n.js`);
-  if (page === 'index.html' || page === 'pharmacien.html' || page === 'medecin.html' || page === 'etablissement.html') {
+  if (page === 'index.html' || page === 'pharmacien.html' || page === 'medecin.html' || page === 'etablissement.html' || page === 'delegue.html') {
     assert(!html.includes('js/shared/admin-portal.js'), `${page} defers admin-portal.js (lazy-loaded on demand only)`);
   } else {
     assert(html.includes('js/shared/admin-portal.js'), `${page} loads admin-portal.js`);
@@ -1116,6 +1116,116 @@ console.log('▶ Suite 15 : Durcissement Espace Labos & Hôpitaux v25.0 (SQL, We
   assert(!facHtml.includes('data-demo-fac=') && !/\sonclick\s*=/i.test(facHtml), 'etablissement.html removes all demo facility buttons and inline onclick attributes');
   assert(facHtml.includes('integrity="sha384-') && !facHtml.includes('html2pdf.bundle.min.js') && !facHtml.includes('admin-portal.js'), 'etablissement.html uses SRI on Supabase JS and lazy-loads html2pdf & admin-portal');
   assert(facHtml.includes('id="fac-reg-cgu"') && facHtml.includes('id="fac-minsante-pending-banner"') && facHtml.includes('SAMU 119') && facHtml.includes('aria-live="polite"'), 'etablissement.html includes MINSANTE CGU, pending banner, SAMU 119 notice & accessible toast');
+}
+
+// ════════════════════════════════════════════════════════════════
+// SUITE 16 — Audit Délégués & Abonnements v26.0 (Lots 1 & 2)
+//            SQL v26, subscription-payment, core.js CSV, delegue.*
+// ════════════════════════════════════════════════════════════════
+console.log('▶ Suite 16 : Durcissement Délégués & Abonnements v26.0 (SQL, Payment JWT, Zero Fake, XSS & SRI)');
+{
+  // 1. Migration SQL v26
+  const sqlV26Path = path.join(ROOT, 'supabase/sql/supabase_schema_v26_delegates_wholesalers_hardening.sql');
+  assert(fs.existsSync(sqlV26Path), 'SQL v26 delegates & wholesalers hardening migration exists');
+  const sqlV26 = fs.readFileSync(sqlV26Path, 'utf8');
+  assert(sqlV26.includes('DROP POLICY IF EXISTS "delegates_read_authenticated"') && sqlV26.includes('DROP POLICY IF EXISTS "wholesalers_read_all"'), 'SQL v26 drops open PII read policies on delegates and wholesalers');
+  assert(sqlV26.includes('FUNCTION public.get_verified_delegates_directory') && sqlV26.includes('FUNCTION public.get_partner_delegates_info') && sqlV26.includes('FUNCTION public.get_public_wholesalers_directory'), 'SQL v26 creates non-PII RPCs for delegates & wholesalers');
+  assert(sqlV26.includes('chk_delegate_promotions_doc_url') && sqlV26.includes('del_samples_owner_all'), 'SQL v26 enforces https?:// document_url CHECK and drops delegate_id IS NULL on delegate_samples');
+
+  // 2. Edge Function subscription-payment
+  const subFnSrc = fs.readFileSync(path.join(ROOT, 'supabase/functions/subscription-payment/index.ts'), 'utf8');
+  assert(subFnSrc.includes('supabase.auth.getUser(jwt)') && subFnSrc.includes('server_check_rate_limit'), 'subscription-payment enforces Supabase JWT on collect and persistent rate-limiting');
+  assert(subFnSrc.includes('AbortSignal.timeout(') && subFnSrc.includes('getCorsHeaders') && subFnSrc.includes('XAF'), 'subscription-payment enforces 15s timeout, restricted CORS & XAF currency validation');
+
+  // 3. core.js CSV formula neutralization (CWE-1236) & lazy html2pdf
+  const coreSrc = fs.readFileSync(path.join(ROOT, 'js/core/core.js'), 'utf8');
+  assert(coreSrc.includes('/^[=+\\-@\\t\\r]/') && coreSrc.includes('PGLoadHtml2Pdf') && coreSrc.includes('noopener,noreferrer'), 'core.js neutralizes CSV formula injection, lazy-loads html2pdf & secures print window');
+
+  // 4. js/delegue/delegue.js
+  const delJs = fs.readFileSync(path.join(ROOT, 'js/delegue/delegue.js'), 'utf8');
+  const delJsCode = delJs.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*/g, '');
+  assert(!delJsCode.includes('function adminEnter') && !delJsCode.includes('autoScheduleGuardVisits') && !delJsCode.includes('notifyWholesalersLabArrival') && !delJsCode.includes('autoRespondAllStockAlerts'), 'delegue.js removes adminEnter backdoor and all 3 fake 1-click automations');
+  assert(!delJsCode.includes('LOCAL_PHARMACIES') && !delJsCode.includes('Coartem 80/480mg') && !delJsCode.includes('699112233') && !delJsCode.includes('GrossisteAuth'), 'delegue.js removes all fake pharmacies, fake charts, fake stock alerts & GrossisteAuth directory');
+  assert(!/\sonclick\s*=\s*["']/i.test(delJsCode), 'delegue.js has ZERO inline onclick handlers');
+  assert(delJs.includes('supabase.auth.getSession()') && delJs.includes('PASSWORD_RECOVERY') && delJs.includes('removeChannel(') && delJs.includes("rpc('get_public_wholesalers_directory'"), 'delegue.js verifies JWT session, supports PASSWORD_RECOVERY, cleans Realtime & uses secure wholesalers RPC');
+  assert(delJs.includes('promotion_id,') && delJs.includes('isValidHttpUrl') && delJs.includes('cgu_accepted_at') && delJs.includes('PGDelegatePro.resetState'), 'delegue.js fixes promotion_id select, validates document_url, persists cgu_accepted_at & resets Pro state on logout');
+
+  // 5. js/delegue/delegate-pro.js
+  const dproJs = fs.readFileSync(path.join(ROOT, 'js/delegue/delegate-pro.js'), 'utf8');
+  const dproCode = dproJs.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*/g, '');
+  assert(!/\sonclick\s*=\s*["']/i.test(dproCode) && !dproCode.includes('LOCAL_PHARMACIES') && !dproCode.includes('PGProGeo'), 'delegate-pro.js removes inline onclick & fake pharmacy fallbacks');
+  assert(dproJs.includes('DelegateApp.getLoadedPharmacies') && dproJs.includes('resetState') && dproJs.includes('auth.getUser'), 'delegate-pro.js uses real loaded pharmacies, prioritizes auth.getUser & exposes resetState');
+
+  // 6. delegue.html
+  const delHtml = fs.readFileSync(path.join(ROOT, 'delegue.html'), 'utf8');
+  assert(!/\sonclick\s*=/i.test(delHtml), 'delegue.html has ZERO inline onclick attributes');
+  assert(delHtml.includes('integrity="sha384-sHL9NAb7lN7rfvG5lfHpm643Xkcjzp4jFvuavGOndn6pjVqS6ny56CAt3nsEVT4H"') && delHtml.includes('integrity="sha384-cxOPjt7s7Iz04uaHJceBmS+qpjv2JkIHNVcuOrM+YHwZOmJGBXI00mdUXEq65HTH"') && delHtml.includes('integrity="sha384-GFr3yTh5lJznCbZfpTtXnwboFsxqtTQoeTZCRHhE0579KrRmlCzen5AA8ohaB5ug"'), 'delegue.html locks Leaflet & Supabase with SHA-384 SRI');
+  assert(!delHtml.includes('chart.umd.min.js') && !delHtml.includes('html2pdf.bundle.min.js') && !delHtml.includes('js/data/pharmacies.js') && !delHtml.includes('js/grossiste/auth.js'), 'delegue.html lazy-loads Chart.js/html2pdf and drops unused pharmacies.js & grossiste/* scripts');
+  assert(delHtml.includes('id="reg-cgu"') && delHtml.includes('id="legal-modal"') && delHtml.includes('id="new-password-form"') && delHtml.includes('id="sheet-handle"') && delHtml.includes('aria-live="polite"'), 'delegue.html includes CNI CGU, legal modal, password recovery form, sheet-handle & accessible toast');
+
+  // 7. Runtime E2E delegue.js : rejet session localStorage non vérifiée, zéro adminEnter, switch onglets Auth
+  const makeEl16 = (id, initCls = []) => {
+    const cls = new Set(initCls);
+    const evs = {};
+    const attrs = {};
+    return {
+      id,
+      style: {},
+      dataset: {},
+      textContent: '',
+      innerHTML: '',
+      value: '',
+      getAttribute(k) { return attrs[k] || null; },
+      setAttribute(k, v) { attrs[k] = String(v); },
+      classList: {
+        add(c) { cls.add(c); },
+        remove(c) { cls.delete(c); },
+        contains(c) { return cls.has(c); },
+        toggle(c, f) { if (f === undefined) { if (cls.has(c)) cls.delete(c); else cls.add(c); } else if (f) cls.add(c); else cls.delete(c); }
+      },
+      addEventListener(e, fn) { (evs[e] = evs[e] || []).push(fn); },
+      click() { (evs.click || []).forEach((fn) => fn({ preventDefault() {} })); },
+      querySelector() { return null; },
+      querySelectorAll() { return []; },
+      appendChild() {}
+    };
+  };
+  const delEls = {
+    'login-screen': makeEl16('login-screen', ['pa-screen']),
+    'dashboard': makeEl16('dashboard', ['hidden']),
+    'login-form': makeEl16('login-form'),
+    'register-form': makeEl16('register-form', ['hidden']),
+    'reset-form': makeEl16('reset-form', ['hidden']),
+    'new-password-form': makeEl16('new-password-form', ['hidden']),
+    'toast': makeEl16('toast'),
+    'toast-message': makeEl16('toast-message')
+  };
+  const delTabLogin = makeEl16('del-tab-login', ['active']);
+  delTabLogin.setAttribute('data-del-tab', 'login');
+  const delTabReg = makeEl16('del-tab-reg');
+  delTabReg.setAttribute('data-del-tab', 'register');
+  const delCtx = makeSandbox({
+    supabase: {
+      auth: {
+        getSession: async () => ({ data: { session: null }, error: null }),
+        onAuthStateChange: () => ({ data: { subscription: { unsubscribe: () => {} } } }),
+        signOut: async () => ({ error: null })
+      }
+    }
+  });
+  delCtx.localStorage.setItem('pharmagarde_delegate_session', JSON.stringify({
+    delegate: { id: 'forged_id', first_name: 'Fake', last_name: 'Admin' }, labs: ['Sanofi']
+  }));
+  delCtx.document.getElementById = (id) => delEls[id] || null;
+  delCtx.document.querySelectorAll = (sel) => (sel === '[data-del-tab]' ? [delTabLogin, delTabReg] : []);
+  vm.runInContext(delJs, delCtx);
+  delCtx.document.dispatchEvent(new delCtx.CustomEvent('DOMContentLoaded'));
+  await new Promise((r) => setTimeout(r, 20));
+  assert(delEls['dashboard'].classList.contains('hidden') && !delEls['login-screen'].classList.contains('hidden'), 'delegue.js rejects forged localStorage session without Supabase JWT');
+  assert(delCtx.localStorage.getItem('pharmagarde_delegate_session') === null, 'delegue.js clears forged localStorage session on boot');
+  assert(typeof delCtx.DelegateApp.adminEnter === 'undefined' && typeof delCtx.DelegateApp.getLoadedPharmacies === 'function', 'DelegateApp removes adminEnter and exposes getLoadedPharmacies');
+  delTabReg.click();
+  assert(!delEls['register-form'].classList.contains('hidden') && delEls['login-form'].classList.contains('hidden'), 'delegue.js switches cleanly to Inscription tab');
 }
 
 console.log('\n════════════════════════════════════════════════════════════════');

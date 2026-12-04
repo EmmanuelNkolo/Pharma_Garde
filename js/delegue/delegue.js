@@ -1,7 +1,8 @@
 /**
- * Pharma-Garde v4.0 — Delegate Dashboard Controller
- * Clean rewrite. IIFE pattern matching pharmacien.js.
- * Handles: Auth, Map, Pharmacies, Promotions, Visits, Stats, Reports.
+ * Pharma-Garde v26.0 — Delegate Dashboard Controller (Hardened)
+ * Verified Supabase JWT auth, PASSWORD_RECOVERY, full logout & Realtime cleanup,
+ * zero backdoors, zero fake data/charts/alerts/automations, 100% delegated events,
+ * lazy-loaded Chart.js / html2pdf / reports / admin-portal with SRI SHA-384.
  */
 
 (function () {
@@ -15,6 +16,7 @@
   let radiusCircle = null;
   let mapMask = null;
   let routeLayer = null;
+  let delegateRealtimeChannel = null;
   let userLat = null, userLng = null;
   let currentRadius = 5;
   let pharmaciesInRadius = [];
@@ -22,115 +24,270 @@
   let myPromotions = [];
   let allVisits = [];
   let allTargets = [];
+  let loadedWholesalers = [];
+  let loadedWholesalerCatalog = [];
+  let loadedWholesalerCampaigns = [];
+  let loadedStockAlerts = [];
   let currentPromoPeriod = 'all';
-  let currentPromoPeriodState = { type: 'all' };
-  let promoFilterControl = null;
   let currentVisitPeriod = 'all';
   let activePanel = 'pharmacies';
   let statsChart = null;
+  let chartRenderRequested = false;
+
+  // Anti-double-click locks
+  let isLoggingIn = false;
+  let isRegistering = false;
+  let isSavingPromo = false;
+  let isSendingVisit = false;
+  let isSavingSettings = false;
 
   const $ = (id) => document.getElementById(id);
-  const $q = (sel) => document.querySelector(sel);
   const $qa = (sel) => document.querySelectorAll(sel);
   const SESSION_KEY = 'pharmagarde_delegate_session';
 
+  // ── Lazy script loader (Chart.js, html2pdf, reports, admin-portal) ──
+  const loadedScripts = Object.create(null);
+  function loadScriptOnce(src, integrity) {
+    if (loadedScripts[src]) return loadedScripts[src];
+    loadedScripts[src] = new Promise((resolve, reject) => {
+      const s = document.createElement('script');
+      s.src = src;
+      if (integrity) {
+        s.integrity = integrity;
+        s.crossOrigin = 'anonymous';
+      }
+      s.onload = () => resolve(true);
+      s.onerror = (e) => { delete loadedScripts[src]; reject(e); };
+      document.head.appendChild(s);
+    });
+    return loadedScripts[src];
+  }
+
+  window.PGLoadHtml2Pdf = () => (window.html2pdf
+    ? Promise.resolve(true)
+    : loadScriptOnce(
+        'https://cdn.jsdelivr.net/npm/html2pdf.js@0.10.1/dist/html2pdf.bundle.min.js',
+        'sha384-Yv5O+t3uE3hunW8uyrbpPW3iw6/5/Y7HitWJBLgqfMoA36NogMmy+8wWZMpn3HWc'
+      ));
+
+  window.PGLoadChartJs = () => (window.Chart && window.PGCharts
+    ? Promise.resolve(true)
+    : loadScriptOnce(
+        'https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js',
+        'sha384-NrKB+u6Ts6AtkIhwPixiKTzgSKNblyhlk0Sohlgar9UHUBzai/sgnNNWWd291xqt'
+      ).then(() => loadScriptOnce('js/shared/charts.js?v=26.0')));
+
+  window.PGLoadReports = () => (window.PGReports
+    ? Promise.resolve(true)
+    : loadScriptOnce('js/shared/reports.js?v=26.0'));
+
+  function loadAdminPortalOnDemand() {
+    if (window.PGAdmin) return Promise.resolve(true);
+    if (!document.querySelector('link[href*="admin-portal.css"]')) {
+      const l = document.createElement('link');
+      l.rel = 'stylesheet';
+      l.href = 'css/admin-portal.css?v=26.0';
+      document.head.appendChild(l);
+    }
+    return loadScriptOnce('js/shared/admin-portal.js?v=26.0');
+  }
+
+  try {
+    if (sessionStorage.getItem('pharmagarde_admin_session_v13') || /[?&]admin=1\b/.test(window.location.search)) {
+      loadAdminPortalOnDemand().catch(() => {});
+    }
+  } catch (e) {}
+
+  document.addEventListener('keydown', (e) => {
+    if (e.ctrlKey && e.shiftKey && (e.key === 'A' || e.key === 'a')) {
+      loadAdminPortalOnDemand()
+        .then(() => { if (window.PGAdmin && PGAdmin.openModal) PGAdmin.openModal(); })
+        .catch(() => {});
+    }
+  });
+
   // ═══════════════════════════════════════════════════════
-  //  INITIALIZATION
+  //  INITIALIZATION (Verified JWT Session Only)
   // ═══════════════════════════════════════════════════════
-  function init() {
+  async function init() {
     bindLoginTabs();
     bindEvents();
+    bindDelegatedActions();
+    bindKeyboardAccessibility();
 
-    const saved = loadSession();
-    if (saved) {
-      currentDelegate = saved.delegate;
-      sessionLabs = saved.labs || [];
+    // Listen for Supabase PASSWORD_RECOVERY link return
+    let isRecoveryFlow = false;
+    try {
+      const hashStr = String(window.location.hash || '');
+      const searchStr = String(window.location.search || '');
+      if (/[?&]reset=true\b/i.test(searchStr) || /type=recovery/i.test(hashStr)) {
+        isRecoveryFlow = true;
+      }
+      if (typeof supabase !== 'undefined' && supabase.auth && typeof supabase.auth.onAuthStateChange === 'function') {
+        supabase.auth.onAuthStateChange((event) => {
+          if (event === 'PASSWORD_RECOVERY') {
+            showNewPasswordForm();
+          }
+        });
+      }
+    } catch (e) {}
+
+    if (isRecoveryFlow) {
+      showNewPasswordForm();
+      return;
+    }
+
+    // Verify real Supabase JWT session — never trust localStorage blindly
+    await restoreVerifiedSession();
+  }
+
+  async function restoreVerifiedSession() {
+    try {
+      if (typeof supabase === 'undefined' || !supabase.auth) {
+        clearSession();
+        return;
+      }
+      const { data: sessData, error: sessErr } = await supabase.auth.getSession();
+      const user = !sessErr && sessData && sessData.session ? sessData.session.user : null;
+      if (!user || !user.id) {
+        clearSession();
+        return;
+      }
+
+      const { data: profile, error: profErr } = await supabase
+        .from('delegates')
+        .select('*')
+        .eq('id', user.id)
+        .maybeSingle();
+
+      if (profErr || !profile) {
+        clearSession();
+        return;
+      }
+
+      let labs = [];
+      try {
+        const { data: dbLabs } = await supabase
+          .from('delegate_labs')
+          .select('lab_name')
+          .eq('delegate_id', user.id);
+        if (dbLabs && dbLabs.length > 0) {
+          labs = dbLabs.map(l => l.lab_name).filter(Boolean);
+        }
+      } catch (e) {}
+
+      currentDelegate = profile;
+      sessionLabs = labs;
+      saveSession(profile, labs);
       showDashboard();
+    } catch (e) {
+      clearSession();
     }
   }
 
-  // ── Session ────────────────────────────────────────────
+  // ── Session (ephemeral sessionStorage metadata only; auth truth = Supabase JWT) ──
   function saveSession(delegate, labs) {
     try {
-      localStorage.setItem(SESSION_KEY, JSON.stringify({
+      localStorage.removeItem(SESSION_KEY);
+      sessionStorage.setItem(SESSION_KEY, JSON.stringify({
         delegate: {
-          id: delegate.id, last_name: delegate.last_name, first_name: delegate.first_name,
-          email: delegate.email, phone: delegate.phone, pro_card_number: delegate.pro_card_number,
+          id: delegate.id,
+          last_name: delegate.last_name,
+          first_name: delegate.first_name,
+          email: delegate.email,
+          phone: delegate.phone,
+          pro_card_number: delegate.pro_card_number,
+          avatar_url: delegate.avatar_url || ''
         },
-        labs: labs || [],
+        labs: labs || []
       }));
     } catch (e) { /* silent */ }
-  }
-
-  function loadSession() {
-    try {
-      const saved = localStorage.getItem(SESSION_KEY);
-      return saved ? JSON.parse(saved) : null;
-    } catch (e) { return null; }
   }
 
   function clearSession() {
     try {
       sessionStorage.removeItem(SESSION_KEY);
       localStorage.removeItem(SESSION_KEY);
+      localStorage.removeItem('pharmagarde_stock_alerts_cache');
     } catch (e) { /* silent */ }
   }
 
   // ═══════════════════════════════════════════════════════
-  //  LOGIN TABS
+  //  LOGIN / REGISTER / RESET / NEW PASSWORD TABS
   // ═══════════════════════════════════════════════════════
+  function showAuthCard(targetId, tabKey) {
+    const ids = ['login-form', 'register-form', 'reset-form', 'new-password-form'];
+    ids.forEach((id) => {
+      const f = $(id);
+      if (!f) return;
+      const isTarget = id === targetId;
+      f.classList.toggle('hidden', !isTarget);
+      f.style.display = isTarget ? '' : 'none';
+    });
+    $qa('[data-del-tab]').forEach((t) => {
+      const active = t.getAttribute('data-del-tab') === tabKey;
+      t.classList.toggle('active', active);
+      t.setAttribute('aria-selected', active ? 'true' : 'false');
+    });
+  }
+
+  function showNewPasswordForm() {
+    const dash = $('dashboard');
+    if (dash) {
+      dash.classList.add('hidden');
+      dash.style.display = 'none';
+    }
+    const ls = $('login-screen');
+    if (ls) {
+      ls.style.display = '';
+      ls.classList.remove('hidden');
+    }
+    showAuthCard('new-password-form', 'login');
+  }
+
   function bindLoginTabs() {
-    const btnShowRegister = document.getElementById('btn-show-register');
-    const btnShowLogin = document.getElementById('btn-show-login');
-    const btnShowReset = document.getElementById('btn-show-reset');
-    const btnBackLoginReset = document.getElementById('btn-back-login-reset');
-    const loginForm = document.getElementById('login-form');
-    const registerForm = document.getElementById('register-form');
-    const resetForm = document.getElementById('reset-form');
-
-    const showOnly = (target, tabKey) => {
-      [loginForm, registerForm, resetForm].forEach(f => {
-        if (f) {
-          const isTarget = f === target;
-          f.classList.toggle('hidden', !isTarget);
-          f.style.display = isTarget ? '' : 'none';
-        }
-      });
-      document.querySelectorAll('[data-del-tab]').forEach(t => {
-        t.classList.toggle('active', t.getAttribute('data-del-tab') === tabKey);
-      });
-    };
-
-    document.querySelectorAll('[data-del-tab]').forEach(t => {
+    $qa('[data-del-tab]').forEach((t) => {
       t.addEventListener('click', (e) => {
         e.preventDefault();
         const k = t.getAttribute('data-del-tab');
-        showOnly(k === 'register' ? registerForm : loginForm, k);
+        showAuthCard(k === 'register' ? 'register-form' : 'login-form', k);
       });
     });
 
-    if (btnShowRegister && loginForm && registerForm) {
-      btnShowRegister.addEventListener('click', () => showOnly(registerForm, 'register'));
-    }
-    if (btnShowLogin && loginForm && registerForm) {
-      btnShowLogin.addEventListener('click', () => showOnly(loginForm, 'login'));
-    }
-    if (btnShowReset && resetForm) {
-      btnShowReset.addEventListener('click', () => showOnly(resetForm, 'login'));
-    }
-    if (btnBackLoginReset && loginForm) {
-      btnBackLoginReset.addEventListener('click', () => showOnly(loginForm, 'login'));
-    }
+    bindClick('btn-show-register', () => showAuthCard('register-form', 'register'));
+    bindClick('btn-show-login', () => showAuthCard('login-form', 'login'));
+    bindClick('btn-show-reset', () => showAuthCard('reset-form', 'login'));
+    bindClick('btn-back-login-reset', () => showAuthCard('login-form', 'login'));
+    bindClick('btn-back-login-newpwd', () => showAuthCard('login-form', 'login'));
   }
 
   // ═══════════════════════════════════════════════════════
   //  EVENT BINDINGS
   // ═══════════════════════════════════════════════════════
   function bindEvents() {
-    // Auth
-    bindClick('btn-login', handleLogin);
-    bindClick('btn-register', handleRegister);
-    bindClick('btn-reset-password', handlePasswordReset);
+    // Forms (Enter key submission + button clicks)
+    const loginForm = $('login-form');
+    if (loginForm) {
+      loginForm.addEventListener('submit', (e) => { e.preventDefault(); handleLogin(); });
+    }
+    const registerForm = $('register-form');
+    if (registerForm) {
+      registerForm.addEventListener('submit', (e) => { e.preventDefault(); handleRegister(); });
+    }
+    const resetForm = $('reset-form');
+    if (resetForm) {
+      resetForm.addEventListener('submit', (e) => { e.preventDefault(); handlePasswordReset(); });
+    }
+    const newPwdForm = $('new-password-form');
+    if (newPwdForm) {
+      newPwdForm.addEventListener('submit', (e) => { e.preventDefault(); handleUpdatePassword(); });
+    }
+
+    // Fallback click bindings if button type != submit or triggered programmatically
+    bindClick('btn-login', (e) => { if (e && e.target.type !== 'submit') handleLogin(); });
+    bindClick('btn-register', (e) => { if (e && e.target.type !== 'submit') handleRegister(); });
+    bindClick('btn-reset-password', (e) => { if (e && e.target.type !== 'submit') handlePasswordReset(); });
+    bindClick('btn-save-new-pwd', (e) => { if (e && e.target.type !== 'submit') handleUpdatePassword(); });
     bindClick('btn-logout', handleLogout);
 
     // Add lab button
@@ -140,7 +297,7 @@
     });
 
     // Password show/hide toggle
-    $qa('[data-toggle-pwd]').forEach(btn => {
+    $qa('[data-toggle-pwd]').forEach((btn) => {
       btn.addEventListener('click', (e) => {
         e.preventDefault();
         const input = document.getElementById(btn.getAttribute('data-toggle-pwd'));
@@ -148,6 +305,7 @@
         const show = input.type === 'password';
         input.type = show ? 'text' : 'password';
         btn.textContent = show ? '🙈' : '👁';
+        btn.setAttribute('aria-label', show ? 'Masquer le mot de passe' : 'Afficher le mot de passe');
       });
     });
 
@@ -176,25 +334,50 @@
       });
     }
 
-    // GPS
+    // GPS & skip location modal
     bindClick('btn-gps', handleGPS);
+    bindClick('btn-gps-skip', () => {
+      const locModal = $('location-modal');
+      if (locModal) locModal.classList.remove('active');
+      showToast('📍 Position par défaut : Douala. Vous pouvez activer le GPS à tout moment.', 'info');
+    });
 
     // Radius pills
-    $qa('.radius-pill').forEach(pill => {
+    $qa('.radius-pill').forEach((pill) => {
       pill.addEventListener('click', () => {
-        $qa('.radius-pill').forEach(p => p.classList.remove('active'));
+        $qa('.radius-pill').forEach((p) => {
+          p.classList.remove('active');
+          p.setAttribute('aria-pressed', 'false');
+        });
         pill.classList.add('active');
-        currentRadius = parseInt(pill.dataset.radius);
+        pill.setAttribute('aria-pressed', 'true');
+        currentRadius = parseInt(pill.dataset.radius, 10) || 5;
         filterPharmaciesByRadius();
       });
     });
 
-    // Bottom sheet action buttons
+    // Bottom sheet tabs
     bindClick('btn-promotions', () => switchPanel('promotions'));
     bindClick('btn-pharmacies', () => switchPanel('pharmacies'));
     bindClick('btn-wholesalers', () => switchPanel('wholesalers'));
     bindClick('btn-stats', () => switchPanel('stats'));
     bindClick('btn-alerts', () => switchPanel('alerts'));
+
+    // Outils Pro Délégué (Tournée TSP, Rapports Visites, Échantillons)
+    bindClick('btn-open-delegate-pro', () => {
+      if (window.PGDelegatePro && typeof window.PGDelegatePro.openProModal === 'function') {
+        window.PGDelegatePro.openProModal('tour');
+      } else {
+        showToast('Module Outils Pro indisponible.', 'error');
+      }
+    });
+
+    // Share app button in Settings
+    bindClick('btn-share-app', () => {
+      if (window.PharmaShare && typeof window.PharmaShare.openModal === 'function') {
+        window.PharmaShare.openModal('share');
+      }
+    });
 
     // Reports & Subscription buttons
     bindClick('btn-download-report', exportDelegateStatsPDF);
@@ -205,20 +388,12 @@
       }
     });
 
-    // Recenter
+    // Map controls
     bindClick('btn-recenter', () => {
       if (delegateMap && userLat && userLng) delegateMap.setView([userLat, userLng], 14);
     });
-
-    // Zoom buttons
-    bindClick('btn-zoom-in', () => {
-      if (delegateMap) delegateMap.zoomIn();
-    });
-    bindClick('btn-zoom-out', () => {
-      if (delegateMap) delegateMap.zoomOut();
-    });
-
-    // Fullscreen
+    bindClick('btn-zoom-in', () => { if (delegateMap) delegateMap.zoomIn(); });
+    bindClick('btn-zoom-out', () => { if (delegateMap) delegateMap.zoomOut(); });
     bindClick('btn-fullscreen', () => {
       if (!document.fullscreenElement) {
         document.documentElement.requestFullscreen().catch(() => {});
@@ -227,36 +402,15 @@
       }
     });
 
-    // Promotions (avec vérification Paywall / Abonnement Pro)
-    const openNewPromoModal = () => {
-      const doOpen = () => {
-        populateLabSelect('promo-lab');
-        const sc = $('promo-specific-container');
-        const bc = $('promo-buttons-container');
-        if (sc) sc.style.display = 'none';
-        if (bc) bc.style.display = 'flex';
-        $('new-promo-modal').classList.add('active');
-      };
-      if (window.PGSubscription) {
-        window.PGSubscription.enforcePaywall(currentDelegate, 'delegate', 'la diffusion de promotions médicales aux officines', doOpen);
-      } else {
-        doOpen();
-      }
-    };
+    // New promotion modal
     bindClick('btn-new-promo', openNewPromoModal);
     bindClick('btn-new-promo-tab', openNewPromoModal);
 
-    bindClick('btn-cancel-promo', () => {
-      $('new-promo-modal').classList.remove('active');
-      const sc = $('promo-specific-container');
-      const bc = $('promo-buttons-container');
-      if (sc) sc.style.display = 'none';
-      if (bc) bc.style.display = 'flex';
-    });
+    bindClick('btn-cancel-promo', closeNewPromoModal);
     bindClick('btn-save-promo-all', () => handleSavePromotion('all'));
     bindClick('btn-save-promo-specific', () => {
       if (!pharmaciesInRadius || pharmaciesInRadius.length === 0) {
-        return showToast('Aucune pharmacie dans le rayon. Detectez votre position d\'abord.', 'error');
+        return showToast('Aucune pharmacie dans le rayon. Détectez votre position ou élargissez le rayon.', 'error');
       }
       const bc = $('promo-buttons-container');
       const sc = $('promo-specific-container');
@@ -265,7 +419,7 @@
       const sel = $('promo-specific-pharmacy');
       if (sel) {
         sel.innerHTML = '<option value="">-- Choisir une pharmacie --</option>' +
-          pharmaciesInRadius.map(p => '<option value="' + p.id + '">' + escapeHtml(p.name) + ' (' + haversine(userLat, userLng, p.lat, p.lng).toFixed(1) + ' km)</option>').join('');
+          pharmaciesInRadius.map(p => '<option value="' + escapeHtml(p.id) + '">' + escapeHtml(p.name) + ' (' + haversine(userLat, userLng, p.lat, p.lng).toFixed(1) + ' km)</option>').join('');
       }
     });
     bindClick('btn-cancel-specific', () => {
@@ -277,9 +431,9 @@
     bindClick('btn-save-promo-specific-confirm', () => handleSavePromotion('specific'));
 
     // Period filters for promotions
-    $qa('#promo-period-filters .period-pill').forEach(pill => {
+    $qa('#promo-period-filters .period-pill').forEach((pill) => {
       pill.addEventListener('click', () => {
-        $qa('#promo-period-filters .period-pill').forEach(p => p.classList.remove('active'));
+        $qa('#promo-period-filters .period-pill').forEach((p) => p.classList.remove('active'));
         pill.classList.add('active');
         currentPromoPeriod = pill.dataset.period || 'all';
         renderPromotionsList();
@@ -287,9 +441,9 @@
     });
 
     // Period filters for visits
-    $qa('#visit-period-filters .period-pill').forEach(pill => {
+    $qa('#visit-period-filters .period-pill').forEach((pill) => {
       pill.addEventListener('click', () => {
-        $qa('#visit-period-filters .period-pill').forEach(p => p.classList.remove('active'));
+        $qa('#visit-period-filters .period-pill').forEach((p) => p.classList.remove('active'));
         pill.classList.add('active');
         currentVisitPeriod = pill.dataset.period || 'all';
         renderVisitHistory();
@@ -308,27 +462,49 @@
     bindClick('btn-close-modal-response', () => closeKpiModal('response'));
     bindClick('btn-close-modal-pending', () => closeKpiModal('pending'));
 
-    // Backdrop click closes any modal
-    $qa('.modal-overlay').forEach(modal => {
+    // Backdrop click closes any modal (except location modal while user hasn't dismissed it)
+    $qa('.modal-overlay').forEach((modal) => {
       modal.addEventListener('click', (e) => {
         if (e.target === modal) modal.classList.remove('active');
       });
     });
 
-    // Visit modal
-    bindClick('btn-cancel-visit', () => $('visit-modal').classList.remove('active'));
+    // Visit modal (BOTH X button and secondary Cancel button)
+    bindClick('btn-cancel-visit', () => { const m = $('visit-modal'); if (m) m.classList.remove('active'); });
+    bindClick('btn-cancel-visit-2', () => { const m = $('visit-modal'); if (m) m.classList.remove('active'); });
     bindClick('btn-send-visit', handleSendVisit);
+    bindClick('btn-open-calendar', () => {
+      const dateInput = $('visit-date-only');
+      if (!dateInput) return;
+      if (typeof dateInput.showPicker === 'function') {
+        try { dateInput.showPicker(); } catch (e) { dateInput.focus(); }
+      } else {
+        dateInput.focus();
+      }
+    });
 
-    // Send promo modal
-    bindClick('btn-cancel-send-promo', () => $('send-promo-modal').classList.remove('active'));
+    // Send promo modal (BOTH X button and secondary Cancel button)
+    bindClick('btn-cancel-send-promo', () => { const m = $('send-promo-modal'); if (m) m.classList.remove('active'); });
+    bindClick('btn-cancel-send-promo-2', () => { const m = $('send-promo-modal'); if (m) m.classList.remove('active'); });
     bindClick('btn-confirm-send-promo', handleConfirmSendPromo);
 
-    // Delete account
-    bindClick('btn-delete-account', () => { $('delete-modal').style.display = 'flex'; });
-    bindClick('delete-cancel', () => { $('delete-modal').style.display = 'none'; });
+    // Delete account modal (classList.active consistent with all other modals)
+    bindClick('btn-delete-account', () => { const m = $('delete-modal'); if (m) m.classList.add('active'); });
+    bindClick('delete-cancel', () => { const m = $('delete-modal'); if (m) m.classList.remove('active'); });
     bindClick('delete-confirm', handleDeleteAccount);
 
-    // Settings
+    // Legal / CGU modal
+    bindClick('btn-open-legal', (e) => {
+      if (e) e.preventDefault();
+      const m = $('legal-modal');
+      if (m) m.classList.add('active');
+    });
+    bindClick('btn-close-legal', () => {
+      const m = $('legal-modal');
+      if (m) m.classList.remove('active');
+    });
+
+    // Settings panel
     bindClick('settings-open', () => {
       if (!currentDelegate) return;
       const s = (id, val) => { const el = $(id); if (el) el.value = val || ''; };
@@ -338,39 +514,256 @@
       s('settings-phone', currentDelegate.phone);
       const labsDiv = $('settings-labs');
       if (labsDiv) labsDiv.textContent = (sessionLabs && sessionLabs.length > 0) ? sessionLabs.join(', ') : 'Aucun';
+      updateDelegateProfileUI();
       const panel = $('settings-panel');
       if (panel) {
         panel.style.display = 'block';
         panel.classList.add('open');
       }
     });
-    bindClick('settings-close', () => {
-      const panel = $('settings-panel');
-      if (panel) {
-        panel.style.display = 'none';
-        panel.classList.remove('open');
-      }
-    });
+    bindClick('settings-close', closeSettingsPanel);
     bindClick('settings-save', handleSaveSettings);
-    // Profile & Avatar events (WhatsApp style)
+
+    // Profile & Avatar events
     bindClick('btn-delegate-avatar', handleAvatarCamera);
     bindClick('btn-cam-avatar', handleAvatarCamera);
     bindClick('btn-gallery-avatar', handleAvatarGallery);
     bindClick('btn-remove-avatar', handleAvatarRemove);
-    bindClick('btn-edit-delegate-profile', () => { $('settings-open')?.click(); });
-    bindClick('header-profile-btn', () => { $('settings-open')?.click(); });
-
-
-    // Download / Generate report (déjà lié à exportDelegateStatsPDF / exportDelegateStatsCSV plus haut)
-    bindClick('btn-generate-report', exportDelegateStatsPDF);
-
-    // Nav buttons
-    bindClick('nav-home', () => { window.location.href = 'index.html'; });
-    bindClick('nav-back', () => { window.history.back(); });
-    bindClick('nav-forward', () => { window.history.forward(); });
 
     // Bottom sheet drag
     initBottomSheetDrag();
+  }
+
+  function closeSettingsPanel() {
+    const panel = $('settings-panel');
+    if (panel) {
+      panel.style.display = 'none';
+      panel.classList.remove('open');
+    }
+  }
+
+  function openNewPromoModal() {
+    const doOpen = () => {
+      populateLabSelect('promo-lab');
+      const sc = $('promo-specific-container');
+      const bc = $('promo-buttons-container');
+      if (sc) sc.style.display = 'none';
+      if (bc) bc.style.display = 'flex';
+      const modal = $('new-promo-modal');
+      if (modal) modal.classList.add('active');
+    };
+    if (window.PGSubscription) {
+      window.PGSubscription.enforcePaywall(currentDelegate, 'delegate', 'la diffusion de promotions médicales aux officines', doOpen);
+    } else {
+      doOpen();
+    }
+  }
+
+  function closeNewPromoModal() {
+    const modal = $('new-promo-modal');
+    if (modal) modal.classList.remove('active');
+    const sc = $('promo-specific-container');
+    const bc = $('promo-buttons-container');
+    if (sc) sc.style.display = 'none';
+    if (bc) bc.style.display = 'flex';
+  }
+
+  function bindKeyboardAccessibility() {
+    document.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape') return;
+      $qa('.modal-overlay.active').forEach((m) => m.classList.remove('active'));
+      closeSettingsPanel();
+    });
+  }
+
+  // ── 100% Delegated Event Handling (ZERO inline onclick) ──
+  function bindDelegatedActions() {
+    document.addEventListener('click', (e) => {
+      const actionEl = e.target && e.target.closest ? e.target.closest('[data-del-action]') : null;
+      if (!actionEl) return;
+
+      const action = actionEl.getAttribute('data-del-action');
+      const id = actionEl.getAttribute('data-id') || '';
+
+      if (action === 'open-send-promo') {
+        e.stopPropagation();
+        const p = findPharmacyById(id);
+        if (p) openSendPromo(p.id, p.name);
+        return;
+      }
+
+      if (action === 'open-visit') {
+        e.stopPropagation();
+        const p = findPharmacyById(id);
+        if (p) openVisitRequest(p.id, p.name);
+        return;
+      }
+
+      if (action === 'call-phone') {
+        e.stopPropagation();
+        const p = findPharmacyById(id);
+        const digits = sanitizePhoneDigits(p && p.phone);
+        if (digits) window.location.href = 'tel:+237' + digits;
+        return;
+      }
+
+      if (action === 'open-whatsapp') {
+        e.stopPropagation();
+        const p = findPharmacyById(id);
+        const digits = sanitizePhoneDigits((p && (p.whatsapp || p.phone)) || '');
+        if (digits) window.open('https://wa.me/237' + digits, '_blank', 'noopener,noreferrer');
+        return;
+      }
+
+      if (action === 'get-route') {
+        e.stopPropagation();
+        const p = findPharmacyById(id);
+        if (p && Number.isFinite(Number(p.lat)) && Number.isFinite(Number(p.lng))) {
+          getRoute(Number(p.lat), Number(p.lng), p.name);
+        }
+        return;
+      }
+
+      if (action === 'open-actor-pharmacy') {
+        e.stopPropagation();
+        const p = findPharmacyById(id);
+        if (p && window.PGProGeo && typeof window.PGProGeo.openActorModal === 'function') {
+          window.PGProGeo.openActorModal('pharmacy', {
+            id: p.id,
+            name: p.name,
+            city: p.city || 'Douala',
+            quarter: p.quarter || '',
+            address: p.address || (p.quarter ? `${p.quarter}, ${p.city || ''}` : p.city || ''),
+            phone: p.phone || '',
+            whatsapp: p.whatsapp || p.phone || '',
+            hours: p.hours || '',
+            status: resolvePharmacyState(p).status,
+            lat: Number(p.lat),
+            lng: Number(p.lng)
+          });
+        }
+        return;
+      }
+
+      if (action === 'open-detail') {
+        if (id) openPharmacyDetail(id);
+        return;
+      }
+
+      if (action === 'open-actor-wholesaler') {
+        e.stopPropagation();
+        const ws = loadedWholesalers.find(w => String(w.id) === String(id));
+        if (ws && window.PGProGeo && typeof window.PGProGeo.openActorModal === 'function') {
+          window.PGProGeo.openActorModal('wholesaler', {
+            id: ws.id,
+            name: ws.company_name,
+            company_name: ws.company_name,
+            wholesaler_code: ws.wholesaler_code || '',
+            license_number: ws.license_number || '',
+            city: ws.city || 'Douala',
+            quarter: ws.quarter || '',
+            address: ws.address || ws.city || '',
+            phone: ws.phone || '',
+            whatsapp: ws.whatsapp || ws.phone || '',
+            opening_hours: ws.opening_hours || '',
+            delivery_zones: ws.delivery_zones || [],
+            lat: Number(ws.lat),
+            lng: Number(ws.lng)
+          });
+        }
+        return;
+      }
+
+      if (action === 'open-alert-actor') {
+        e.stopPropagation();
+        const idx = parseInt(actionEl.getAttribute('data-alert-idx') || '-1', 10);
+        const alertItem = loadedStockAlerts[idx];
+        if (!alertItem || !window.PGProGeo) return;
+        const ph = alertItem.pharmacy || findPharmacyById(alertItem.pharmacy_id) || {};
+        window.PGProGeo.openActorModal('pharmacy', {
+          id: ph.id || alertItem.pharmacy_id || '',
+          name: ph.name || alertItem.pharmacy_name || 'Pharmacie',
+          city: ph.city || 'Douala',
+          quarter: ph.quarter || '',
+          address: ph.address || '',
+          phone: ph.phone || '',
+          whatsapp: ph.phone || '',
+          lat: Number(ph.lat || alertItem.pharmacy_lat || userLat || 4.0511),
+          lng: Number(ph.lng || alertItem.pharmacy_lng || userLng || 9.7085)
+        });
+        return;
+      }
+
+      if (action === 'open-alert-visit') {
+        e.stopPropagation();
+        const idx = parseInt(actionEl.getAttribute('data-alert-idx') || '-1', 10);
+        const alertItem = loadedStockAlerts[idx];
+        if (!alertItem) return;
+        const phId = (alertItem.pharmacy && alertItem.pharmacy.id) || alertItem.pharmacy_id;
+        const phName = (alertItem.pharmacy && alertItem.pharmacy.name) || alertItem.pharmacy_name || 'Pharmacie';
+        if (!phId) {
+          showToast('Impossible de planifier : identifiant officine manquant.', 'error');
+          return;
+        }
+        openVisitRequest(phId, phName);
+        return;
+      }
+
+      if (action === 'new-promo') {
+        e.stopPropagation();
+        openNewPromoModal();
+        return;
+      }
+
+      if (action === 'clear-route') {
+        e.stopPropagation();
+        clearRoute();
+        return;
+      }
+
+      if (action === 'open-legal') {
+        e.preventDefault();
+        const m = $('legal-modal');
+        if (m) m.classList.add('active');
+        return;
+      }
+    });
+  }
+
+  function findPharmacyById(id) {
+    if (!id) return null;
+    return allPharmacies.find(item => String(item.id) === String(id)) ||
+      pharmaciesInRadius.find(item => String(item.id) === String(id)) ||
+      null;
+  }
+
+  function resolvePharmacyState(p) {
+    const isGuard = Boolean(p && (p.is_on_duty || p.status === 'guard'));
+    const isOpen = Boolean(p && (isGuard || p.is_open || p.status === 'open'));
+    const status = isGuard ? 'guard' : (isOpen ? 'open' : 'closed');
+    return { isGuard, isOpen, status };
+  }
+
+  function sanitizePhoneDigits(raw) {
+    let d = String(raw || '').replace(/\D/g, '');
+    if (d.startsWith('00237')) d = d.slice(5);
+    else if (d.startsWith('237') && d.length > 9) d = d.slice(3);
+    return d.slice(0, 9);
+  }
+
+  function sanitizeTelHref(raw) {
+    return String(raw || '').replace(/[^\d+]/g, '');
+  }
+
+  function isValidHttpUrl(url) {
+    return /^https?:\/\/[^\s]+$/i.test(String(url || '').trim());
+  }
+
+  function isValidAvatarUrl(url) {
+    if (!url) return true;
+    const s = String(url).trim();
+    if (s.length > 420000) return false;
+    return /^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/i.test(s) || /^https?:\/\/[^\s]+$/i.test(s);
   }
 
   function bindClick(id, handler) {
@@ -378,34 +771,36 @@
     if (el) el.addEventListener('click', handler);
   }
 
-
   // ═══════════════════════════════════════════════════════
-  //  DELEGATE PROFILE & AVATAR (WhatsApp Style)
+  //  DELEGATE PROFILE & AVATAR
   // ═══════════════════════════════════════════════════════
   function getDelegateAvatar() {
     if (!currentDelegate) return '';
-    return currentDelegate.avatar_url || localStorage.getItem('pharmagarde_delegate_avatar_' + currentDelegate.id) || '';
+    const url = currentDelegate.avatar_url || '';
+    return isValidAvatarUrl(url) ? url : '';
   }
 
   async function saveDelegateAvatar(dataUrl) {
     if (!currentDelegate) return;
+    if (dataUrl && !isValidAvatarUrl(dataUrl)) {
+      showToast('❌ Format ou taille de photo invalide (PNG/JPEG/WebP, max 400 Ko).', 'error');
+      return;
+    }
+
     try {
-      if (dataUrl) {
-        localStorage.setItem('pharmagarde_delegate_avatar_' + currentDelegate.id, dataUrl);
-      } else {
-        localStorage.removeItem('pharmagarde_delegate_avatar_' + currentDelegate.id);
-      }
+      const { error } = await supabase
+        .from('delegates')
+        .update({ avatar_url: dataUrl || null })
+        .eq('id', currentDelegate.id);
+      if (error) throw error;
+
       currentDelegate.avatar_url = dataUrl || '';
       saveSession(currentDelegate, sessionLabs);
-
-      if (typeof supabase !== 'undefined' && supabase.from) {
-        await supabase.from('delegates').update({ avatar_url: dataUrl || null }).eq('id', currentDelegate.id);
-      }
       updateDelegateProfileUI();
       showToast(dataUrl ? '✅ Photo de profil mise à jour !' : 'Photo de profil supprimée.', 'success');
     } catch (e) {
-      updateDelegateProfileUI();
-      showToast('Photo enregistrée localement', 'info');
+      console.error('Avatar update error:', e);
+      showToast('❌ Impossible d\'enregistrer la photo sur le serveur : ' + (e.message || 'erreur réseau'), 'error');
     }
   }
 
@@ -413,10 +808,7 @@
     if (!currentDelegate) return;
     const avatar = getDelegateAvatar();
     const fullName = `${currentDelegate.first_name || ''} ${currentDelegate.last_name || ''}`.trim() || 'Mon Profil';
-    const cardNum = currentDelegate.pro_card_number || 'DP-2023';
-    const phone = currentDelegate.phone || '';
 
-    // Header Widget
     const headSlot = $('header-avatar-slot');
     if (headSlot && typeof PGConnect !== 'undefined') {
       headSlot.innerHTML = PGConnect.avatarHtml({ url: avatar, name: fullName, size: 30, variant: 'delegate' });
@@ -424,27 +816,6 @@
     const headName = $('header-delegate-name');
     if (headName) headName.textContent = fullName;
 
-    // Sidebar Card
-    const sideSlot = $('delegate-avatar-slot');
-    if (sideSlot && typeof PGConnect !== 'undefined') {
-      sideSlot.innerHTML = PGConnect.avatarHtml({ url: avatar, name: fullName, size: 58, variant: 'delegate' });
-    }
-    const sideName = $('delegate-card-name');
-    if (sideName) sideName.textContent = fullName;
-
-    const sideMeta = $('delegate-card-meta');
-    if (sideMeta) sideMeta.textContent = `N° ${cardNum}` + (phone ? ` • 📞 ${phone}` : '');
-
-    const sideLabs = $('delegate-card-labs');
-    if (sideLabs) {
-      if (sessionLabs && sessionLabs.length > 0) {
-        sideLabs.innerHTML = sessionLabs.slice(0, 3).map(l => `<span class="pg-chip pg-chip--gold">🏭 ${escapeHtml(l)}</span>`).join('');
-      } else {
-        sideLabs.innerHTML = '<span class="pg-chip pg-chip--gray">Aucun laboratoire associé</span>';
-      }
-    }
-
-    // Settings Modal Slots
     const setSlot = $('settings-avatar-slot');
     if (setSlot && typeof PGConnect !== 'undefined') {
       setSlot.innerHTML = PGConnect.avatarHtml({ url: avatar, name: fullName, size: 84, variant: 'delegate' });
@@ -485,14 +856,16 @@
     input.type = 'text';
     input.className = 'form-input lab-input';
     input.placeholder = 'Ex: Axcel, Sanofi, Novartis...';
+    input.setAttribute('aria-label', 'Nom du laboratoire');
     input.style.flex = '1';
     input.value = value;
 
     const btnRemove = document.createElement('button');
     btnRemove.type = 'button';
     btnRemove.className = 'btn-remove-lab';
-    btnRemove.innerHTML = '✕';
+    btnRemove.textContent = '✕';
     btnRemove.title = 'Supprimer ce laboratoire';
+    btnRemove.setAttribute('aria-label', 'Supprimer ce laboratoire');
     btnRemove.addEventListener('click', () => row.remove());
 
     row.appendChild(input);
@@ -514,15 +887,11 @@
   function updatePasswordStrength() {
     const p = ($('reg-password') || {}).value || '';
     const c = passwordChecks(p);
-    $qa('#pwd-rules li').forEach(li => {
+    $qa('#pwd-rules li').forEach((li) => {
       const rule = li.dataset.rule;
-      if (rule && c[rule]) {
-        li.classList.add('ok');
-      } else {
-        li.classList.remove('ok');
-      }
+      li.classList.toggle('ok', Boolean(rule && c[rule]));
     });
-    let score = Object.values(c).filter(Boolean).length + (p.length >= 12 ? 1 : 0);
+    const score = Object.values(c).filter(Boolean).length + (p.length >= 12 ? 1 : 0);
     const bar = $('pwd-strength-bar');
     if (!bar) return;
     const pct = Math.min(100, Math.round((score / 5) * 100));
@@ -545,28 +914,38 @@
   //  AUTHENTICATION
   // ═══════════════════════════════════════════════════════
   async function handleLogin() {
+    if (isLoggingIn) return;
     const email = ($('login-email') || {}).value?.trim().toLowerCase();
     const password = ($('login-password') || {}).value;
 
     if (!email || !password) return showToast('Veuillez remplir email et mot de passe.', 'error');
 
     const btn = $('btn-login');
-    btn.disabled = true; btn.textContent = 'Connexion...';
+    isLoggingIn = true;
+    if (btn) { btn.disabled = true; btn.textContent = 'Connexion...'; }
 
     try {
       const { data, error } = await supabase.auth.signInWithPassword({ email, password });
       if (error) throw error;
 
       const { data: profile, error: profileError } = await supabase
-        .from('delegates').select('*').eq('id', data.user.id).single();
-      if (profileError || !profile) throw new Error('Profil délégué non trouvé. Veuillez vous inscrire.');
+        .from('delegates')
+        .select('*')
+        .eq('id', data.user.id)
+        .maybeSingle();
+      if (profileError || !profile) {
+        await supabase.auth.signOut().catch(() => {});
+        throw new Error('Profil délégué non trouvé. Veuillez vous inscrire dans l\'onglet Inscription.');
+      }
 
-      // Load delegate labs from database
       let labs = [];
       try {
-        const { data: dbLabs } = await supabase.from('delegate_labs').select('lab_name').eq('delegate_id', data.user.id);
+        const { data: dbLabs } = await supabase
+          .from('delegate_labs')
+          .select('lab_name')
+          .eq('delegate_id', data.user.id);
         if (dbLabs && dbLabs.length > 0) {
-          labs = dbLabs.map(l => l.lab_name);
+          labs = dbLabs.map(l => l.lab_name).filter(Boolean);
         }
       } catch (e) {
         console.warn('Could not fetch delegate labs:', e);
@@ -576,56 +955,60 @@
       sessionLabs = labs;
       saveSession(profile, labs);
 
+      const pwdInput = $('login-password');
+      if (pwdInput) pwdInput.value = '';
+
       showDashboard();
       showToast(`✅ Bienvenue, ${profile.first_name} ${profile.last_name} !`, 'success');
     } catch (err) {
       console.error('Login error:', err);
       showToast('❌ ' + (err.message || 'Erreur de connexion'), 'error');
     } finally {
-      btn.disabled = false; btn.textContent = 'Connexion';
+      isLoggingIn = false;
+      if (btn) { btn.disabled = false; btn.textContent = 'Connexion'; }
     }
   }
 
   async function handleRegister() {
+    if (isRegistering) return;
     const nom = ($('reg-lastname') || {}).value?.trim();
     const prenom = ($('reg-firstname') || {}).value?.trim();
     const proCard = ($('reg-procard') || {}).value?.trim();
     const cni = ($('reg-cni') || {}).value?.trim();
-    let phone = ($('reg-phone') || {}).value?.trim().replace(/\D/g, '');
-    if (phone.startsWith('00237')) phone = phone.slice(5);
-    else if (phone.startsWith('237') && phone.length > 9) phone = phone.slice(3);
+    const phone = sanitizePhoneDigits(($('reg-phone') || {}).value || '');
     const email = ($('reg-email') || {}).value?.trim().toLowerCase();
     const password = ($('reg-password') || {}).value || '';
     const confirmPassword = ($('reg-password-confirm') || {}).value || '';
+    const cguChecked = Boolean(($('reg-cgu') || {}).checked);
 
-    // Collect labs from registration form
     const labInputs = document.querySelectorAll('.lab-input');
     const labs = Array.from(labInputs).map(i => i.value.trim()).filter(Boolean);
 
     if (!nom || !prenom || !proCard || !cni || !phone || !email) {
       return showToast('Veuillez remplir tous les champs obligatoires (*).', 'error');
     }
-
+    if (!/^[26]\d{8}$/.test(phone)) {
+      return showToast('Numéro de téléphone camerounais invalide (9 chiffres commençant par 6 ou 2).', 'error');
+    }
     if (labs.length === 0) {
       return showToast('Veuillez renseigner au moins un laboratoire d\'attache.', 'error');
     }
 
-    // Validation précise du mot de passe
-    if (password.length < 8) {
-      return showToast('Le mot de passe doit comporter au moins 8 caractères.', 'error');
-    }
-    if (!/[A-Z]/.test(password)) {
-      return showToast('Le mot de passe doit contenir au moins 1 lettre majuscule (A-Z).', 'error');
-    }
-    if (!/[0-9]/.test(password)) {
-      return showToast('Le mot de passe doit contenir au moins 1 chiffre (0-9).', 'error');
-    }
+    const checks = passwordChecks(password);
+    if (!checks.len) return showToast('Le mot de passe doit comporter au moins 8 caractères.', 'error');
+    if (!checks.upper) return showToast('Le mot de passe doit contenir au moins 1 lettre majuscule (A-Z).', 'error');
+    if (!checks.lower) return showToast('Le mot de passe doit contenir au moins 1 lettre minuscule (a-z).', 'error');
+    if (!checks.digit) return showToast('Le mot de passe doit contenir au moins 1 chiffre (0-9).', 'error');
     if (password !== confirmPassword) {
       return showToast('Les mots de passe ne correspondent pas.', 'error');
     }
+    if (!cguChecked) {
+      return showToast('Veuillez accepter les CGU et la Politique de Confidentialité (vérification CNI).', 'error');
+    }
 
     const btn = $('btn-register');
-    btn.disabled = true; btn.textContent = 'Inscription en cours...';
+    isRegistering = true;
+    if (btn) { btn.disabled = true; btn.textContent = 'Inscription en cours...'; }
 
     try {
       const { data: authData, error: authError } = await supabase.auth.signUp({
@@ -639,7 +1022,7 @@
         }
         throw authError;
       }
-      if (!authData.user) throw new Error('Inscription échouée.');
+      if (!authData || !authData.user) throw new Error('Inscription échouée.');
 
       const { error: insertError } = await supabase.from('delegates').insert([{
         id: authData.user.id,
@@ -649,41 +1032,41 @@
         cni_number: cni,
         phone: phone,
         email: email,
+        cgu_accepted_at: new Date().toISOString()
       }]);
       if (insertError) throw insertError;
 
-      // Enregistrer les laboratoires
-      if (labs.length > 0) {
-        try {
-          const labInserts = labs.map(lab_name => ({
-            delegate_id: authData.user.id,
-            lab_name: lab_name
-          }));
-          await supabase.from('delegate_labs').insert(labInserts);
-        } catch (labErr) {
-          console.warn('Erreur insertion delegate_labs:', labErr);
-        }
+      const labInserts = labs.map(lab_name => ({
+        delegate_id: authData.user.id,
+        lab_name: lab_name
+      }));
+      const { error: labErr } = await supabase.from('delegate_labs').insert(labInserts);
+      if (labErr) {
+        console.error('delegate_labs insert error:', labErr);
+        showToast('⚠️ Compte créé, mais impossible d\'enregistrer vos laboratoires : contactez le support ou réessayez après connexion.', 'info');
+      } else {
+        showToast('✅ Inscription réussie ! Connectez-vous maintenant.', 'success');
       }
 
-      showToast('✅ Inscription réussie ! Connectez-vous maintenant.', 'success');
-
-      // Réinitialiser le formulaire
       ['reg-lastname', 'reg-firstname', 'reg-procard', 'reg-cni', 'reg-phone', 'reg-email', 'reg-password', 'reg-password-confirm']
-        .forEach(id => { const el = $(id); if (el) el.value = ''; });
-      
+        .forEach((id) => { const el = $(id); if (el) el.value = ''; });
+      const cguEl = $('reg-cgu');
+      if (cguEl) cguEl.checked = false;
+      updatePasswordStrength();
+      updatePasswordMatch();
+
       const labsContainer = $('labs-container');
       if (labsContainer) {
-        labsContainer.innerHTML = '<div class="lab-row"><input type="text" class="form-input lab-input" placeholder="Ex: Axcel, Sanofi, Novartis..."></div>';
+        labsContainer.innerHTML = '<div class="lab-row"><input type="text" id="reg-lab-first" class="form-input lab-input" placeholder="Ex: Axcel, Sanofi, Novartis..."></div>';
       }
 
-      // Basculer vers l'onglet connexion
-      const btnShowLogin = $('btn-show-login');
-      if (btnShowLogin) btnShowLogin.click();
+      showAuthCard('login-form', 'login');
     } catch (err) {
       console.error('Registration error:', err);
       showToast('❌ ' + (err.message || 'Erreur lors de l\'inscription'), 'error');
     } finally {
-      btn.disabled = false; btn.textContent = 'S\'inscrire';
+      isRegistering = false;
+      if (btn) { btn.disabled = false; btn.textContent = 'S\'inscrire'; }
     }
   }
 
@@ -692,34 +1075,126 @@
     if (!email) return showToast('Veuillez remplir votre email.', 'error');
 
     const btn = $('btn-reset-password');
-    btn.disabled = true; btn.textContent = 'Envoi en cours...';
+    if (btn) { btn.disabled = true; btn.textContent = 'Envoi en cours...'; }
 
     try {
       const { error } = await supabase.auth.resetPasswordForEmail(email, {
-        redirectTo: window.location.origin + '/delegue.html?reset=true',
+        redirectTo: window.location.origin + '/delegue.html?reset=true'
       });
       if (error) throw error;
-      showToast('✅ Email de réinitialisation envoyé !', 'success');
-      setTimeout(() => {
-        const rf = $('reset-form'); const lf = $('login-form');
-        if (rf) rf.classList.add('hidden');
-        if (lf) lf.classList.remove('hidden');
-      }, 2200);
+      showToast('✅ Lien de réinitialisation envoyé à votre adresse email !', 'success');
+      setTimeout(() => showAuthCard('login-form', 'login'), 2000);
     } catch (err) {
-      showToast('❌ Erreur lors de la réinitialisation.', 'error');
+      showToast('❌ Erreur lors de l\'envoi du lien de réinitialisation.', 'error');
     } finally {
-      btn.disabled = false; btn.textContent = 'Réinitialiser le mot de passe';
+      if (btn) { btn.disabled = false; btn.textContent = 'Envoyer le lien'; }
     }
   }
 
-  function handleLogout() {
+  async function handleUpdatePassword() {
+    const p1 = ($('new-pwd-1') || {}).value || '';
+    const p2 = ($('new-pwd-2') || {}).value || '';
+    const checks = passwordChecks(p1);
+    if (!checks.len || !checks.upper || !checks.lower || !checks.digit) {
+      return showToast('Le nouveau mot de passe doit contenir au moins 8 caractères, 1 majuscule, 1 minuscule et 1 chiffre.', 'error');
+    }
+    if (p1 !== p2) {
+      return showToast('Les deux mots de passe ne correspondent pas.', 'error');
+    }
+
+    const btn = $('btn-save-new-pwd');
+    if (btn) { btn.disabled = true; btn.textContent = 'Mise à jour...'; }
+    try {
+      const { error } = await supabase.auth.updateUser({ password: p1 });
+      if (error) throw error;
+      showToast('✅ Mot de passe mis à jour ! Vous pouvez vous connecter.', 'success');
+      if ($('new-pwd-1')) $('new-pwd-1').value = '';
+      if ($('new-pwd-2')) $('new-pwd-2').value = '';
+      try { window.history.replaceState({}, document.title, window.location.pathname); } catch (e) {}
+      await supabase.auth.signOut().catch(() => {});
+      showAuthCard('login-form', 'login');
+    } catch (err) {
+      showToast('❌ ' + (err.message || 'Lien expiré ou invalide. Demandez un nouveau lien.'), 'error');
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = 'Enregistrer le nouveau mot de passe'; }
+    }
+  }
+
+  function unsubscribeRealtime() {
+    if (delegateRealtimeChannel) {
+      try {
+        if (typeof supabase !== 'undefined' && typeof supabase.removeChannel === 'function') {
+          supabase.removeChannel(delegateRealtimeChannel);
+        }
+      } catch (e) {}
+      delegateRealtimeChannel = null;
+    }
+  }
+
+  function destroyCharts() {
+    if (window.PGCharts && typeof window.PGCharts.destroyChart === 'function') {
+      window.PGCharts.destroyChart('delegate-chart-trend');
+      window.PGCharts.destroyChart('delegate-chart');
+      window.PGCharts.destroyChart('delegate-chart-top');
+    }
+    if (statsChart) {
+      try { statsChart.destroy(); } catch (e) {}
+      statsChart = null;
+    }
+  }
+
+  async function handleLogout() {
+    unsubscribeRealtime();
+    destroyCharts();
+    clearRoute();
+
     currentDelegate = null;
     sessionLabs = [];
+    pharmaciesInRadius = [];
+    allPharmacies = [];
+    myPromotions = [];
+    allVisits = [];
+    allTargets = [];
+    loadedWholesalers = [];
+    loadedWholesalerCatalog = [];
+    loadedWholesalerCampaigns = [];
+    loadedStockAlerts = [];
+    chartRenderRequested = false;
+
     clearSession();
-    if (delegateMap) { delegateMap.remove(); delegateMap = null; }
-    if (typeof supabase !== 'undefined' && supabase.auth) {
-      supabase.auth.signOut().catch(() => {});
+
+    if (window.PGDelegatePro && typeof window.PGDelegatePro.resetState === 'function') {
+      try { window.PGDelegatePro.resetState(); } catch (e) {}
     }
+
+    if (delegateMap) {
+      try { delegateMap.remove(); } catch (e) {}
+      delegateMap = null;
+      userMarker = null;
+      radiusCircle = null;
+      mapMask = null;
+    }
+
+    // Purge DOM containers to avoid cross-account leakage on shared computers
+    [
+      'pharmacy-list', 'promotions-list', 'visit-history-list',
+      'promo-tracking-list', 'delegate-wholesalers-list', 'stock-alerts-list',
+      'header-avatar-slot', 'settings-avatar-slot', 'delegate-sub-badge-slot',
+      'delegate-reminder-banner', 'table-body-kpi-promos', 'table-body-kpi-visits',
+      'table-body-kpi-response', 'table-body-kpi-pending'
+    ].forEach((id) => { const el = $(id); if (el) el.innerHTML = ''; });
+
+    if ($('header-delegate-name')) $('header-delegate-name').textContent = 'Profil';
+    if ($('alerts-badge')) { $('alerts-badge').textContent = '0'; $('alerts-badge').style.display = 'none'; }
+
+    // Close all modals & settings drawer
+    $qa('.modal-overlay.active').forEach((m) => m.classList.remove('active'));
+    closeSettingsPanel();
+
+    if (typeof supabase !== 'undefined' && supabase.auth) {
+      try { await supabase.auth.signOut(); } catch (e) {}
+    }
+
     const dash = $('dashboard');
     if (dash) {
       dash.classList.add('hidden');
@@ -730,32 +1205,26 @@
       loginScreen.style.display = '';
       loginScreen.classList.remove('hidden');
     }
-    const loginForm = $('login-form');
-    if (loginForm) { loginForm.classList.remove('hidden'); loginForm.style.display = ''; }
-    const registerForm = $('register-form');
-    if (registerForm) { registerForm.classList.add('hidden'); registerForm.style.display = 'none'; }
-    const resetForm = $('reset-form');
-    if (resetForm) { resetForm.classList.add('hidden'); resetForm.style.display = 'none'; }
-    document.querySelectorAll('[data-del-tab]').forEach(t => {
-      t.classList.toggle('active', t.getAttribute('data-del-tab') === 'login');
-    });
-    const settingsPanel = $('settings-panel');
-    if (settingsPanel) {
-      settingsPanel.classList.remove('open');
-      settingsPanel.style.display = 'none';
-    }
+    showAuthCard('login-form', 'login');
     showToast('Déconnexion réussie.', 'info');
   }
 
   async function handleDeleteAccount() {
     if (!currentDelegate) return;
+    const btn = $('delete-confirm');
+    if (btn) { btn.disabled = true; btn.textContent = 'Suppression...'; }
     try {
-      await supabase.from('delegates').delete().eq('id', currentDelegate.id);
-      showToast('✅ Compte supprimé définitivement.', 'success');
-      $('delete-modal').style.display = 'none';
-      handleLogout();
+      const { error } = await supabase.from('delegates').delete().eq('id', currentDelegate.id);
+      if (error) throw error;
+      showToast('✅ Profil délégué supprimé définitivement.', 'success');
+      const modal = $('delete-modal');
+      if (modal) modal.classList.remove('active');
+      await handleLogout();
     } catch (err) {
-      showToast('❌ Erreur lors de la suppression.', 'error');
+      console.error('Delete account error:', err);
+      showToast('❌ Erreur lors de la suppression : ' + (err.message || 'opération refusée'), 'error');
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = 'Supprimer'; }
     }
   }
 
@@ -775,7 +1244,13 @@
     }
     try { window.scrollTo(0, 0); } catch (e) {}
 
-    // Populate settings
+    // Sync CSS --header-height variable now that dashboard header is visible
+    if (window.PG && typeof window.PG.syncHeaderHeight === 'function') {
+      window.PG.syncHeaderHeight();
+      setTimeout(() => window.PG.syncHeaderHeight(), 140);
+    }
+
+    // Populate settings & header profile widget immediately
     if (currentDelegate) {
       const s = (id, val) => { const el = $(id); if (el) el.value = val || ''; };
       s('settings-lastname', currentDelegate.last_name);
@@ -784,6 +1259,7 @@
       s('settings-phone', currentDelegate.phone);
       const labsDiv = $('settings-labs');
       if (labsDiv) labsDiv.textContent = sessionLabs.join(', ') || 'Aucun';
+      updateDelegateProfileUI();
     }
 
     // Abonnement Pro : badge Header & rappels J-7 / J-3 / J-1
@@ -798,7 +1274,6 @@
       }
     }
 
-    renderDelegateWholesalers();
     subscribeToDelegateUpdates();
 
     // Default to Douala coordinates if not yet set
@@ -807,24 +1282,28 @@
       userLng = 9.7679;
     }
 
-    // Always initialize map immediately so the screen is NEVER black!
     if (!delegateMap) {
       initMap(userLat, userLng);
     } else {
       setTimeout(() => { if (delegateMap) delegateMap.invalidateSize(); }, 150);
-      Promise.allSettled([
-        loadPharmacies(),
-        loadPromotions(),
-        loadVisits(),
-        loadStats(),
-        loadStockAlerts()
-      ]);
+      loadAllDashboardData();
     }
+  }
+
+  function loadAllDashboardData() {
+    Promise.allSettled([
+      loadPharmacies(),
+      loadStats(),
+      loadStockAlerts(),
+      loadDelegateWholesalers()
+    ]);
   }
 
   // ═══════════════════════════════════════════════════════
   //  GPS & MAP
   // ═══════════════════════════════════════════════════════
+  const GPS_BTN_DEFAULT_HTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg> <span data-i18n="btn_detect">Détecter ma position</span>';
+
   async function handleGPS() {
     const btn = $('btn-gps');
     if (btn) {
@@ -834,24 +1313,23 @@
 
     try {
       const pos = await PG.locate({ desired: 30, maxWait: 25000 });
-
       userLat = pos.lat;
       userLng = pos.lng;
 
-      // Reverse geocode city
+      // Reverse geocode city (non-blocking best-effort)
       try {
-        const res = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${userLat}&lon=${userLng}&zoom=10`);
-        const geo = await res.json();
-        const city = geo.address?.city || geo.address?.town || geo.address?.village || 'Douala';
-        const cityDisplay = $('city-name-display');
-        if (cityDisplay) cityDisplay.textContent = city;
+        const res = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${encodeURIComponent(userLat)}&lon=${encodeURIComponent(userLng)}&zoom=10`);
+        if (res.ok) {
+          const geo = await res.json();
+          const city = geo.address?.city || geo.address?.town || geo.address?.village || 'Douala';
+          const cityDisplay = $('city-name-display');
+          if (cityDisplay) cityDisplay.textContent = city;
+        }
       } catch (e) { /* silent */ }
 
-      // Hide location modal
       const locModal = $('location-modal');
       if (locModal) locModal.classList.remove('active');
 
-      // Initialize or recenter map
       if (!delegateMap) {
         initMap(userLat, userLng);
       } else {
@@ -863,9 +1341,10 @@
       showToast('✅ Position détectée !', 'success');
     } catch (err) {
       console.error('GPS error:', err);
-      showToast('❌ Impossible de détecter votre position.', 'error');
+      showToast('❌ Impossible de détecter votre position. Vous pouvez continuer sur Douala par défaut.', 'error');
+    } finally {
       if (btn) {
-        btn.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg> <span>Détecter ma position</span>';
+        btn.innerHTML = GPS_BTN_DEFAULT_HTML;
         btn.disabled = false;
       }
     }
@@ -882,16 +1361,14 @@
       mapMask = null;
     }
 
-    // Spotlight circle matching Capture 2
     radiusCircle = L.circle([lat, lng], {
       radius: radiusKm * 1000,
       color: '#3b82f6',
       fillColor: '#bfdbfe',
       fillOpacity: 0.1,
-      weight: 2,
+      weight: 2
     }).addTo(delegateMap);
 
-    // Dark exterior polygon mask to highlight the circle
     const hole = [];
     const R = 6371;
     const lat1 = lat * Math.PI / 180;
@@ -904,13 +1381,7 @@
       hole.push([lat2 * 180 / Math.PI, lon2 * 180 / Math.PI]);
     }
 
-    const outerBounds = [
-      [90, -360],
-      [90, 360],
-      [-90, 360],
-      [-90, -360]
-    ];
-
+    const outerBounds = [[90, -360], [90, 360], [-90, 360], [-90, -360]];
     mapMask = L.polygon([outerBounds, hole], {
       stroke: false,
       fillColor: '#0a0f1c',
@@ -925,71 +1396,58 @@
     }
 
     const mapEl = $('delegate-map');
-    if (!mapEl) {
-      console.error('delegate-map element not found');
-      return;
-    }
+    if (!mapEl || typeof L === 'undefined') return;
 
     delegateMap = L.map('delegate-map', { zoomControl: false }).setView([lat, lng], 13);
 
     L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
       attribution: '© OpenStreetMap contributors',
-      maxZoom: 19,
+      maxZoom: 19
     }).addTo(delegateMap);
     if (window.PG && typeof PG.registerMap === 'function') PG.registerMap(delegateMap);
 
-    // User marker (blue pulse matching Capture 2)
     const userIcon = L.divIcon({
       className: 'user-marker-icon',
       html: '<div class="user-marker-pulse"></div><div class="user-marker-dot"></div>',
       iconSize: [20, 20],
-      iconAnchor: [10, 10],
+      iconAnchor: [10, 10]
     });
     userMarker = L.marker([lat, lng], { icon: userIcon, zIndexOffset: 1000 }).addTo(delegateMap);
 
-    // Draw spotlight circle
     drawRadiusCircle(lat, lng, currentRadius);
     if (window.PGLocation) PGLocation.showAreaLabels(delegateMap, { lat, lng }, currentRadius);
 
-    setTimeout(() => {
-      if (delegateMap) delegateMap.invalidateSize();
-    }, 100);
-
-    Promise.allSettled([
-      loadPharmacies(),
-      loadPromotions(),
-      loadVisits(),
-      loadStats(),
-      loadStockAlerts()
-    ]);
+    setTimeout(() => { if (delegateMap) delegateMap.invalidateSize(); }, 100);
+    loadAllDashboardData();
   }
 
   // ═══════════════════════════════════════════════════════
-  //  PHARMACIES (Uniquement les pharmacies inscrites)
+  //  PHARMACIES (Strictement les officines réelles en base)
   // ═══════════════════════════════════════════════════════
   async function loadPharmacies() {
     try {
-      const { data, error } = await supabase.from('pharmacies').select('id, name, address, city, quarter, phone, whatsapp, lat, lng, status, hours, services, is_open, is_on_duty');
+      const { data, error } = await supabase
+        .from('pharmacies')
+        .select('id, name, address, city, quarter, phone, whatsapp, lat, lng, status, hours, services, is_open, is_on_duty')
+        .limit(300);
       if (error) throw error;
-      let fetched = data || [];
-      // Respecter la logique Capture 5 : uniquement les pharmacies inscrites sur l'application
-      if (fetched.length === 0 && typeof LOCAL_PHARMACIES !== 'undefined') {
-        fetched = LOCAL_PHARMACIES;
-      }
-      allPharmacies = fetched;
+      allPharmacies = (data || []).filter(p => Number.isFinite(Number(p.lat)) && Number.isFinite(Number(p.lng)));
       filterPharmaciesByRadius();
     } catch (err) {
       console.error('Load pharmacies error:', err);
+      const container = $('pharmacy-list');
+      if (container && allPharmacies.length === 0) {
+        container.innerHTML = '<div style="text-align:center;padding:32px 16px;color:#fca5a5;font-size:13px;">Impossible de charger les officines pour le moment. Vérifiez votre connexion.</div>';
+      }
     }
   }
 
   function filterPharmaciesByRadius() {
     if (!userLat || !userLng) return;
 
-    pharmaciesInRadius = allPharmacies.filter(p => {
-      const dist = haversine(userLat, userLng, p.lat, p.lng);
-      return dist <= currentRadius;
-    });
+    pharmaciesInRadius = allPharmacies
+      .filter(p => haversine(userLat, userLng, Number(p.lat), Number(p.lng)) <= currentRadius)
+      .sort((a, b) => haversine(userLat, userLng, Number(a.lat), Number(a.lng)) - haversine(userLat, userLng, Number(b.lat), Number(b.lng)));
 
     renderPharmacyMarkers();
     renderPharmacyList();
@@ -998,18 +1456,18 @@
   function renderPharmacyMarkers() {
     if (!delegateMap) return;
 
-    // Clear existing pharmacy markers
-    delegateMap.eachLayer(layer => {
+    delegateMap.eachLayer((layer) => {
       if (layer._isPharmacyMarker) delegateMap.removeLayer(layer);
     });
 
-    pharmaciesInRadius.forEach(p => {
+    pharmaciesInRadius.forEach((p) => {
+      const st = resolvePharmacyState(p);
       let bgColor = '#64748b';
       let emoji = '🛒';
-      if (p.is_on_duty || p.status === 'guard') {
+      if (st.isGuard) {
         bgColor = '#f59e0b';
         emoji = '🏥';
-      } else if (p.is_open || p.status === 'open') {
+      } else if (st.isOpen) {
         bgColor = '#10b981';
         emoji = '💊';
       }
@@ -1019,23 +1477,22 @@
         html: `<div style="width:26px;height:26px;background:${bgColor};border:2px solid #ffffff;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:12px;box-shadow:0 3px 10px rgba(0,0,0,0.4);">${emoji}</div>`,
         iconSize: [26, 26],
         iconAnchor: [13, 13],
-        popupAnchor: [0, -14],
+        popupAnchor: [0, -14]
       });
-      const marker = L.marker([p.lat, p.lng], { icon }).addTo(delegateMap);
+      const marker = L.marker([Number(p.lat), Number(p.lng)], { icon }).addTo(delegateMap);
       marker._isPharmacyMarker = true;
       marker.bindPopup(`
         <div style="font-family:Inter,sans-serif;min-width:180px;">
           <strong style="color:#0f172a;font-size:14px;">${escapeHtml(p.name)}</strong><br>
-          <span style="color:#64748b;font-size:12px;">${escapeHtml(p.address || p.quarter || '')}</span><br>
+          <span style="color:#475569;font-size:12px;">${escapeHtml(p.address || p.quarter || '')}</span><br>
           <div style="margin-top:6px;display:flex;justify-content:space-between;align-items:center;">
-            <span style="font-weight:700;font-size:12px;color:${bgColor};">${p.is_on_duty || p.status === 'guard' ? 'De garde' : (p.is_open || p.status === 'open' ? 'Ouverte' : 'Fermée')}</span>
-            <span style="font-size:11px;color:#94a3b8;">${haversine(userLat, userLng, p.lat, p.lng).toFixed(1)} km</span>
+            <span style="font-weight:700;font-size:12px;color:${bgColor};">${st.isGuard ? 'De garde' : (st.isOpen ? 'Ouverte' : 'Fermée')}</span>
+            <span style="font-size:11px;color:#475569;">${haversine(userLat, userLng, Number(p.lat), Number(p.lng)).toFixed(1)} km</span>
           </div>
         </div>
       `);
     });
 
-    // Draw spotlight circle and outer mask
     drawRadiusCircle(userLat, userLng, currentRadius);
   }
 
@@ -1044,81 +1501,82 @@
     if (!container) return;
 
     if (pharmaciesInRadius.length === 0) {
-      if ($('open-count')) $('open-count').textContent = '0 pharmacie(s) ouverte(s)';
+      if ($('open-count')) $('open-count').textContent = '0 ouverte(s)';
       if ($('guard-count')) $('guard-count').textContent = '0 de garde';
-      
-      container.innerHTML = '<div style="text-align:center;padding:40px 16px;color:var(--dark-400);">Aucune pharmacie dans ce rayon.<br>Essayez un rayon plus large.</div>';
+
+      container.innerHTML = '<div style="text-align:center;padding:40px 16px;color:#94a3b8;font-size:13px;">Aucune pharmacie inscrite dans ce rayon de ' + currentRadius + ' km.<br>Essayez un rayon plus large (10 à 20 km).</div>';
       return;
     }
 
-    const openCount = pharmaciesInRadius.filter(p => p.status === 'open' || p.status === 'guard').length;
-    const guardCount = pharmaciesInRadius.filter(p => p.status === 'guard').length;
-    
-    if ($('open-count')) $('open-count').textContent = `${openCount} pharmacie(s) ouverte(s)`;
+    const openCount = pharmaciesInRadius.filter(p => resolvePharmacyState(p).isOpen).length;
+    const guardCount = pharmaciesInRadius.filter(p => resolvePharmacyState(p).isGuard).length;
+
+    if ($('open-count')) $('open-count').textContent = `${openCount} ouverte(s)`;
     if ($('guard-count')) $('guard-count').textContent = `${guardCount} de garde`;
 
-
-    container.innerHTML = pharmaciesInRadius.map(p => {
-      const dist = haversine(userLat, userLng, p.lat, p.lng).toFixed(1);
+    container.innerHTML = pharmaciesInRadius.map((p) => {
+      const dist = haversine(userLat, userLng, Number(p.lat), Number(p.lng)).toFixed(1);
       const safeId = escapeHtml(p.id);
-      const safeNameJs = escapeHtml(String(p.name || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'"));
-      const safePhoneDigits = String(p.phone || '').replace(/\D/g, '').replace(/^237/, '');
-      const safeWaDigits = String(p.whatsapp || p.phone || '').replace(/\D/g, '').replace(/^237/, '');
-      const statusBadge = p.status === 'open' ? 
-        '<div style="background:rgba(16,185,129,0.15); border:1px solid #10b981; border-radius:12px; padding:4px 10px; font-size:11px; font-weight:700; color:#10b981; display:flex; align-items:center; gap:4px;">OUVERT</div>' : 
-        (p.status === 'guard' ? 
-          '<div style="background:rgba(217,119,6,0.15); border:1px solid #d97706; border-radius:12px; padding:4px 10px; font-size:11px; font-weight:700; color:#fbbf24; display:flex; align-items:center; gap:4px;"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg> DE GARDE</div>' : 
-          '<div style="background:rgba(148,163,184,0.15); border:1px solid #94a3b8; border-radius:12px; padding:4px 10px; font-size:11px; font-weight:700; color:#94a3b8; display:flex; align-items:center; gap:4px;">FERMÉ</div>'
-        );
+      const safePhoneDigits = sanitizePhoneDigits(p.phone);
+      const safeWaDigits = sanitizePhoneDigits(p.whatsapp || p.phone);
+      const st = resolvePharmacyState(p);
+
+      const statusBadge = st.isGuard
+        ? '<div style="background:rgba(217,119,6,0.18); border:1px solid #f59e0b; border-radius:12px; padding:4px 10px; font-size:11px; font-weight:700; color:#fbbf24; display:inline-flex; align-items:center; gap:4px;"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg> DE GARDE</div>'
+        : (st.isOpen
+            ? '<div style="background:rgba(16,185,129,0.16); border:1px solid #10b981; border-radius:12px; padding:4px 10px; font-size:11px; font-weight:700; color:#34d399; display:inline-flex; align-items:center; gap:4px;">OUVERT</div>'
+            : '<div style="background:rgba(148,163,184,0.16); border:1px solid #94a3b8; border-radius:12px; padding:4px 10px; font-size:11px; font-weight:700; color:#cbd5e1; display:inline-flex; align-items:center; gap:4px;">FERMÉ</div>');
+
+      const addrText = p.address || [p.quarter, p.city].filter(Boolean).join(', ') || 'Adresse non renseignée';
 
       return `
-        <div class="pharma-card ${p.status === 'guard' ? 'pharma-card--guard' : ''}" data-id="${safeId}" onclick="DelegateApp.openDetail('${safeId}')">
-          <div style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:12px;">
-            <div>
-              <div style="font-weight:700; font-size:16px; color:#fff; margin-bottom:4px;">${escapeHtml(p.name)}</div>
-              <div style="font-size:13px; color:#94a3b8; display:flex; align-items:center; gap:4px;">
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
-                ${escapeHtml(p.address || p.quarter + ', ' + p.city)}
+        <div class="pharma-card ${st.isGuard ? 'pharma-card--guard' : ''}" data-del-action="open-detail" data-id="${safeId}">
+          <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px; margin-bottom:10px;">
+            <div style="min-width:0;">
+              <div style="font-weight:700; font-size:15.5px; color:#fff; margin-bottom:4px;">${escapeHtml(p.name)}</div>
+              <div style="font-size:12.5px; color:#cbd5e1; display:flex; align-items:center; gap:4px;">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="flex-shrink:0;"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
+                <span>${escapeHtml(addrText)}</span>
               </div>
             </div>
-            <div style="text-align:right;">
-              <div style="font-weight:700; font-size:16px; color:#10b981;">${dist}</div>
-              <div style="font-size:12px; color:#64748b;">km</div>
-            </div>
-          </div>
-          
-          <div style="display:flex; align-items:center; gap:12px; margin-bottom:16px;">
-            ${statusBadge}
-            <div style="font-size:12px; color:#94a3b8; display:flex; align-items:center; gap:4px;">
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
-              ${escapeHtml(p.hours || '08h00 - 20h00')}
+            <div style="text-align:right; flex-shrink:0;">
+              <div style="font-weight:700; font-size:15.5px; color:#34d399;">${dist}</div>
+              <div style="font-size:11.5px; color:#94a3b8;">km</div>
             </div>
           </div>
 
-          <div style="display:flex; flex-direction: column; gap: 8px;">
-            <div style="display:flex; gap:8px;">
-              <button class="pharma-btn" style="flex: 1; background: rgba(59, 130, 246, 0.1); border: 1px solid rgba(59, 130, 246, 0.3); color: #60a5fa;" onclick="event.stopPropagation(); DelegateApp.openSendPromo('${safeId}', '${safeNameJs}')">
+          <div style="display:flex; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:14px;">
+            ${statusBadge}
+            <div style="font-size:12px; color:#cbd5e1; display:inline-flex; align-items:center; gap:4px;">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+              ${escapeHtml(p.hours || 'Horaires non précisés')}
+            </div>
+          </div>
+
+          <div style="display:flex; flex-direction:column; gap:8px;">
+            <div style="display:flex; gap:8px; flex-wrap:wrap;">
+              <button type="button" class="pharma-btn" style="flex:1; min-width:110px; background:rgba(59,130,246,0.12); border:1px solid rgba(59,130,246,0.35); color:#93c5fd;" data-del-action="open-send-promo" data-id="${safeId}">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg> Promo
               </button>
-              <button class="pharma-btn" style="flex: 1; background: rgba(139, 92, 246, 0.1); border: 1px solid rgba(139, 92, 246, 0.3); color: #c084fc;" onclick="event.stopPropagation(); DelegateApp.openVisitRequest('${safeId}', '${safeNameJs}')">
+              <button type="button" class="pharma-btn" style="flex:1; min-width:110px; background:rgba(139,92,246,0.12); border:1px solid rgba(139,92,246,0.35); color:#d8b4fe;" data-del-action="open-visit" data-id="${safeId}">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg> Visite
               </button>
             </div>
-            
-            <div style="display:flex; gap:8px;">
-              ${safePhoneDigits ? `<button class="pharma-btn btn-call" onclick="event.stopPropagation(); window.location.href='tel:+237${safePhoneDigits}'">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#ec4899" stroke-width="2"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg> Appeler
+
+            <div style="display:flex; gap:6px; flex-wrap:wrap;">
+              ${safePhoneDigits ? `<button type="button" class="pharma-btn btn-call" style="flex:1; min-width:90px;" data-del-action="call-phone" data-id="${safeId}">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#f472b6" stroke-width="2"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg> Appeler
               </button>` : ''}
-              
-              ${safeWaDigits ? `<button class="pharma-btn btn-whatsapp" onclick="event.stopPropagation(); window.open('https://wa.me/237${safeWaDigits}', '_blank')">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="#10b981"><path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.888-.788-1.489-1.761-1.663-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.5.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.885-9.885 9.885m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413Z"/></svg>
+
+              ${safeWaDigits ? `<button type="button" class="pharma-btn btn-whatsapp" style="flex:1; min-width:96px;" data-del-action="open-whatsapp" data-id="${safeId}">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="#34d399"><path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.888-.788-1.489-1.761-1.663-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.5.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.885-9.885 9.885m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413Z"/></svg>
                 WhatsApp
               </button>` : ''}
-              
-              <button class="pharma-btn btn-route" onclick="event.stopPropagation(); DelegateApp.getRoute(${Number(p.lat) || 0}, ${Number(p.lng) || 0})">
+
+              <button type="button" class="pharma-btn btn-route" style="flex:1; min-width:86px;" data-del-action="get-route" data-id="${safeId}">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#60a5fa" stroke-width="2"><polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21"/><line x1="9" y1="3" x2="9" y2="18"/><line x1="15" y1="6" x2="15" y2="21"/></svg> Y aller
               </button>
-              <button class="pharma-btn" style="background:rgba(59,130,246,0.14); border:1px solid rgba(59,130,246,0.4); color:#93c5fd;" onclick="event.stopPropagation(); PGProGeo && PGProGeo.openActorModal('pharmacy', { id: '${safeId}', name: '${safeNameJs}' })" title="Identité certifiée ONPC & Position GPS exacte">
+              <button type="button" class="pharma-btn" style="flex:1; min-width:116px; background:rgba(59,130,246,0.14); border:1px solid rgba(59,130,246,0.4); color:#93c5fd;" data-del-action="open-actor-pharmacy" data-id="${safeId}" title="Fiche officine & Position GPS">
                 🪪 Identité &amp; GPS
               </button>
             </div>
@@ -1137,9 +1595,7 @@
     const now = new Date();
     if (isNaN(d.getTime())) return false;
 
-    if (period === 'today') {
-      return d.toDateString() === now.toDateString();
-    }
+    if (period === 'today') return d.toDateString() === now.toDateString();
     if (period === 'week') {
       const oneWeekAgo = new Date();
       oneWeekAgo.setDate(now.getDate() - 7);
@@ -1150,9 +1606,7 @@
       oneMonthAgo.setDate(now.getDate() - 30);
       return d >= oneMonthAgo && d <= now;
     }
-    if (period === 'year') {
-      return d.getFullYear() === now.getFullYear();
-    }
+    if (period === 'year') return d.getFullYear() === now.getFullYear();
     return true;
   }
 
@@ -1165,6 +1619,8 @@
           *,
           promotion_targets (
             id,
+            promotion_id,
+            pharmacy_id,
             status,
             sent_at,
             read_at,
@@ -1186,15 +1642,15 @@
     const container = $('promotions-list');
     if (!container) return;
 
-    const filtered = myPromotions.filter(p => (typeof PGConnect !== 'undefined') ? PGConnect.periodMatch(p.created_at, currentPromoPeriodState) : isDateInPeriod(p.created_at, currentPromoPeriod));
+    const filtered = myPromotions.filter(p => isDateInPeriod(p.created_at, currentPromoPeriod));
 
     if (filtered.length === 0) {
       container.innerHTML = `
-        <div style="text-align:center;padding:36px 16px;background:var(--dark-800);border-radius:14px;border:1px dashed var(--glass-border);">
+        <div style="text-align:center;padding:36px 16px;background:var(--dark-800, rgba(15,23,42,0.7));border-radius:14px;border:1px dashed var(--border-default);">
           <div style="font-size:30px;margin-bottom:8px;">📢</div>
-          <div style="font-weight:700;color:var(--dark-200);margin-bottom:4px;">Aucune promotion trouvée pour cette période</div>
-          <div style="font-size:12px;color:var(--dark-400);margin-bottom:14px;">Créez une nouvelle campagne pour diffuser vos produits aux pharmacies.</div>
-          <button type="button" class="btn btn--primary btn--sm" onclick="document.getElementById('btn-new-promo-tab').click()">+ Créer une Promotion</button>
+          <div style="font-weight:700;color:#e2e8f0;margin-bottom:4px;">Aucune promotion trouvée pour cette période</div>
+          <div style="font-size:12px;color:#94a3b8;margin-bottom:14px;">Créez une nouvelle campagne pour diffuser vos produits aux pharmacies.</div>
+          <button type="button" class="btn btn--primary btn--sm" data-del-action="new-promo">+ Créer une Promotion</button>
         </div>`;
       return;
     }
@@ -1205,7 +1661,7 @@
         <thead>
           <tr>
             <th>Date</th>
-            <th>Produit & Labo</th>
+            <th>Produit &amp; Labo</th>
             <th>Type</th>
             <th>Pharmacies ciblées</th>
             <th>Retours</th>
@@ -1214,47 +1670,52 @@
         <tbody>
     `;
 
-    filtered.forEach(p => {
+    filtered.forEach((p) => {
       const date = new Date(p.created_at).toLocaleDateString('fr-FR', { day: '2-digit', month: 'short', year: 'numeric' });
       const targets = p.promotion_targets || [];
       const totalTargets = targets.length;
       const interested = targets.filter(t => t.status === 'interested').length;
       const read = targets.filter(t => t.status !== 'sent').length;
 
-      const pharmaPills = targets.map(t => {
+      const pharmaPills = targets.map((t) => {
         const pName = t.pharmacy?.name || 'Pharmacie';
-        let badgeClass = 'badge-neutral';
+        let badgeClass = 'badge-status--pending';
         let statusText = 'En attente';
-        if (t.status === 'interested') { badgeClass = 'badge-success'; statusText = 'Intéressée'; }
-        else if (t.status === 'already_stocked') { badgeClass = 'badge-warning'; statusText = 'En stock'; }
-        else if (t.status === 'ignored') { badgeClass = 'badge-danger'; statusText = 'Ignorée'; }
-        else if (t.status === 'read') { badgeClass = 'badge-info'; statusText = 'Vue'; }
+        if (t.status === 'interested') { badgeClass = 'badge-status--interested'; statusText = 'Intéressée'; }
+        else if (t.status === 'already_stocked') { badgeClass = 'badge-status--pending'; statusText = 'En stock'; }
+        else if (t.status === 'ignored') { badgeClass = 'badge-status--cancelled'; statusText = 'Ignorée'; }
+        else if (t.status === 'read') { badgeClass = 'badge-status--info'; statusText = 'Vue'; }
 
         return `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:3px 0;border-bottom:1px solid rgba(255,255,255,0.05);">
           <span>${escapeHtml(pName)}</span>
-          <span class="badge-status ${badgeClass}" style="font-size:10px;">${statusText}</span>
+          <span class="badge-status ${badgeClass}" style="font-size:10px;">${escapeHtml(statusText)}</span>
         </div>`;
       }).join('');
 
+      const safeDocLink = (p.document_url && isValidHttpUrl(p.document_url))
+        ? `<div style="margin-top:4px;"><a href="${escapeHtml(p.document_url)}" target="_blank" rel="noopener noreferrer" style="font-size:11px;color:#60a5fa;text-decoration:underline;">📎 Fiche produit</a></div>`
+        : '';
+
       html += `
         <tr>
-          <td style="white-space:nowrap;font-weight:600;color:var(--dark-300);">${date}</td>
+          <td style="white-space:nowrap;font-weight:600;color:#cbd5e1;">${escapeHtml(date)}</td>
           <td>
-            <div style="font-weight:700;color:var(--green-400);font-size:14px;">${escapeHtml(p.product_name)}</div>
-            <div style="font-size:12px;color:var(--dark-400);display:flex;align-items:center;gap:4px;">
+            <div style="font-weight:700;color:#34d399;font-size:14px;">${escapeHtml(p.product_name)}</div>
+            <div style="font-size:12px;color:#94a3b8;display:flex;align-items:center;gap:4px;">
               <span>🏭 ${escapeHtml(p.lab_name)}</span>
             </div>
-            ${p.description ? `<div style="font-size:11px;color:var(--dark-400);margin-top:2px;">${escapeHtml(p.description)}</div>` : ''}
+            ${p.description ? `<div style="font-size:11px;color:#cbd5e1;margin-top:2px;">${escapeHtml(p.description)}</div>` : ''}
+            ${safeDocLink}
           </td>
-          <td><span class="badge-status badge-info">${escapeHtml(p.product_type || 'Médicament')}</span></td>
+          <td><span class="badge-status badge-status--info">${escapeHtml(p.product_type || 'Médicament')}</span></td>
           <td style="min-width:180px;">
             <div style="max-height:120px;overflow-y:auto;">
-              ${pharmaPills || '<span style="color:var(--dark-400);font-style:italic;">Aucune cible</span>'}
+              ${pharmaPills || '<span style="color:#94a3b8;font-style:italic;">Aucune cible</span>'}
             </div>
           </td>
           <td style="white-space:nowrap;">
-            <div style="font-size:12px;font-weight:700;color:var(--green-400);">${interested} / ${totalTargets} favorables</div>
-            <div style="font-size:11px;color:var(--dark-400);">${read} lues</div>
+            <div style="font-size:12px;font-weight:700;color:#34d399;">${interested} / ${totalTargets} favorables</div>
+            <div style="font-size:11px;color:#94a3b8;">${read} lues</div>
           </td>
         </tr>
       `;
@@ -1265,8 +1726,9 @@
   }
 
   async function handleSavePromotion(targetType) {
+    if (isSavingPromo || !currentDelegate) return;
     if (!pharmaciesInRadius || pharmaciesInRadius.length === 0) {
-       return showToast('❌ Aucune pharmacie dans le rayon. Veuillez d\'abord détecter votre position.', 'error');
+      return showToast('❌ Aucune pharmacie dans le rayon. Élargissez le rayon ou activez votre GPS.', 'error');
     }
 
     const lab = ($('promo-lab') || {}).value;
@@ -1277,16 +1739,20 @@
 
     if (!name) return showToast('Veuillez saisir le nom du produit.', 'error');
     if (!lab) return showToast('Veuillez sélectionner un laboratoire.', 'error');
+    if (doc && !isValidHttpUrl(doc)) {
+      return showToast('Le lien document doit commencer par https:// ou http://.', 'error');
+    }
 
     let specificPharmacyId = null;
     if (targetType === 'specific') {
-       specificPharmacyId = $('promo-specific-pharmacy').value;
-       if (!specificPharmacyId) return showToast('Veuillez sélectionner une pharmacie.', 'error');
+      specificPharmacyId = ($('promo-specific-pharmacy') || {}).value;
+      if (!specificPharmacyId) return showToast('Veuillez sélectionner une pharmacie.', 'error');
     }
 
     const btn = targetType === 'all' ? $('btn-save-promo-all') : $('btn-save-promo-specific-confirm');
-    const oldText = btn.textContent;
-    btn.disabled = true; btn.textContent = 'Traitement...';
+    const oldText = btn ? btn.textContent : '';
+    isSavingPromo = true;
+    if (btn) { btn.disabled = true; btn.textContent = 'Traitement...'; }
 
     try {
       const { data: newPromo, error } = await supabase.from('delegate_promotions').insert([{
@@ -1295,82 +1761,87 @@
         product_name: name,
         product_type: type,
         description: desc || null,
-        document_url: doc || null,
+        document_url: doc || null
       }]).select().single();
       if (error) throw error;
 
       if (targetType === 'all') {
         const targetsToInsert = pharmaciesInRadius.map(p => ({
           promotion_id: newPromo.id,
-          pharmacy_id: p.id,
+          pharmacy_id: p.id
         }));
         const { error: targetErr } = await supabase.from('promotion_targets').insert(targetsToInsert);
         if (targetErr) throw targetErr;
         showToast('✅ Diffusée à toutes les pharmacies dans le rayon !', 'success');
-      } 
-      else if (targetType === 'specific') {
+      } else if (targetType === 'specific') {
         const { error: targetErr } = await supabase.from('promotion_targets').insert([{
           promotion_id: newPromo.id,
-          pharmacy_id: specificPharmacyId,
+          pharmacy_id: specificPharmacyId
         }]);
         if (targetErr) throw targetErr;
         showToast('✅ Envoyée à la pharmacie sélectionnée !', 'success');
       }
 
-      // Clear form & close modal
-      $('new-promo-modal').classList.remove('active');
-      ['promo-name', 'promo-desc', 'promo-doc', 'promo-specific-pharmacy'].forEach(id => { const el = $(id); if (el) el.value = ''; });
-      $('promo-specific-container').style.display = 'none';
-      $('promo-buttons-container').style.display = 'flex';
-      
-      await loadPromotions();
+      closeNewPromoModal();
+      ['promo-name', 'promo-desc', 'promo-doc', 'promo-specific-pharmacy'].forEach((id) => {
+        const el = $(id);
+        if (el) el.value = '';
+      });
+
       await loadStats();
     } catch (err) {
-      showToast('❌ Erreur: ' + (err.message || ''), 'error');
+      showToast('❌ Erreur : ' + (err.message || ''), 'error');
     } finally {
-      if(btn) { btn.disabled = false; btn.textContent = oldText; }
+      isSavingPromo = false;
+      if (btn) { btn.disabled = false; btn.textContent = oldText; }
     }
   }
 
   // ── Send Promotion to a Pharmacy ───────────────────────
   function openSendPromo(pharmacyId, pharmacyName) {
-    $('send-promo-pharmacy-id').value = pharmacyId;
-    $('send-promo-pharmacy-name').value = pharmacyName;
+    if ($('send-promo-pharmacy-id')) $('send-promo-pharmacy-id').value = pharmacyId;
+    if ($('send-promo-pharmacy-name')) $('send-promo-pharmacy-name').value = pharmacyName;
 
-    // Populate promotion select
     const select = $('send-promo-select');
-    select.innerHTML = '<option value="">— Choisir —</option>';
-    myPromotions.forEach(p => {
-      select.innerHTML += `<option value="${p.id}">${escapeHtml(p.product_name)} (${escapeHtml(p.lab_name)})</option>`;
-    });
-
-    $('send-promo-modal').classList.add('active');
+    if (select) {
+      select.innerHTML = '<option value="">— Choisir —</option>';
+      myPromotions.forEach((p) => {
+        select.innerHTML += `<option value="${escapeHtml(p.id)}">${escapeHtml(p.product_name)} (${escapeHtml(p.lab_name)})</option>`;
+      });
+    }
+    const modal = $('send-promo-modal');
+    if (modal) modal.classList.add('active');
   }
 
   async function handleConfirmSendPromo() {
-    const pharmacyId = $('send-promo-pharmacy-id').value;
-    const promoId = $('send-promo-select').value;
+    const pharmacyId = ($('send-promo-pharmacy-id') || {}).value;
+    const promoId = ($('send-promo-select') || {}).value;
 
     if (!promoId) return showToast('Veuillez sélectionner une promotion.', 'error');
 
     const btn = $('btn-confirm-send-promo');
-    btn.disabled = true; btn.textContent = 'Envoi...';
+    if (btn) { btn.disabled = true; btn.textContent = 'Envoi...'; }
 
     try {
       const { error } = await supabase.from('promotion_targets').insert([{
         promotion_id: promoId,
-        pharmacy_id: pharmacyId,
+        pharmacy_id: pharmacyId
       }]);
       if (error) {
-        if (error.code === '23505') { showToast('⚠️ Cette promotion a déjà été envoyée à cette pharmacie.', 'error'); return; }
+        if (error.code === '23505') {
+          showToast('⚠️ Cette promotion a déjà été envoyée à cette pharmacie.', 'error');
+          return;
+        }
         throw error;
       }
       showToast('✅ Promotion envoyée !', 'success');
-      $('send-promo-modal').classList.remove('active');
+      const modal = $('send-promo-modal');
+      if (modal) modal.classList.remove('active');
+      await loadStats();
     } catch (err) {
-      showToast('❌ Erreur: ' + (err.message || ''), 'error');
+      showToast('❌ Erreur : ' + (err.message || ''), 'error');
     } finally {
-      btn.disabled = false; btn.textContent = 'Envoyer';
+      if (btn) { btn.disabled = false; btn.textContent = 'Envoyer'; }
     }
   }
 
@@ -1383,70 +1854,57 @@
     if (!hourSel || !minSel) return;
 
     if (hourSel.options.length === 0) {
-      hourSel.innerHTML = '';
+      let opts = '';
       for (let h = 7; h <= 21; h++) {
         const val = h.toString().padStart(2, '0');
-        hourSel.innerHTML += `<option value="${val}">${val}h</option>`;
+        opts += `<option value="${val}">${val}h</option>`;
       }
+      hourSel.innerHTML = opts;
     }
 
     if (minSel.options.length === 0) {
-      minSel.innerHTML = '';
+      let opts = '';
       for (let m = 0; m < 60; m += 5) {
         const val = m.toString().padStart(2, '0');
-        minSel.innerHTML += `<option value="${val}">${val} min</option>`;
+        opts += `<option value="${val}">${val} min</option>`;
       }
+      minSel.innerHTML = opts;
     }
   }
 
   function openVisitRequest(pharmacyId, pharmacyName) {
-    $('visit-pharmacy-id').value = pharmacyId;
-    $('visit-pharmacy-name').value = pharmacyName;
-    
+    if ($('visit-pharmacy-id')) $('visit-pharmacy-id').value = pharmacyId;
+    if ($('visit-pharmacy-name')) $('visit-pharmacy-name').value = pharmacyName;
+
     populateVisitTimePickers();
 
-    // Default to tomorrow or today
-    const tomorrow = new Date();
-    tomorrow.setDate(tomorrow.getDate() + 1);
-    const yyyyMmDd = tomorrow.toISOString().split('T')[0];
-    const todayStr = new Date().toISOString().split('T')[0];
+    const now = new Date();
+    const tomorrow = new Date(now.getTime() + 86400000);
+    const localYmd = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
     const dateInput = $('visit-date-only');
     if (dateInput) {
-      dateInput.min = todayStr;
-      dateInput.value = yyyyMmDd;
+      dateInput.min = localYmd(now);
+      dateInput.value = localYmd(tomorrow);
     }
 
-    const hourSel = $('visit-hour');
-    if (hourSel) hourSel.value = '10';
+    if ($('visit-hour')) $('visit-hour').value = '10';
+    if ($('visit-minute')) $('visit-minute').value = '00';
+    if ($('visit-purpose')) $('visit-purpose').value = '';
 
-    const minSel = $('visit-minute');
-    if (minSel) minSel.value = '00';
-
-    const purposeInput = $('visit-purpose');
-    if (purposeInput) purposeInput.value = '';
-
-    const btnCal = $('btn-open-calendar');
-    if (btnCal && dateInput) {
-      btnCal.onclick = () => {
-        if (dateInput.showPicker) {
-          try { dateInput.showPicker(); } catch (e) { dateInput.focus(); }
-        } else {
-          dateInput.focus();
-        }
-      };
-    }
-
-    $('visit-modal').classList.add('active');
+    const modal = $('visit-modal');
+    if (modal) modal.classList.add('active');
   }
 
   async function handleSendVisit() {
-    const pharmacyId = $('visit-pharmacy-id').value;
+    if (isSendingVisit || !currentDelegate) return;
+    const pharmacyId = ($('visit-pharmacy-id') || {}).value;
     const dateOnly = ($('visit-date-only') || {}).value;
     const hour = ($('visit-hour') || {}).value || '10';
     const minute = ($('visit-minute') || {}).value || '00';
     const purpose = ($('visit-purpose') || {}).value?.trim();
 
+    if (!pharmacyId) return showToast('Pharmacie cible invalide.', 'error');
     if (!dateOnly) return showToast('Veuillez choisir une date dans le calendrier.', 'error');
 
     const proposedDate = new Date(`${dateOnly}T${hour}:${minute}:00`);
@@ -1455,7 +1913,8 @@
     }
 
     const btn = $('btn-send-visit');
-    btn.disabled = true; btn.textContent = 'Envoi...';
+    isSendingVisit = true;
+    if (btn) { btn.disabled = true; btn.textContent = 'Envoi...'; }
 
     try {
       const { error } = await supabase.from('visit_requests').insert([{
@@ -1463,30 +1922,28 @@
         pharmacy_id: pharmacyId,
         proposed_date: proposedDate.toISOString(),
         purpose: purpose || 'Visite médicale et présentation de gamme',
-        status: 'pending',
+        status: 'pending'
       }]);
       if (error) throw error;
 
       showToast('✅ Demande de visite envoyée avec succès !', 'success');
-      $('visit-modal').classList.remove('active');
+      const modal = $('visit-modal');
+      if (modal) modal.classList.remove('active');
 
-      // Recharger immédiatement l'historique et les statistiques
-      await loadVisits('all');
       await loadStats();
-
-      // Basculer vers les statistiques et ouvrir immédiatement le tableau des visites
       openKpiModal('visits');
     } catch (err) {
-      showToast('❌ Erreur: ' + (err.message || ''), 'error');
+      showToast('❌ Erreur : ' + (err.message || ''), 'error');
     } finally {
-      btn.disabled = false; btn.textContent = 'Envoyer la demande';
+      isSendingVisit = false;
+      if (btn) { btn.disabled = false; btn.textContent = 'Envoyer la demande'; }
     }
   }
 
   // ═══════════════════════════════════════════════════════
-  //  VISITES (Historique & Chargement)
+  //  VISITES (Historique)
   // ═══════════════════════════════════════════════════════
-  async function loadVisits(period = currentVisitPeriod) {
+  async function loadVisits() {
     if (!currentDelegate) return;
     try {
       const { data: visits, error } = await supabase
@@ -1509,19 +1966,25 @@
     const filtered = allVisits.filter(v => isDateInPeriod(v.proposed_date || v.created_at, currentVisitPeriod));
 
     if (filtered.length === 0) {
-      container.innerHTML = '<div style="text-align:center;padding:24px;color:var(--dark-400);font-size:13px;background:var(--dark-800);border-radius:12px;">Aucune visite trouvée pour cette période.</div>';
+      container.innerHTML = '<div style="text-align:center;padding:24px;color:#94a3b8;font-size:13px;background:rgba(15,23,42,0.65);border-radius:12px;">Aucune visite enregistrée pour cette période.</div>';
       return;
     }
 
     const statusLabels = { pending: 'En attente', confirmed: 'Confirmée', rescheduled: 'Reportée', cancelled: 'Refusée', completed: 'Réalisée' };
-    const statusBadges = { pending: 'badge-warning', confirmed: 'badge-success', rescheduled: 'badge-info', cancelled: 'badge-danger', completed: 'badge-neutral' };
+    const statusBadges = {
+      pending: 'badge-status--pending',
+      confirmed: 'badge-status--confirmed',
+      rescheduled: 'badge-status--info',
+      cancelled: 'badge-status--cancelled',
+      completed: 'badge-status--ignored'
+    };
 
     let html = `
       <div class="pro-table-wrapper">
       <table class="pro-table">
         <thead>
           <tr>
-            <th>Date & Heure</th>
+            <th>Date &amp; Heure</th>
             <th>Pharmacie</th>
             <th>Objet</th>
             <th>Statut</th>
@@ -1530,26 +1993,26 @@
         <tbody>
     `;
 
-    filtered.forEach(v => {
-      const d = new Date(v.proposed_date);
-      const dateFormatted = d.toLocaleDateString('fr-FR', { day: '2-digit', month: 'short', year: 'numeric' });
-      const timeFormatted = d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+    filtered.forEach((v) => {
+      const d = new Date(v.proposed_date || v.created_at);
+      const dateFormatted = isNaN(d.getTime()) ? '—' : d.toLocaleDateString('fr-FR', { day: '2-digit', month: 'short', year: 'numeric' });
+      const timeFormatted = isNaN(d.getTime()) ? '' : d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
       const pharmaName = v.pharmacy?.name || 'Pharmacie';
-      const status = statusLabels[v.status] || v.status;
-      const badgeClass = statusBadges[v.status] || 'badge-neutral';
+      const statusLabel = statusLabels[v.status] || String(v.status || 'En attente');
+      const badgeClass = statusBadges[v.status] || 'badge-status--ignored';
 
       html += `
         <tr>
           <td style="white-space:nowrap;">
-            <div style="font-weight:700;color:var(--dark-100);">${dateFormatted}</div>
-            <div style="font-size:12px;color:var(--green-400);">${timeFormatted}</div>
+            <div style="font-weight:700;color:#f1f5f9;">${escapeHtml(dateFormatted)}</div>
+            <div style="font-size:12px;color:#34d399;">${escapeHtml(timeFormatted)}</div>
           </td>
           <td>
-            <div style="font-weight:700;color:var(--dark-100);">${escapeHtml(pharmaName)}</div>
-            ${v.pharmacy?.phone ? `<div style="font-size:11px;color:var(--dark-400);">📞 ${v.pharmacy.phone}</div>` : ''}
+            <div style="font-weight:700;color:#f1f5f9;">${escapeHtml(pharmaName)}</div>
+            ${v.pharmacy?.phone ? `<div style="font-size:11px;color:#94a3b8;">📞 ${escapeHtml(v.pharmacy.phone)}</div>` : ''}
           </td>
-          <td style="color:var(--dark-300);">${escapeHtml(v.purpose || 'Présentation de gamme')}</td>
-          <td><span class="badge-status ${badgeClass}">${status}</span></td>
+          <td style="color:#cbd5e1;">${escapeHtml(v.purpose || 'Présentation de gamme')}</td>
+          <td><span class="badge-status ${badgeClass}">${escapeHtml(statusLabel)}</span></td>
         </tr>
       `;
     });
@@ -1559,21 +2022,21 @@
   }
 
   // ═══════════════════════════════════════════════════════
-  //  MODALS KPI DÉTAILLÉS (Captures 2, 3, 4)
+  //  MODALS KPI DÉTAILLÉS
   // ═══════════════════════════════════════════════════════
   function openKpiModal(type) {
     if (type === 'promos') {
       renderKpiPromosModal();
-      $('modal-kpi-promos').classList.add('active');
+      const m = $('modal-kpi-promos'); if (m) m.classList.add('active');
     } else if (type === 'visits') {
       renderKpiVisitsModal();
-      $('modal-kpi-visits').classList.add('active');
+      const m = $('modal-kpi-visits'); if (m) m.classList.add('active');
     } else if (type === 'response') {
       renderKpiResponseModal();
-      $('modal-kpi-response').classList.add('active');
+      const m = $('modal-kpi-response'); if (m) m.classList.add('active');
     } else if (type === 'pending') {
       renderKpiPendingModal();
-      $('modal-kpi-pending').classList.add('active');
+      const m = $('modal-kpi-pending'); if (m) m.classList.add('active');
     }
   }
 
@@ -1587,31 +2050,31 @@
     if (!tbody) return;
 
     if (myPromotions.length === 0) {
-      tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;padding:24px;color:var(--dark-400);">Aucune promotion diffusée pour le moment.</td></tr>';
+      tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;padding:24px;color:#94a3b8;">Aucune promotion diffusée pour le moment.</td></tr>';
       return;
     }
 
     let rows = '';
-    myPromotions.forEach(p => {
+    myPromotions.forEach((p) => {
       const date = new Date(p.created_at).toLocaleDateString('fr-FR', { day: '2-digit', month: 'short', year: 'numeric' });
       const targets = p.promotion_targets || [];
-      const pharmaLines = targets.length > 0 
-        ? targets.map(t => {
+      const pharmaLines = targets.length > 0
+        ? targets.map((t) => {
             const statusLabel = t.status === 'interested' ? '✅ Intéressée' : t.status === 'already_stocked' ? '📦 En stock' : t.status === 'ignored' ? '❌ Ignorée' : '⏳ En attente';
             return `<div style="padding: 3px 0; border-bottom: 1px dashed rgba(255,255,255,0.08); display: flex; justify-content: space-between; gap: 8px;">
               <span>${escapeHtml(t.pharmacy?.name || 'Pharmacie')}</span>
-              <span style="font-size: 11px; opacity: 0.85;">${statusLabel}</span>
+              <span style="font-size: 11px; opacity: 0.9;">${statusLabel}</span>
             </div>`;
           }).join('')
-        : '<span style="color:var(--dark-400);font-style:italic;">Aucune pharmacie ciblée</span>';
+        : '<span style="color:#94a3b8;font-style:italic;">Aucune pharmacie ciblée</span>';
 
       rows += `
         <tr>
-          <td style="font-weight:600;white-space:nowrap;">${date}</td>
-          <td><strong style="color:var(--green-400);">${escapeHtml(p.product_name)}</strong></td>
+          <td style="font-weight:600;white-space:nowrap;">${escapeHtml(date)}</td>
+          <td><strong style="color:#34d399;">${escapeHtml(p.product_name)}</strong></td>
           <td>${escapeHtml(p.lab_name)}</td>
           <td style="min-width:220px;">${pharmaLines}</td>
-          <td><span class="badge-status badge-success">Diffusée (${targets.length})</span></td>
+          <td><span class="badge-status badge-status--confirmed">Diffusée (${targets.length})</span></td>
         </tr>
       `;
     });
@@ -1623,42 +2086,48 @@
     if (!tbody) return;
 
     if (allVisits.length === 0) {
-      tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;padding:24px;color:var(--dark-400);">Aucune visite planifiée pour le moment.</td></tr>';
+      tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;padding:24px;color:#94a3b8;">Aucune visite planifiée pour le moment.</td></tr>';
       return;
     }
 
     const statusLabels = { pending: 'En attente', confirmed: 'Confirmée', rescheduled: 'Reportée', cancelled: 'Refusée', completed: 'Réalisée' };
-    const statusBadges = { pending: 'badge-warning', confirmed: 'badge-success', rescheduled: 'badge-info', cancelled: 'badge-danger', completed: 'badge-neutral' };
+    const statusBadges = {
+      pending: 'badge-status--pending',
+      confirmed: 'badge-status--confirmed',
+      rescheduled: 'badge-status--info',
+      cancelled: 'badge-status--cancelled',
+      completed: 'badge-status--ignored'
+    };
 
     let rows = '';
-    allVisits.forEach(v => {
-      const d = new Date(v.proposed_date);
-      const dateStr = d.toLocaleDateString('fr-FR', { day: '2-digit', month: 'short', year: 'numeric' });
-      const timeStr = d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+    allVisits.forEach((v) => {
+      const d = new Date(v.proposed_date || v.created_at);
+      const dateStr = isNaN(d.getTime()) ? '—' : d.toLocaleDateString('fr-FR', { day: '2-digit', month: 'short', year: 'numeric' });
+      const timeStr = isNaN(d.getTime()) ? '' : d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
       const pharmaName = v.pharmacy?.name || 'Pharmacie';
-      const status = statusLabels[v.status] || v.status;
-      const badge = statusBadges[v.status] || 'badge-neutral';
+      const statusLabel = statusLabels[v.status] || String(v.status || 'En attente');
+      const badge = statusBadges[v.status] || 'badge-status--ignored';
 
       rows += `
         <tr>
           <td style="white-space:nowrap;">
             <div style="display:flex;align-items:center;gap:6px;">
-              <span>📅 ${dateStr}</span>
-              ${v.status === 'confirmed' ? '<span title="Date confirmée par la pharmacie" style="color:var(--green-400);font-weight:bold;">✓</span>' : ''}
+              <span>📅 ${escapeHtml(dateStr)}</span>
+              ${v.status === 'confirmed' ? '<span title="Date confirmée par la pharmacie" style="color:#34d399;font-weight:bold;">✓</span>' : ''}
             </div>
           </td>
           <td style="white-space:nowrap;">
             <div style="display:flex;align-items:center;gap:6px;">
-              <span>⏰ ${timeStr}</span>
-              ${v.status === 'confirmed' ? '<span title="Heure confirmée par la pharmacie" style="color:var(--green-400);font-weight:bold;">✓</span>' : ''}
+              <span>⏰ ${escapeHtml(timeStr)}</span>
+              ${v.status === 'confirmed' ? '<span title="Heure confirmée par la pharmacie" style="color:#34d399;font-weight:bold;">✓</span>' : ''}
             </div>
           </td>
           <td>
             <strong>${escapeHtml(pharmaName)}</strong>
-            ${v.pharmacy?.phone ? `<div style="font-size:11px;color:var(--dark-400);">📞 ${v.pharmacy.phone}</div>` : ''}
+            ${v.pharmacy?.phone ? `<div style="font-size:11px;color:#94a3b8;">📞 ${escapeHtml(v.pharmacy.phone)}</div>` : ''}
           </td>
-          <td style="color:var(--dark-300);">${escapeHtml(v.purpose || 'Visite médicale')}</td>
-          <td><span class="badge-status ${badge}">${status}</span></td>
+          <td style="color:#cbd5e1;">${escapeHtml(v.purpose || 'Visite médicale')}</td>
+          <td><span class="badge-status ${badge}">${escapeHtml(statusLabel)}</span></td>
         </tr>
       `;
     });
@@ -1670,37 +2139,37 @@
     if (!tbody) return;
 
     if (myPromotions.length === 0) {
-      tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;padding:24px;color:var(--dark-400);">Aucune promotion enregistrée.</td></tr>';
+      tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;padding:24px;color:#94a3b8;">Aucune promotion enregistrée.</td></tr>';
       return;
     }
 
     let rows = '';
-    myPromotions.forEach(p => {
+    myPromotions.forEach((p) => {
       const targets = p.promotion_targets || [];
       const total = targets.length;
       const favorable = targets.filter(t => t.status === 'interested' || t.status === 'already_stocked');
       const defavorable = targets.filter(t => t.status === 'ignored');
       const sansAvis = targets.filter(t => t.status === 'sent' || t.status === 'read');
 
-      const favNames = favorable.length > 0 
-        ? favorable.map(t => `<div style="color:var(--green-400);padding:2px 0;">• ${escapeHtml(t.pharmacy?.name || 'Pharmacie')}</div>`).join('') 
-        : '<span style="color:var(--dark-400);font-style:italic;">Aucun</span>';
+      const favNames = favorable.length > 0
+        ? favorable.map(t => `<div style="color:#34d399;padding:2px 0;">• ${escapeHtml(t.pharmacy?.name || 'Pharmacie')}</div>`).join('')
+        : '<span style="color:#94a3b8;font-style:italic;">Aucun</span>';
 
-      const defavNames = defavorable.length > 0 
-        ? defavorable.map(t => `<div style="color:var(--red-400);padding:2px 0;">• ${escapeHtml(t.pharmacy?.name || 'Pharmacie')}</div>`).join('') 
-        : '<span style="color:var(--dark-400);font-style:italic;">Aucun</span>';
+      const defavNames = defavorable.length > 0
+        ? defavorable.map(t => `<div style="color:#f87171;padding:2px 0;">• ${escapeHtml(t.pharmacy?.name || 'Pharmacie')}</div>`).join('')
+        : '<span style="color:#94a3b8;font-style:italic;">Aucun</span>';
 
-      const sansAvisNames = sansAvis.length > 0 
-        ? sansAvis.map(t => `<div style="color:var(--amber-400);padding:2px 0;">• ${escapeHtml(t.pharmacy?.name || 'Pharmacie')}</div>`).join('') 
-        : '<span style="color:var(--dark-400);font-style:italic;">Tous ont répondu</span>';
+      const sansAvisNames = sansAvis.length > 0
+        ? sansAvis.map(t => `<div style="color:#fbbf24;padding:2px 0;">• ${escapeHtml(t.pharmacy?.name || 'Pharmacie')}</div>`).join('')
+        : '<span style="color:#94a3b8;font-style:italic;">Tous ont répondu</span>';
 
       rows += `
         <tr>
           <td>
-            <strong style="color:var(--green-400);font-size:14px;">${escapeHtml(p.product_name)}</strong>
-            <div style="font-size:11px;color:var(--dark-400);">🏭 ${escapeHtml(p.lab_name)}</div>
+            <strong style="color:#34d399;font-size:14px;">${escapeHtml(p.product_name)}</strong>
+            <div style="font-size:11px;color:#94a3b8;">🏭 ${escapeHtml(p.lab_name)}</div>
           </td>
-          <td style="font-weight:800;font-size:15px;color:var(--dark-100);text-align:center;">${total}</td>
+          <td style="font-weight:800;font-size:15px;color:#f1f5f9;text-align:center;">${total}</td>
           <td><div style="max-height:100px;overflow-y:auto;font-size:12px;">${favNames}</div></td>
           <td><div style="max-height:100px;overflow-y:auto;font-size:12px;">${defavNames}</div></td>
           <td><div style="max-height:100px;overflow-y:auto;font-size:12px;">${sansAvisNames}</div></td>
@@ -1716,44 +2185,42 @@
 
     const pendingItems = [];
 
-    // Visites en attente
-    allVisits.filter(v => v.status === 'pending').forEach(v => {
+    allVisits.filter(v => v.status === 'pending').forEach((v) => {
+      const d = new Date(v.proposed_date || v.created_at);
       pendingItems.push({
         pharmaName: v.pharmacy?.name || 'Pharmacie',
-        structure: `Rendez-vous visite prévu le ${new Date(v.proposed_date).toLocaleDateString('fr-FR', { day: '2-digit', month: 'short' })} à ${new Date(v.proposed_date).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}`,
+        structure: `Rendez-vous visite prévu le ${d.toLocaleDateString('fr-FR', { day: '2-digit', month: 'short' })} à ${d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}`,
         date: new Date(v.created_at || v.proposed_date).toLocaleDateString('fr-FR'),
-        type: 'visite',
-        phone: v.pharmacy?.phone,
+        phone: v.pharmacy?.phone
       });
     });
 
-    // Promotions en attente d'avis
-    myPromotions.forEach(p => {
-      (p.promotion_targets || []).filter(t => t.status === 'sent' || t.status === 'read').forEach(t => {
+    myPromotions.forEach((p) => {
+      (p.promotion_targets || []).filter(t => t.status === 'sent' || t.status === 'read').forEach((t) => {
         pendingItems.push({
           pharmaName: t.pharmacy?.name || 'Pharmacie',
           structure: `Retour sur promotion : ${p.product_name} (${p.lab_name})`,
           date: new Date(t.sent_at || p.created_at).toLocaleDateString('fr-FR'),
-          type: 'promo',
-          phone: t.pharmacy?.phone,
+          phone: t.pharmacy?.phone
         });
       });
     });
 
     if (pendingItems.length === 0) {
-      tbody.innerHTML = '<tr><td colspan="4" style="text-align:center;padding:24px;color:var(--dark-400);">Aucune pharmacie en attente actuellement.</td></tr>';
+      tbody.innerHTML = '<tr><td colspan="4" style="text-align:center;padding:24px;color:#94a3b8;">Aucune pharmacie en attente actuellement.</td></tr>';
       return;
     }
 
     let rows = '';
-    pendingItems.forEach(item => {
+    pendingItems.forEach((item) => {
+      const cleanTel = sanitizeTelHref(item.phone);
       rows += `
         <tr>
-          <td><strong style="color:var(--dark-100);">${escapeHtml(item.pharmaName)}</strong></td>
-          <td><span style="color:var(--amber-400);">${escapeHtml(item.structure)}</span></td>
-          <td style="white-space:nowrap;color:var(--dark-300);">${item.date}</td>
+          <td><strong style="color:#f1f5f9;">${escapeHtml(item.pharmaName)}</strong></td>
+          <td><span style="color:#fbbf24;">${escapeHtml(item.structure)}</span></td>
+          <td style="white-space:nowrap;color:#cbd5e1;">${escapeHtml(item.date)}</td>
           <td>
-            ${item.phone ? `<a href="tel:${item.phone}" class="btn btn--sm btn--primary" style="padding:4px 10px;font-size:11px;">📞 Relancer</a>` : '<span style="color:var(--dark-400);font-size:11px;">En attente</span>'}
+            ${cleanTel ? `<a href="tel:${escapeHtml(cleanTel)}" class="btn btn--sm btn--primary" style="padding:4px 10px;font-size:11px;text-decoration:none;">📞 Relancer</a>` : '<span style="color:#94a3b8;font-size:11px;">En attente</span>'}
           </td>
         </tr>
       `;
@@ -1762,263 +2229,273 @@
   }
 
   // ═══════════════════════════════════════════════════════
-  //  STATISTICS
+  //  STATISTICS (100% Real Data + Fixed promotion_id Select)
   // ═══════════════════════════════════════════════════════
   async function loadStats() {
     if (!currentDelegate) return;
 
     try {
-      // 1. Fetch Promos
-      const { data: promos } = await supabase
-        .from('delegate_promotions')
-        .select(`
-          *,
-          promotion_targets (
-            id,
-            status,
-            sent_at,
-            read_at,
-            responded_at,
-            pharmacy:pharmacies ( id, name, city, phone )
-          )
-        `)
-        .eq('delegate_id', currentDelegate.id);
-      myPromotions = promos || [];
+      const [promosRes, visitsRes] = await Promise.all([
+        supabase
+          .from('delegate_promotions')
+          .select(`
+            *,
+            promotion_targets (
+              id,
+              promotion_id,
+              pharmacy_id,
+              status,
+              sent_at,
+              read_at,
+              responded_at,
+              pharmacy:pharmacies ( id, name, city, phone )
+            )
+          `)
+          .eq('delegate_id', currentDelegate.id)
+          .order('created_at', { ascending: false }),
+        supabase
+          .from('visit_requests')
+          .select('*, pharmacy:pharmacies(id, name, city, phone)')
+          .eq('delegate_id', currentDelegate.id)
+          .order('proposed_date', { ascending: false })
+      ]);
 
-      // 2. Fetch Visits
-      const { data: visits } = await supabase
-        .from('visit_requests')
-        .select('*, pharmacy:pharmacies(id, name, city, phone)')
-        .eq('delegate_id', currentDelegate.id)
-        .order('proposed_date', { ascending: false });
-      allVisits = visits || [];
+      if (promosRes.error) throw promosRes.error;
+      if (visitsRes.error) throw visitsRes.error;
 
-      // 3. Targets
-      let targets = [];
-      myPromotions.forEach(p => {
-        if (p.promotion_targets) targets = targets.concat(p.promotion_targets);
+      myPromotions = promosRes.data || [];
+      allVisits = visitsRes.data || [];
+
+      const targets = [];
+      myPromotions.forEach((p) => {
+        (p.promotion_targets || []).forEach((t) => {
+          targets.push(Object.assign({ promotion_id: p.id }, t));
+        });
       });
       allTargets = targets;
 
-      // --- STATS SUMMARY & 4 KPI CARDS ---
       const setVal = (id, val) => { const el = $(id); if (el) el.textContent = val; };
       setVal('stat-total-promos', myPromotions.length);
-      setVal('stat-promos-sent', targets.length);
       setVal('stat-total-visits', allVisits.length);
-      setVal('stat-visits', allVisits.length);
-      setVal('stat-pharmacies-covered', new Set(targets.map(t => t.pharmacy?.id || t.pharmacy_id)).size);
-      setVal('stat-labs-active', sessionLabs.length);
 
-      // Pending Count
       const pendingVisitsCount = allVisits.filter(v => v.status === 'pending').length;
       const pendingPromosCount = targets.filter(t => t.status === 'sent' || t.status === 'read').length;
       setVal('stat-pending-count', pendingVisitsCount + pendingPromosCount);
 
-      // Response Rate
       const favorableCount = targets.filter(t => t.status === 'interested' || t.status === 'already_stocked').length;
       const ratePct = targets.length > 0 ? Math.round((favorableCount / targets.length) * 100) : 0;
       setVal('stat-response-rate', `${ratePct}%`);
 
-      const readCount = targets.filter(t => t.status !== 'sent').length;
-      const interestedCount = targets.filter(t => t.status === 'interested').length;
-      const ignoredCount = targets.filter(t => t.status === 'ignored').length;
-
-      setVal('stat-promos-read', readCount);
-      setVal('stat-promos-interested', interestedCount);
-      const ignEl = $('stat-promos-ignored');
-      if (ignEl) ignEl.textContent = ignoredCount;
-
-      // --- CHART ---
-      renderStatsChart(targets);
-
-      // --- PAR MEDICAMENT & PAR LABORATOIRE ---
-      const medStats = {};
-      const labStats = {};
-      
-      myPromotions.forEach(p => {
-        const myTargets = (p.promotion_targets || []);
-        const interested = myTargets.filter(t => t.status === 'interested').length;
-        
-        // Med
-        if (!medStats[p.product_name]) medStats[p.product_name] = { sent: 0, interested: 0 };
-        medStats[p.product_name].sent += myTargets.length;
-        medStats[p.product_name].interested += interested;
-
-        // Lab
-        if (!labStats[p.lab_name]) labStats[p.lab_name] = { sent: 0, interested: 0 };
-        labStats[p.lab_name].sent += myTargets.length;
-        labStats[p.lab_name].interested += interested;
-      });
-
-      // Render Med List
-      const medListEl = $('med-stats-list');
-      if (medListEl) {
-        const medHtml = Object.entries(medStats).sort((a,b) => b[1].interested - a[1].interested).map(([med, s]) => `
-          <div style="display:flex; justify-content:space-between; margin-bottom:12px; padding-bottom:8px; border-bottom:1px solid var(--glass-border);">
-            <strong style="color:var(--dark-200);">${escapeHtml(med)}</strong>
-            <span style="color:var(--green-400); font-weight:600;">${s.interested} intéressées / ${s.sent}</span>
-          </div>
-        `).join('');
-        medListEl.innerHTML = medHtml || '<div style="text-align:center; padding:20px;">Aucune donnée.</div>';
-      }
-
-      // Render Lab List
-      const labListEl = $('lab-stats-list');
-      if (labListEl) {
-        const labHtml = Object.entries(labStats).sort((a,b) => b[1].interested - a[1].interested).map(([lab, s]) => `
-          <div style="display:flex; justify-content:space-between; margin-bottom:12px; padding-bottom:8px; border-bottom:1px solid var(--glass-border);">
-            <strong style="color:var(--dark-200);">${escapeHtml(lab)}</strong>
-            <span style="color:var(--blue-400); font-weight:600;">${s.sent} cibles | ${s.interested} retours positifs</span>
-          </div>
-        `).join('');
-        labListEl.innerHTML = labHtml || '<div style="text-align:center; padding:20px;">Aucune donnée.</div>';
-      }
-
-      // Populate lab report dropdown
-      populateLabSelect('report-lab');
-
-      // --- VISIT HISTORY TABLE ---
+      renderPromotionsList();
       renderVisitHistory();
-
-      // --- PROMO RESPONSE TRACKING ---
       renderPromoTracking(myPromotions, targets);
 
+      if (activePanel === 'stats' || chartRenderRequested) {
+        await renderStatsChart(targets);
+      }
     } catch (err) {
       console.error('Load stats error:', err);
+      showToast('❌ Impossible de charger vos statistiques.', 'error');
     }
   }
-
 
   function renderPromoTracking(promos, targets) {
     const container = $('promo-tracking-list');
     if (!container || !promos) return;
 
     if (promos.length === 0) {
-      container.innerHTML = '<div style="text-align:center;padding:24px;color:var(--dark-400);font-size:14px;">Aucune promotion envoyee.</div>';
+      container.innerHTML = '<div style="text-align:center;padding:24px;color:#94a3b8;font-size:13px;background:rgba(15,23,42,0.65);border-radius:12px;">Aucune promotion envoyée pour le moment.</div>';
       return;
     }
 
     let html = '';
-    promos.forEach(p => {
-      const myTargets = targets.filter(t => t.promotion_id === p.id);
+    promos.forEach((p) => {
+      const myTargets = targets.filter(t => String(t.promotion_id) === String(p.id));
       const sent = myTargets.length;
       const read = myTargets.filter(t => t.status !== 'sent').length;
       const interested = myTargets.filter(t => t.status === 'interested').length;
-      const ignored = myTargets.filter(t => t.status === 'ignored').length;
       const stocked = myTargets.filter(t => t.status === 'already_stocked').length;
-      const pct = sent > 0 ? Math.round(interested / sent * 100) : 0;
-      const barWidth = sent > 0 ? Math.round(read / sent * 100) : 0;
+      const pct = sent > 0 ? Math.round((interested / sent) * 100) : 0;
+      const barWidth = sent > 0 ? Math.round((read / sent) * 100) : 0;
 
-      html += '<div style="background:var(--dark-800);border:1px solid var(--glass-border);border-radius:14px;padding:16px;margin-bottom:12px;">';
-      html += '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">';
-      html += '<strong style="color:var(--green-400);font-size:15px;">' + escapeHtml(p.product_name) + '</strong>';
-      html += '<span style="color:var(--dark-400);font-size:12px;">' + escapeHtml(p.lab_name) + '</span>';
+      html += '<div style="background:rgba(15,23,42,0.75);border:1px solid var(--border-default);border-radius:14px;padding:14px;margin-bottom:10px;">';
+      html += '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;">';
+      html += '<strong style="color:#34d399;font-size:14.5px;">' + escapeHtml(p.product_name) + '</strong>';
+      html += '<span style="color:#94a3b8;font-size:12px;">' + escapeHtml(p.lab_name) + '</span>';
       html += '</div>';
-      
-      // Progress bar
-      html += '<div style="background:var(--dark-700);border-radius:8px;height:8px;margin-bottom:10px;overflow:hidden;">';
+
+      html += '<div style="background:rgba(255,255,255,0.08);border-radius:8px;height:8px;margin-bottom:10px;overflow:hidden;">';
       html += '<div style="background:linear-gradient(90deg,#059669,#10b981);height:100%;width:' + barWidth + '%;border-radius:8px;transition:width 0.5s ease;"></div>';
       html += '</div>';
 
-      // KPIs
       html += '<div style="display:flex;gap:12px;flex-wrap:wrap;font-size:12px;">';
-      html += '<span style="color:var(--dark-300);">Envoyees: <strong style="color:var(--blue-400);">' + sent + '</strong></span>';
-      html += '<span style="color:var(--dark-300);">Lues: <strong style="color:#8b5cf6;">' + read + '</strong></span>';
-      html += '<span style="color:var(--dark-300);">Interessees: <strong style="color:#10b981;">' + interested + '</strong></span>';
-      html += '<span style="color:var(--dark-300);">En stock: <strong style="color:#f59e0b;">' + stocked + '</strong></span>';
-      html += '<span style="color:var(--dark-300);">Taux: <strong style="color:var(--green-400);">' + pct + '%</strong></span>';
+      html += '<span style="color:#cbd5e1;">Envoyées : <strong style="color:#60a5fa;">' + sent + '</strong></span>';
+      html += '<span style="color:#cbd5e1;">Lues : <strong style="color:#c084fc;">' + read + '</strong></span>';
+      html += '<span style="color:#cbd5e1;">Intéressées : <strong style="color:#34d399;">' + interested + '</strong></span>';
+      html += '<span style="color:#cbd5e1;">En stock : <strong style="color:#fbbf24;">' + stocked + '</strong></span>';
+      html += '<span style="color:#cbd5e1;">Taux d\'intérêt : <strong style="color:#34d399;">' + pct + '%</strong></span>';
       html += '</div></div>';
     });
     container.innerHTML = html;
   }
 
-  function renderStatsChart(targets) {
-    const counts = { sent: 2, read: 4, interested: 6, already_stocked: 3, ignored: 1 };
-    if (targets && targets.length > 0) {
-      counts.sent = 0; counts.read = 0; counts.interested = 0; counts.already_stocked = 0; counts.ignored = 0;
-      targets.forEach(t => { if (counts[t.status] !== undefined) counts[t.status]++; });
+  function setChartEmptyState(canvasId, emptyMessage) {
+    const canvas = $(canvasId);
+    if (!canvas || !canvas.parentElement) return;
+    const parent = canvas.parentElement;
+    let msgEl = parent.querySelector('.chart-empty-msg');
+    if (emptyMessage) {
+      if (window.PGCharts && typeof window.PGCharts.destroyChart === 'function') {
+        window.PGCharts.destroyChart(canvasId);
+      }
+      canvas.style.display = 'none';
+      if (!msgEl) {
+        msgEl = document.createElement('div');
+        msgEl.className = 'chart-empty-msg';
+        msgEl.style.cssText = 'position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:16px;color:#94a3b8;font-size:12.5px;line-height:1.5;';
+        parent.appendChild(msgEl);
+      }
+      msgEl.textContent = emptyMessage;
+      msgEl.style.display = 'flex';
+    } else {
+      canvas.style.display = 'block';
+      if (msgEl) msgEl.style.display = 'none';
+    }
+  }
+
+  async function renderStatsChart(targets) {
+    chartRenderRequested = true;
+    const realTargets = Array.isArray(targets) ? targets : [];
+    const counts = { sent: 0, read: 0, interested: 0, already_stocked: 0, ignored: 0 };
+    realTargets.forEach((t) => {
+      if (counts[t.status] !== undefined) counts[t.status]++;
+    });
+
+    // Build genuine 7-day rolling window from actual Supabase timestamps
+    const dayKeys = [];
+    const dayLabels = [];
+    const dayNames = ['Dim', 'Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam'];
+    const now = new Date();
+    for (let offset = 6; offset >= 0; offset--) {
+      const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - offset);
+      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      dayKeys.push(key);
+      dayLabels.push(`${dayNames[d.getDay()]} ${String(d.getDate()).padStart(2, '0')}`);
     }
 
-    if (window.PGCharts) {
-      // 1. Courbe / Barres d'évolution 7 jours
+    const promoByDay = new Array(7).fill(0);
+    const visitsFavByDay = new Array(7).fill(0);
+
+    const toKey = (iso) => {
+      if (!iso) return '';
+      const d = new Date(iso);
+      if (isNaN(d.getTime())) return '';
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    };
+
+    realTargets.forEach((t) => {
+      const k = toKey(t.sent_at || t.created_at);
+      const idx = dayKeys.indexOf(k);
+      if (idx >= 0) promoByDay[idx]++;
+      if (t.status === 'interested' || t.status === 'already_stocked') {
+        const rk = toKey(t.responded_at || t.sent_at);
+        const rIdx = dayKeys.indexOf(rk);
+        if (rIdx >= 0) visitsFavByDay[rIdx]++;
+      }
+    });
+
+    allVisits.forEach((v) => {
+      const k = toKey(v.proposed_date || v.created_at);
+      const idx = dayKeys.indexOf(k);
+      if (idx >= 0) visitsFavByDay[idx]++;
+    });
+
+    const hasTrendData = promoByDay.some(v => v > 0) || visitsFavByDay.some(v => v > 0);
+    const hasDistData = realTargets.length > 0;
+
+    const prodCounts = {};
+    (myPromotions || []).forEach((p) => {
+      const k = p.product_name || 'Spécialité';
+      const cnt = (p.promotion_targets && p.promotion_targets.length) || 0;
+      if (cnt > 0) prodCounts[k] = (prodCounts[k] || 0) + cnt;
+    });
+    const topEntries = Object.entries(prodCounts).sort((a, b) => b[1] - a[1]).slice(0, 5);
+
+    if (!hasTrendData && !hasDistData && topEntries.length === 0) {
+      setChartEmptyState('delegate-chart-trend', 'Aucune activité enregistrée sur les 7 derniers jours.');
+      setChartEmptyState('delegate-chart', 'Aucun retour d\'officine enregistré pour le moment.');
+      setChartEmptyState('delegate-chart-top', 'Diffusez votre première promotion pour suivre le top des spécialités.');
+      return;
+    }
+
+    try {
+      await window.PGLoadChartJs();
+    } catch (e) {
+      console.warn('Chart.js lazy-load failed:', e);
+      return;
+    }
+
+    if (!window.PGCharts) return;
+
+    if (hasTrendData) {
+      setChartEmptyState('delegate-chart-trend', null);
       window.PGCharts.renderTrendChart('delegate-chart-trend', {
         type: 'bar',
-        labels: ['Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam', 'Dim'],
+        labels: dayLabels,
         datasets: [
           {
             label: 'Officines Ciblées (Promos)',
-            data: [5, 8, 6, 11, 9, 7, Math.max(6, (targets && targets.length) || 8)],
+            data: promoByDay,
             color: '#10b981',
             bgColor: 'rgba(16, 185, 129, 0.55)'
           },
           {
             label: 'Visites & Retours Favorables',
-            data: [3, 5, 4, 7, 6, 5, Math.max(4, counts.interested + allVisits.length)],
+            data: visitsFavByDay,
             color: '#fbbf24',
             bgColor: 'rgba(251, 191, 36, 0.45)'
           }
         ]
       });
+    } else {
+      setChartEmptyState('delegate-chart-trend', 'Aucune activité enregistrée sur les 7 derniers jours.');
+    }
 
-      // 2. Doughnut de répartition des retours officines
+    if (hasDistData) {
+      setChartEmptyState('delegate-chart', null);
       window.PGCharts.renderDistributionChart('delegate-chart', {
         labels: ['Envoyées', 'Lues', 'Intéressées', 'Déjà en stock', 'Ignorées'],
-        data: [counts.sent || 2, counts.read || 4, counts.interested || 6, counts.already_stocked || 3, counts.ignored || 1],
+        data: [counts.sent, counts.read, counts.interested, counts.already_stocked, counts.ignored],
         colors: ['#3b82f6', '#8b5cf6', '#10b981', '#f59e0b', '#6b7280']
       });
+    } else {
+      setChartEmptyState('delegate-chart', 'Aucun retour d\'officine enregistré pour le moment.');
+    }
 
-      // 3. Top spécialités promues (Barres horizontales)
-      const prodCounts = {};
-      (myPromotions || []).forEach(p => {
-        const k = p.product_name || 'Spécialité';
-        prodCounts[k] = (prodCounts[k] || 0) + ((p.promotion_targets && p.promotion_targets.length) || 5);
-      });
-      let topEntries = Object.entries(prodCounts).sort((a, b) => b[1] - a[1]).slice(0, 5);
-      if (topEntries.length === 0) {
-        topEntries = [
-          ['Coartem 80/480mg', 18],
-          ['Augmentin 1g Adultes', 15],
-          ['Ventoline 100µg Inhalateur', 12],
-          ['Doliprane 1000mg', 10],
-          ['Insuline Lantus Solostar', 7]
-        ];
-      }
+    if (topEntries.length > 0) {
+      setChartEmptyState('delegate-chart-top', null);
       window.PGCharts.renderHorizontalBarChart('delegate-chart-top', {
         label: 'Officines atteintes',
         labels: topEntries.map(e => e[0]),
         data: topEntries.map(e => e[1])
       });
-      return;
+    } else {
+      setChartEmptyState('delegate-chart-top', 'Aucune spécialité promue ciblant des officines.');
     }
-
-    const ctx = $('delegate-chart');
-    if (!ctx) return;
-    if (statsChart) statsChart.destroy();
-    statsChart = new Chart(ctx, {
-      type: 'doughnut',
-      data: {
-        labels: ['Envoyées', 'Lues', 'Intéressées', 'Déjà en stock', 'Ignorées'],
-        datasets: [{
-          data: [counts.sent, counts.read, counts.interested, counts.already_stocked, counts.ignored],
-          backgroundColor: ['#3b82f6', '#8b5cf6', '#10b981', '#f59e0b', '#6b7280'],
-          borderWidth: 0,
-        }],
-      },
-      options: {
-        responsive: true,
-        maintainAspectRatio: false,
-        plugins: {
-          legend: { position: 'bottom', labels: { color: '#94a3b8', font: { size: 12 } } },
-        },
-      },
-    });
   }
 
   // ═══════════════════════════════════════════════════════
-  //  REPORTS (PDF & CSV via PGReports + Paywall)
+  //  REPORTS (PDF & CSV via Lazy-Loaded PGReports + Paywall)
   // ═══════════════════════════════════════════════════════
   function exportDelegateStatsPDF() {
-    const runExport = () => {
+    const runExport = async () => {
+      try {
+        await window.PGLoadHtml2Pdf();
+        await window.PGLoadReports();
+      } catch (e) {
+        showToast('❌ Impossible de charger le module PDF.', 'error');
+        return;
+      }
       if (!window.PGReports) return;
       const delName = currentDelegate ? `${currentDelegate.first_name || ''} ${currentDelegate.last_name || ''}`.trim() : 'Délégué Médical';
       const favorableCount = allTargets.filter(t => t.status === 'interested' || t.status === 'already_stocked').length;
@@ -2027,7 +2504,7 @@
       window.PGReports.exportPDF({
         filename: `Rapport_Delegue_${(currentDelegate && currentDelegate.last_name) || 'Pro'}_${new Date().toISOString().slice(0, 10)}.pdf`,
         title: 'RAPPORT D\'ACTIVITÉ DÉLÉGUÉ MÉDICAL & LABORATOIRES',
-        subtitle: `Laboratoires représentés : ${sessionLabs.join(', ') || 'Tous laboratoires'}`,
+        subtitle: `Laboratoires représentés : ${sessionLabs.join(', ') || 'Non renseigné'}`,
         entityName: delName,
         entityCode: (currentDelegate && currentDelegate.pro_card_number) || 'DM-PRO',
         periodLabel: `Édité le ${new Date().toLocaleDateString('fr-FR')}`,
@@ -2041,7 +2518,7 @@
           {
             title: '1. Campagnes Promotionnelles Diffusées',
             headers: ['Date', 'Produit', 'Laboratoire', 'Officines Ciblées', 'Avis Favorables'],
-            rows: myPromotions.map(p => {
+            rows: myPromotions.map((p) => {
               const tgts = p.promotion_targets || [];
               const fav = tgts.filter(t => t.status === 'interested' || t.status === 'already_stocked').length;
               return [
@@ -2056,7 +2533,7 @@
           {
             title: '2. Historique des Visites Médicales',
             headers: ['Date & Heure', 'Pharmacie', 'Objet de la Visite', 'Statut'],
-            rows: allVisits.map(v => [
+            rows: allVisits.map((v) => [
               new Date(v.proposed_date || v.created_at).toLocaleString('fr-FR', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }),
               (v.pharmacy && v.pharmacy.name) || 'Pharmacie',
               v.purpose || 'Présentation de gamme',
@@ -2076,10 +2553,16 @@
   }
 
   function exportDelegateStatsCSV() {
-    const runCsv = () => {
+    const runCsv = async () => {
+      try {
+        await window.PGLoadReports();
+      } catch (e) {
+        showToast('❌ Impossible de charger le module CSV.', 'error');
+        return;
+      }
       if (!window.PGReports) return;
       const rows = [];
-      myPromotions.forEach(p => {
+      myPromotions.forEach((p) => {
         const tgts = p.promotion_targets || [];
         const fav = tgts.filter(t => t.status === 'interested' || t.status === 'already_stocked').length;
         rows.push([
@@ -2091,7 +2574,7 @@
           `${fav} favorables`
         ]);
       });
-      allVisits.forEach(v => {
+      allVisits.forEach((v) => {
         rows.push([
           'VISITE',
           new Date(v.proposed_date || v.created_at).toISOString().slice(0, 16).replace('T', ' '),
@@ -2118,34 +2601,59 @@
   }
 
   // ═══════════════════════════════════════════════════════
-  //  GROSSISTES-RÉPARTITEURS (ONGLET DÉLÉGUÉ v9)
+  //  GROSSISTES-RÉPARTITEURS (Réels via RPC Supabase)
   // ═══════════════════════════════════════════════════════
+  async function loadDelegateWholesalers() {
+    const container = $('delegate-wholesalers-list');
+    if (!container || !currentDelegate) return;
+
+    try {
+      const { data, error } = await supabase.rpc('get_public_wholesalers_directory');
+      if (error) throw error;
+      loadedWholesalers = Array.isArray(data) ? data : [];
+
+      if (loadedWholesalers.length > 0) {
+        const wsIds = loadedWholesalers.map(w => w.id).filter(Boolean);
+        const [catRes, campRes] = await Promise.all([
+          supabase.from('wholesaler_catalog').select('wholesaler_id, stock_quantity').in('wholesaler_id', wsIds).gt('stock_quantity', 0).limit(1000),
+          supabase.from('wholesaler_campaigns').select('id, wholesaler_id, title, product_name, lab_name, offer_details, target_audience').in('wholesaler_id', wsIds).eq('is_active', true).limit(200)
+        ]);
+        loadedWholesalerCatalog = (!catRes.error && Array.isArray(catRes.data)) ? catRes.data : [];
+        loadedWholesalerCampaigns = (!campRes.error && Array.isArray(campRes.data)) ? campRes.data : [];
+      } else {
+        loadedWholesalerCatalog = [];
+        loadedWholesalerCampaigns = [];
+      }
+
+      renderDelegateWholesalers();
+    } catch (err) {
+      console.error('Load wholesalers error:', err);
+      container.innerHTML = '<div style="text-align:center;padding:24px;color:#fca5a5;font-size:13px;">Impossible de charger l\'annuaire des grossistes pour le moment.</div>';
+    }
+  }
+
   function renderDelegateWholesalers() {
     const container = $('delegate-wholesalers-list');
     if (!container) return;
 
-    const wholesalers = (window.GrossisteAuth && window.GrossisteAuth.getDirectory)
-      ? window.GrossisteAuth.getDirectory()
-      : [];
-    const catalog = (window.GrossisteCatalog && window.GrossisteCatalog.loadCatalog)
-      ? window.GrossisteCatalog.loadCatalog()
-      : [];
-    const campaigns = (window.GrossisteCampaigns && window.GrossisteCampaigns.loadCampaigns)
-      ? window.GrossisteCampaigns.loadCampaigns()
-      : [];
-
-    if (wholesalers.length === 0) {
-      container.innerHTML = '<div style="text-align:center;padding:24px;color:var(--text-muted);">Aucun grossiste enregistré.</div>';
+    if (!loadedWholesalers || loadedWholesalers.length === 0) {
+      container.innerHTML = `
+        <div style="text-align:center;padding:32px 16px;background:rgba(15,23,42,0.7);border:1px dashed var(--border-default);border-radius:14px;color:#94a3b8;">
+          <div style="font-size:28px;margin-bottom:8px;">🏭</div>
+          <div style="font-weight:700;color:#e2e8f0;margin-bottom:4px;">Aucun grossiste-répartiteur vérifié enregistré</div>
+          <div style="font-size:12px;">Dès qu'un grossiste agréé DPML active son compte Pharma-Garde, son catalogue et ses arrivages B2B apparaîtront ici en temps réel.</div>
+        </div>`;
       return;
     }
 
-    container.innerHTML = wholesalers.map(ws => {
-      const wsRefs = catalog.filter(c => c.wholesaler_id === ws.id);
-      const inStockRefs = wsRefs.filter(c => Number(c.stock_quantity) > 0);
-      const wsCamps = campaigns.filter(c => c.wholesaler_id === ws.id && (c.target_audience === 'both' || c.target_audience === 'delegates'));
-      const cleanWa = String(ws.whatsapp || ws.phone || '').replace(/\D/g, '').replace(/^237/, '');
+    container.innerHTML = loadedWholesalers.map((ws) => {
+      const wsId = escapeHtml(ws.id);
+      const inStockCount = loadedWholesalerCatalog.filter(c => String(c.wholesaler_id) === String(ws.id) && Number(c.stock_quantity) > 0).length;
+      const wsCamps = loadedWholesalerCampaigns.filter(c => String(c.wholesaler_id) === String(ws.id) && (c.target_audience === 'both' || c.target_audience === 'delegates'));
+      const cleanWa = sanitizePhoneDigits(ws.whatsapp || ws.phone);
       const delLabsStr = sessionLabs.length > 0 ? sessionLabs.join(', ') : 'nos gammes laboratoires';
-      const waText = encodeURIComponent(`Bonjour ${ws.company_name}, je suis Délégué Médical (${delLabsStr}) sur Pharma-Garde. Je souhaite faire le point sur la disponibilité stock de nos références...`);
+      const waText = encodeURIComponent(`Bonjour ${ws.company_name || ''}, je suis Délégué Médical (${delLabsStr}) sur Pharma-Garde. Je souhaite faire le point sur la disponibilité stock de nos références.`);
+      const zones = Array.isArray(ws.delivery_zones) && ws.delivery_zones.length > 0 ? ws.delivery_zones.join(', ') : (ws.city || 'Non renseigné');
 
       return `
         <div style="background:rgba(15,23,42,0.9);border:1px solid rgba(251,191,36,0.28);border-radius:14px;padding:16px;">
@@ -2153,37 +2661,34 @@
             <div>
               <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
                 <strong style="font-size:15px;color:#fbbf24;">🏭 ${escapeHtml(ws.company_name)}</strong>
-                <span style="font-size:10.5px;padding:2px 8px;border-radius:999px;background:rgba(6,182,212,0.18);color:#22d3ee;font-weight:800;">${escapeHtml(ws.wholesaler_code || 'GR-PRO')}</span>
+                ${ws.wholesaler_code ? `<span style="font-size:10.5px;padding:2px 8px;border-radius:999px;background:rgba(6,182,212,0.18);color:#22d3ee;font-weight:800;">${escapeHtml(ws.wholesaler_code)}</span>` : ''}
               </div>
-              <div style="font-size:12px;color:#94a3b8;margin-top:2px;">
-                📍 ${escapeHtml(ws.address || ws.city)} · 🚚 Zones : ${escapeHtml((ws.delivery_zones || [ws.city]).join(', '))}
+              <div style="font-size:12px;color:#cbd5e1;margin-top:3px;">
+                📍 ${escapeHtml(ws.address || ws.city || '')} · 🚚 Zones : ${escapeHtml(zones)}
               </div>
             </div>
-            <span style="font-size:11px;font-weight:800;padding:4px 10px;border-radius:999px;background:rgba(16,185,129,0.18);color:#34d399;border:1px solid rgba(16,185,129,0.4);">
-              🟢 ${inStockRefs.length || 7} réf. disponibles
+            <span style="font-size:11px;font-weight:800;padding:4px 10px;border-radius:999px;background:${inStockCount > 0 ? 'rgba(16,185,129,0.18)' : 'rgba(148,163,184,0.14)'};color:${inStockCount > 0 ? '#34d399' : '#cbd5e1'};border:1px solid ${inStockCount > 0 ? 'rgba(16,185,129,0.4)' : 'rgba(148,163,184,0.3)'};">
+              ${inStockCount > 0 ? '🟢 ' + inStockCount + ' réf. en stock' : 'Catalogue en cours'}
             </span>
           </div>
 
           ${wsCamps.length > 0 ? `
             <div style="background:rgba(16,185,129,0.08);border:1px solid rgba(16,185,129,0.25);border-radius:10px;padding:10px 12px;margin-bottom:10px;">
               <div style="font-size:11px;font-weight:800;color:#34d399;text-transform:uppercase;margin-bottom:4px;">📢 Arrivages &amp; Campagnes B2B en cours :</div>
-              ${wsCamps.map(c => `
+              ${wsCamps.map((c) => `
                 <div style="font-size:12px;color:#e2e8f0;padding:3px 0;">
-                  • <strong>${escapeHtml(c.product_name)}</strong> (${escapeHtml(c.lab_name || 'Labo')}) — <span style="color:#fbbf24;">${escapeHtml(c.offer_details || c.title)}</span>
+                  • <strong>${escapeHtml(c.product_name || c.title)}</strong>${c.lab_name ? ` (${escapeHtml(c.lab_name)})` : ''}${c.offer_details ? ` — <span style="color:#fbbf24;">${escapeHtml(c.offer_details)}</span>` : ''}
                 </div>
               `).join('')}
             </div>
           ` : ''}
 
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
-            <button type="button" class="btn btn--secondary btn--sm" style="color:#60a5fa;border-color:rgba(96,165,250,0.4);font-weight:800;" onclick="PGProGeo && PGProGeo.openActorModal('wholesaler', { id: '${escapeHtml(ws.id)}', name: '${escapeHtml(ws.company_name)}' })">
+            <button type="button" class="btn btn--secondary btn--sm" style="color:#93c5fd;border-color:rgba(96,165,250,0.4);font-weight:800;" data-del-action="open-actor-wholesaler" data-id="${wsId}">
               🪪 Identité &amp; Position GPS
             </button>
-            <button type="button" class="btn btn--secondary btn--sm" style="color:#fbbf24;border-color:rgba(251,191,36,0.4);font-weight:800;" onclick="DelegateApp.notifyWholesalersLabArrival('${escapeHtml(ws.id)}')">
-              📦 Signaler Dotation Labo
-            </button>
             ${cleanWa ? `
-              <a href="https://wa.me/237${cleanWa}?text=${waText}" target="_blank" rel="noopener noreferrer" class="btn btn--primary btn--sm" style="flex:1;background:linear-gradient(135deg,#10b981,#059669);text-decoration:none;text-align:center;font-weight:800;">
+              <a href="https://wa.me/237${cleanWa}?text=${waText}" target="_blank" rel="noopener noreferrer" class="btn btn--primary btn--sm" style="flex:1;min-width:160px;background:linear-gradient(135deg,#10b981,#059669);text-decoration:none;text-align:center;font-weight:800;">
                 💬 Contacter Responsable Achats
               </a>
               <a href="tel:+237${cleanWa}" class="btn btn--secondary btn--sm" style="text-decoration:none;">
@@ -2196,109 +2701,94 @@
     }).join('');
   }
 
-
   // ═══════════════════════════════════════════════════════
-  //  STOCK ALERTS FROM PHARMACIES
+  //  STOCK ALERTS FROM PHARMACIES (100% Real, Zero Demo Data)
   // ═══════════════════════════════════════════════════════
   async function loadStockAlerts() {
     const container = $('stock-alerts-list');
     if (!container || !userLat || !userLng) return;
-    
+
     try {
       const { data: alerts, error } = await supabase
         .from('stock_alerts')
-        .select('*, pharmacy:pharmacy_id(name, phone, address)')
+        .select('id, product_name, urgency, message, pharmacy_id, pharmacy_name, pharmacy_lat, pharmacy_lng, radius, created_at, pharmacy:pharmacy_id(id, name, phone, address, city, quarter, lat, lng)')
         .eq('is_resolved', false)
         .order('created_at', { ascending: false })
         .limit(30);
 
       if (error) throw error;
 
-      // Filter by distance or fallback to local cache / default alerts
-      let nearbyAlerts = (alerts || []).filter(a => {
-        if (!a.pharmacy_lat || !a.pharmacy_lng) return true;
-        const dist = haversine(userLat, userLng, a.pharmacy_lat, a.pharmacy_lng);
-        return dist <= (a.radius || 15);
+      const nearbyAlerts = (alerts || []).filter((a) => {
+        const lat = Number(a.pharmacy_lat || (a.pharmacy && a.pharmacy.lat));
+        const lng = Number(a.pharmacy_lng || (a.pharmacy && a.pharmacy.lng));
+        if (!Number.isFinite(lat) || !Number.isFinite(lng)) return true;
+        return haversine(userLat, userLng, lat, lng) <= (Number(a.radius) || 20);
       });
 
-      if (nearbyAlerts.length === 0) {
-        try {
-          const cached = JSON.parse(localStorage.getItem('pharmagarde_stock_alerts_cache') || '[]');
-          if (cached.length > 0) nearbyAlerts = cached;
-        } catch (e) {}
-      }
+      loadedStockAlerts = nearbyAlerts;
 
-      if (nearbyAlerts.length === 0) {
-        nearbyAlerts = [
-          {
-            id: 'd_al_1',
-            product_name: 'Ventoline 100µg Inhalateur',
-            urgency: 'critical',
-            pharmacy_name: 'Pharmacie du Centre (Akwa)',
-            pharmacy_lat: 4.0511,
-            pharmacy_lng: 9.7042,
-            message: 'Rupture totale suite à la garde — besoin de dotation urgente ou orientation grossiste.',
-            created_at: new Date(Date.now() - 25 * 60000).toISOString(),
-            pharmacy: { name: 'Pharmacie du Centre (Akwa)', phone: '699112233', address: 'Boulevard de la Liberté, Akwa, Douala' }
-          },
-          {
-            id: 'd_al_2',
-            product_name: 'Augmentin 1g Adultes',
-            urgency: 'urgent',
-            pharmacy_name: 'Pharmacie de Bonamoussadi',
-            pharmacy_lat: 4.0842,
-            pharmacy_lng: 9.7385,
-            message: 'Demande élevée en pédiatrie et médecine générale, stock sous seuil critique.',
-            created_at: new Date(Date.now() - 2 * 3600000).toISOString(),
-            pharmacy: { name: 'Pharmacie de Bonamoussadi', phone: '677889900', address: 'Carrefour Maçon, Bonamoussadi, Douala' }
-          }
-        ];
-      }
-
-      // Update badge
       const badge = $('alerts-badge');
       if (badge) {
-        badge.textContent = nearbyAlerts.length;
+        badge.textContent = String(nearbyAlerts.length);
         badge.style.display = nearbyAlerts.length > 0 ? 'flex' : 'none';
+      }
+
+      if (nearbyAlerts.length === 0) {
+        container.innerHTML = `
+          <div style="text-align:center;padding:32px 16px;background:rgba(15,23,42,0.7);border:1px dashed var(--border-default);border-radius:14px;color:#94a3b8;">
+            <div style="font-size:28px;margin-bottom:8px;">✅</div>
+            <div style="font-weight:700;color:#e2e8f0;margin-bottom:4px;">Aucune rupture de stock signalée dans votre secteur</div>
+            <div style="font-size:12px;">Les alertes émises par les officines partenaires apparaîtront automatiquement ici.</div>
+          </div>`;
+        return;
       }
 
       const urgencyColors = { normal: '#3b82f6', urgent: '#f59e0b', critical: '#ef4444' };
       const urgencyLabels = { normal: 'Normale', urgent: 'Urgente', critical: 'Critique' };
 
-      container.innerHTML = nearbyAlerts.map(a => {
-        const pharma = a.pharmacy || { name: a.pharmacy_name || 'Pharmacie du Centre (Akwa)', phone: a.pharmacy_phone || '699112233' };
+      container.innerHTML = nearbyAlerts.map((a, idx) => {
+        const pharma = a.pharmacy || {};
         const pName = pharma.name || a.pharmacy_name || 'Pharmacie';
-        const safePName = escapeHtml(pName).replace(/'/g, "\\'");
         const color = urgencyColors[a.urgency] || '#f59e0b';
-        const label = urgencyLabels[a.urgency] || a.urgency;
+        const label = urgencyLabels[a.urgency] || String(a.urgency || 'Urgente');
         const timeAgo = getTimeAgo(a.created_at);
-        const dist = a.pharmacy_lat ? haversine(userLat, userLng, a.pharmacy_lat, a.pharmacy_lng).toFixed(1) : '2.4';
+        const lat = Number(a.pharmacy_lat || pharma.lat);
+        const lng = Number(a.pharmacy_lng || pharma.lng);
+        const distText = (Number.isFinite(lat) && Number.isFinite(lng))
+          ? haversine(userLat, userLng, lat, lng).toFixed(1) + ' km'
+          : 'Secteur local';
+        const cleanTel = sanitizeTelHref(pharma.phone || '');
+        const hasPharmacyId = Boolean(pharma.id || a.pharmacy_id);
 
-        return '<div style="background:var(--dark-800);border:1px solid ' + color + '33;border-radius:14px;padding:16px;margin-bottom:10px;border-left:4px solid ' + color + ';">' +
-          '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">' +
-            '<strong style="color:var(--dark-100);font-size:15px;">💊 ' + escapeHtml(a.product_name) + '</strong>' +
-            '<span style="background:' + color + '22;color:' + color + ';padding:3px 10px;border-radius:10px;font-size:11px;font-weight:700;">' + label + '</span>' +
+        return '<div style="background:rgba(15,23,42,0.85);border:1px solid ' + color + '44;border-radius:14px;padding:16px;margin-bottom:10px;border-left:4px solid ' + color + ';">' +
+          '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;">' +
+            '<strong style="color:#f8fafc;font-size:15px;">💊 ' + escapeHtml(a.product_name) + '</strong>' +
+            '<span style="background:' + color + '22;color:' + color + ';padding:3px 10px;border-radius:10px;font-size:11px;font-weight:700;white-space:nowrap;">' + escapeHtml(label) + '</span>' +
           '</div>' +
-          '<div style="font-size:13px;color:#34d399;font-weight:700;margin-bottom:6px;">🏥 ' + escapeHtml(pName) + ' — 📏 ' + dist + ' km</div>' +
-          (a.message ? '<div style="font-size:13px;color:var(--dark-300);margin-bottom:10px;font-style:italic;">' + escapeHtml(a.message) + '</div>' : '') +
+          '<div style="font-size:13px;color:#34d399;font-weight:700;margin-bottom:6px;">🏥 ' + escapeHtml(pName) + ' — 📏 ' + escapeHtml(distText) + '</div>' +
+          (a.message ? '<div style="font-size:13px;color:#cbd5e1;margin-bottom:10px;font-style:italic;">' + escapeHtml(a.message) + '</div>' : '') +
           '<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">' +
-            '<span style="font-size:11px;color:var(--dark-400);">' + timeAgo + '</span>' +
+            '<span style="font-size:11px;color:#94a3b8;">' + escapeHtml(timeAgo) + '</span>' +
             '<div style="display:flex;gap:6px;flex-wrap:wrap;">' +
-              '<button type="button" class="btn btn--secondary btn--sm" style="font-size:11px;color:#60a5fa;border-color:rgba(96,165,250,0.4);" onclick="PGProGeo && PGProGeo.openActorModal(\'pharmacy\', { name: \'' + safePName + '\' })">🪪 Identité &amp; GPS</button>' +
-              '<button type="button" class="btn btn--primary btn--sm" style="font-size:11px;background:linear-gradient(135deg,#10b981,#059669);" onclick="DelegateApp.openVisitRequest(\'' + escapeHtml(a.pharmacy_id || 'ph_1') + '\', \'' + safePName + '\')">📅 Planifier Visite Réappro</button>' +
-              (pharma.phone ? '<a href="tel:' + pharma.phone + '" class="btn btn--secondary btn--sm" style="font-size:11px;text-decoration:none;">📞 Appeler</a>' : '') +
+              '<button type="button" class="btn btn--secondary btn--sm" style="font-size:11px;color:#93c5fd;border-color:rgba(96,165,250,0.4);" data-del-action="open-alert-actor" data-alert-idx="' + idx + '">🪪 Identité &amp; GPS</button>' +
+              (hasPharmacyId ? '<button type="button" class="btn btn--primary btn--sm" style="font-size:11px;background:linear-gradient(135deg,#10b981,#059669);" data-del-action="open-alert-visit" data-alert-idx="' + idx + '">📅 Planifier Visite</button>' : '') +
+              (cleanTel ? '<a href="tel:' + escapeHtml(cleanTel) + '" class="btn btn--secondary btn--sm" style="font-size:11px;text-decoration:none;">📞 Appeler</a>' : '') +
             '</div>' +
           '</div>' +
         '</div>';
       }).join('');
     } catch (err) {
       console.error('Stock alerts error:', err);
+      container.innerHTML = '<div style="text-align:center;padding:24px;color:#fca5a5;font-size:13px;">Impossible de charger les alertes de rupture pour le moment.</div>';
     }
   }
 
   function getTimeAgo(dateStr) {
-    const diff = Date.now() - new Date(dateStr).getTime();
+    const t = new Date(dateStr).getTime();
+    if (isNaN(t)) return '';
+    const diff = Math.max(0, Date.now() - t);
     const mins = Math.floor(diff / 60000);
+    if (mins < 1) return 'À l\'instant';
     if (mins < 60) return 'Il y a ' + mins + ' min';
     const hrs = Math.floor(mins / 60);
     if (hrs < 24) return 'Il y a ' + hrs + 'h';
@@ -2310,40 +2800,35 @@
   // ═══════════════════════════════════════════════════════
   function switchPanel(panel) {
     activePanel = panel;
-    ['pharmacies', 'promotions', 'wholesalers', 'stats', 'alerts'].forEach(p => {
+    ['pharmacies', 'promotions', 'wholesalers', 'stats', 'alerts'].forEach((p) => {
       const el = $('panel-' + p);
       if (el) el.style.display = (p === panel) ? 'block' : 'none';
     });
 
-    // Highlight active button (with subtle emerald glow)
     const btnMap = {
       pharmacies: 'btn-pharmacies',
       promotions: 'btn-promotions',
       wholesalers: 'btn-wholesalers',
       stats: 'btn-stats',
-      alerts: 'btn-alerts',
+      alerts: 'btn-alerts'
     };
     Object.entries(btnMap).forEach(([key, id]) => {
       const el = $(id);
       if (el) {
-        el.classList.toggle('active', key === panel);
-        el.classList.toggle('action-btn-active', key === panel);
+        const isActive = key === panel;
+        el.classList.toggle('active', isActive);
+        el.classList.toggle('action-btn-active', isActive);
+        el.setAttribute('aria-selected', isActive ? 'true' : 'false');
       }
     });
 
-    // Load alerts or wholesalers when switching
     if (panel === 'alerts') loadStockAlerts();
-    if (panel === 'wholesalers') renderDelegateWholesalers();
+    if (panel === 'wholesalers') loadDelegateWholesalers();
     if (panel === 'stats') loadStats();
 
-    // Fullscreen for Stats
     const sheet = $('bottom-sheet');
     if (sheet) {
-      if (panel === 'stats') {
-        sheet.classList.add('stats-fullscreen');
-      } else {
-        sheet.classList.remove('stats-fullscreen');
-      }
+      sheet.classList.toggle('stats-fullscreen', panel === 'stats');
     }
   }
 
@@ -2355,45 +2840,55 @@
     const handle = $('sheet-handle');
     if (!sheet || !handle) return;
 
-    let startY, startHeight;
-    const minHeight = 200;
-    const maxHeight = window.innerHeight * 0.85;
+    let startY = 0;
+    let startHeight = 0;
+    const minHeight = 180;
 
     handle.addEventListener('touchstart', (e) => {
+      if (!e.touches || !e.touches[0]) return;
       startY = e.touches[0].clientY;
       startHeight = sheet.offsetHeight;
       sheet.style.transition = 'none';
-    });
+    }, { passive: true });
 
     handle.addEventListener('touchmove', (e) => {
+      if (!e.touches || !e.touches[0]) return;
+      const maxHeight = window.innerHeight * 0.85;
       const diff = startY - e.touches[0].clientY;
       const newHeight = Math.max(minHeight, Math.min(maxHeight, startHeight + diff));
       sheet.style.height = newHeight + 'px';
-    });
+    }, { passive: true });
 
     handle.addEventListener('touchend', () => {
+      const maxHeight = window.innerHeight * 0.85;
       sheet.style.transition = 'height 0.3s ease';
       const height = sheet.offsetHeight;
       if (height > maxHeight * 0.6) sheet.style.height = maxHeight + 'px';
       else if (height < minHeight * 1.5) sheet.style.height = minHeight + 'px';
-    });
+    }, { passive: true });
   }
 
-
-
   async function handleSaveSettings() {
-    if (!currentDelegate) return;
+    if (isSavingSettings || !currentDelegate) return;
     const firstName = ($('settings-firstname') || {}).value?.trim();
     const lastName = ($('settings-lastname') || {}).value?.trim();
-    const phone = ($('settings-phone') || {}).value?.trim();
+    const rawPhone = ($('settings-phone') || {}).value?.trim() || '';
+    const phone = rawPhone ? sanitizePhoneDigits(rawPhone) : '';
 
     if (!firstName || !lastName) return showToast('Nom et prénom obligatoires.', 'error');
+    if (phone && !/^[26]\d{8}$/.test(phone)) {
+      return showToast('Numéro de téléphone camerounais invalide (9 chiffres).', 'error');
+    }
+
+    const btn = $('settings-save');
+    isSavingSettings = true;
+    if (btn) { btn.disabled = true; btn.textContent = 'Enregistrement...'; }
 
     try {
       const { error } = await supabase.from('delegates').update({
         first_name: firstName,
         last_name: lastName,
-        phone: phone || null,
+        phone: phone || null
       }).eq('id', currentDelegate.id);
       if (error) throw error;
 
@@ -2401,21 +2896,26 @@
       currentDelegate.last_name = lastName;
       currentDelegate.phone = phone;
       saveSession(currentDelegate, sessionLabs);
+      updateDelegateProfileUI();
 
       showToast('✅ Profil mis à jour !', 'success');
-      const panel = $('settings-panel');
-      if (panel) {
-        panel.style.display = 'none';
-        panel.classList.remove('open');
-      }
+      closeSettingsPanel();
     } catch (err) {
-      showToast('❌ Erreur: ' + (err.message || ''), 'error');
+      showToast('❌ Erreur : ' + (err.message || ''), 'error');
+    } finally {
+      isSavingSettings = false;
+      if (btn) { btn.disabled = false; btn.textContent = 'Enregistrer'; }
     }
   }
 
+  // ═══════════════════════════════════════════════════════
+  //  ROUTING ON MAP
+  // ═══════════════════════════════════════════════════════
   async function getRoute(lat, lng, pharmName) {
     if (!userLat || !userLng) {
-      const pos = (typeof Geolocation !== 'undefined') ? Geolocation.getPosition() : null;
+      const pos = (typeof Geolocation !== 'undefined' && typeof Geolocation.getPosition === 'function')
+        ? Geolocation.getPosition()
+        : null;
       if (pos && pos.lat && pos.lng) {
         userLat = pos.lat;
         userLng = pos.lng;
@@ -2425,15 +2925,14 @@
     }
 
     if (!delegateMap) {
-      const url = 'https://www.google.com/maps/dir/?api=1&origin=' + userLat + ',' + userLng + '&destination=' + lat + ',' + lng + '&travelmode=driving';
-      window.open(url, '_blank');
+      const url = 'https://www.google.com/maps/dir/?api=1&origin=' + encodeURIComponent(userLat + ',' + userLng) + '&destination=' + encodeURIComponent(lat + ',' + lng) + '&travelmode=driving';
+      window.open(url, '_blank', 'noopener,noreferrer');
       return;
     }
 
-    // Identify pharmacy name if not provided
     if (!pharmName) {
       const found = (allPharmacies && allPharmacies.length > 0)
-        ? allPharmacies.find(p => Math.abs(p.lat - lat) < 0.0001 && Math.abs(p.lng - lng) < 0.0001)
+        ? allPharmacies.find(p => Math.abs(Number(p.lat) - lat) < 0.0001 && Math.abs(Number(p.lng) - lng) < 0.0001)
         : null;
       pharmName = found ? found.name : 'Pharmacie';
     }
@@ -2441,7 +2940,6 @@
     clearRoute();
     showToast('Calcul de l\'itinéraire...', 'info');
 
-    // On mobile, collapse bottom sheet so map path is clearly visible
     const bottomSheet = $('bottom-sheet');
     if (bottomSheet && window.innerWidth <= 768) {
       bottomSheet.classList.add('collapsed');
@@ -2454,26 +2952,25 @@
     try {
       const osrmUrl = 'https://router.project-osrm.org/route/v1/driving/' + userLng + ',' + userLat + ';' + lng + ',' + lat + '?overview=full&geometries=geojson';
       const resp = await fetch(osrmUrl);
-      const data = await resp.json();
-
-      if (data && data.routes && data.routes.length > 0) {
-        const route = data.routes[0];
-        routeCoords = route.geometry.coordinates.map(c => [c[1], c[0]]);
-        distKm = (route.distance / 1000).toFixed(1);
-        durationMin = Math.round(route.duration / 60) || 1;
+      if (resp.ok) {
+        const data = await resp.json();
+        if (data && data.routes && data.routes.length > 0) {
+          const route = data.routes[0];
+          routeCoords = route.geometry.coordinates.map(c => [c[1], c[0]]);
+          distKm = (route.distance / 1000).toFixed(1);
+          durationMin = Math.round(route.duration / 60) || 1;
+        }
       }
     } catch (e) {
       console.warn('OSRM routing fetch failed, falling back to direct line', e);
     }
 
-    // Fallback direct path if OSRM is offline or no route returned
     if (!routeCoords || routeCoords.length === 0) {
       routeCoords = [[userLat, userLng], [lat, lng]];
       distKm = haversine(userLat, userLng, lat, lng).toFixed(1);
-      durationMin = Math.max(1, Math.round((parseFloat(distKm) / 30) * 60)); // ~30 km/h avg city speed
+      durationMin = Math.max(1, Math.round((parseFloat(distKm) / 30) * 60));
     }
 
-    // Outer glow for premium aesthetics
     const routeOutline = L.polyline(routeCoords, {
       color: '#1e3a8a',
       weight: 9,
@@ -2481,8 +2978,6 @@
       lineCap: 'round',
       lineJoin: 'round'
     });
-
-    // Main vibrant road polyline
     const routeLine = L.polyline(routeCoords, {
       color: '#3b82f6',
       weight: 5,
@@ -2491,8 +2986,6 @@
       lineJoin: 'round',
       dashArray: (routeCoords.length === 2) ? '8, 8' : undefined
     });
-
-    // Destination target marker
     const destIcon = L.divIcon({
       className: 'dest-marker-pulse',
       html: '<div style="width:32px;height:32px;background:#10b981;border:3px solid #ffffff;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:15px;box-shadow:0 0 16px rgba(16,185,129,0.85);">🎯</div>',
@@ -2504,7 +2997,6 @@
     routeLayer = L.featureGroup([routeOutline, routeLine, destMarker]).addTo(delegateMap);
     delegateMap.fitBounds(routeLayer.getBounds(), { padding: [60, 60], maxZoom: 16 });
 
-    // Show floating route banner on top of the map
     showRouteBanner(pharmName, distKm, durationMin, lat, lng);
     showToast('🗺️ Itinéraire tracé : ' + distKm + ' km (~' + durationMin + ' min)', 'success');
   }
@@ -2516,6 +3008,8 @@
     }
     const banner = $('delegate-route-banner');
     if (banner) banner.remove();
+    const bottomSheet = $('bottom-sheet');
+    if (bottomSheet) bottomSheet.classList.remove('collapsed');
   }
 
   function showRouteBanner(pharmName, distKm, durationMin, lat, lng) {
@@ -2527,7 +3021,7 @@
       document.body.appendChild(banner);
     }
 
-    const gmapsUrl = 'https://www.google.com/maps/dir/?api=1&origin=' + userLat + ',' + userLng + '&destination=' + lat + ',' + lng + '&travelmode=driving';
+    const gmapsUrl = 'https://www.google.com/maps/dir/?api=1&origin=' + encodeURIComponent(userLat + ',' + userLng) + '&destination=' + encodeURIComponent(lat + ',' + lng) + '&travelmode=driving';
 
     banner.innerHTML = `
       <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px;">
@@ -2536,24 +3030,23 @@
           <div style="min-width: 0;">
             <div style="font-weight: 800; font-size: 14px; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${escapeHtml(pharmName)}</div>
             <div style="font-size: 12px; color: var(--emerald-400); font-weight: 700;">
-              <span>📍 ${distKm} km</span> • <span>⏱️ ~${durationMin} min</span>
+              <span>📍 ${escapeHtml(distKm)} km</span> • <span>⏱️ ~${escapeHtml(durationMin)} min</span>
             </div>
           </div>
         </div>
-        <button type="button" class="btn btn--icon" onclick="DelegateApp.clearRoute()" title="Fermer l'itinéraire" style="width: 28px; height: 28px; padding: 0; flex-shrink: 0;">✕</button>
+        <button type="button" class="btn btn--icon" data-del-action="clear-route" title="Fermer l'itinéraire" aria-label="Fermer l'itinéraire" style="width: 28px; height: 28px; padding: 0; flex-shrink: 0;">✕</button>
       </div>
       <div style="display: flex; gap: 8px;">
-        <a href="${gmapsUrl}" target="_blank" rel="noopener" class="btn btn--primary btn--sm" style="flex: 1; text-decoration: none; display: inline-flex; align-items: center; justify-content: center; gap: 6px; font-size: 12px; padding: 8px 12px; font-weight: 700;">
+        <a href="${gmapsUrl}" target="_blank" rel="noopener noreferrer" class="btn btn--primary btn--sm" style="flex: 1; text-decoration: none; display: inline-flex; align-items: center; justify-content: center; gap: 6px; font-size: 12px; padding: 8px 12px; font-weight: 700;">
           <span>🧭</span> <span>Guidage GPS (Google Maps)</span>
         </a>
-        <button type="button" class="btn btn--secondary btn--sm" onclick="DelegateApp.clearRoute()" style="font-size: 12px; padding: 8px 12px;">
+        <button type="button" class="btn btn--secondary btn--sm" data-del-action="clear-route" style="font-size: 12px; padding: 8px 12px;">
           Effacer
         </button>
       </div>
     `;
     banner.style.display = 'block';
   }
-
 
   // ═══════════════════════════════════════════════════════
   //  UTILITIES
@@ -2567,8 +3060,13 @@
   }
 
   function escapeHtml(str) {
-    if (!str) return '';
-    return str.toString().replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#039;');
+    if (str === null || str === undefined) return '';
+    return String(str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#039;');
   }
 
   function showToast(message, type) {
@@ -2577,11 +3075,12 @@
     const msgEl = document.getElementById('toast-message');
     if (!toast || !msgEl) return;
     toast.className = 'toast toast--' + type;
-    msgEl.textContent = (window.I18n && typeof I18n.translateText === 'function') ? I18n.translateText(String(message || '')) : message;
+    msgEl.textContent = (window.I18n && typeof I18n.translateText === 'function')
+      ? I18n.translateText(String(message || ''))
+      : message;
     toast.classList.add('show');
     clearTimeout(toast._timer);
     toast._timer = setTimeout(() => toast.classList.remove('show'), 3500);
-  
   }
 
   function populateLabSelect(selectId) {
@@ -2589,32 +3088,28 @@
     if (!select) return;
     const currentVal = select.value;
     select.innerHTML = '<option value="">— Sélectionner un laboratoire —</option>';
-    sessionLabs.forEach(lab => {
+    sessionLabs.forEach((lab) => {
       select.innerHTML += `<option value="${escapeHtml(lab)}">${escapeHtml(lab)}</option>`;
     });
     if (currentVal) select.value = currentVal;
   }
 
-
-  // ── Open Pharmacy Interaction Profile (WhatsApp style mutual history) ──
+  // ── Open Pharmacy Interaction Profile (mutual history) ──
   function openPharmacyDetail(pharmacyId) {
-    if (!pharmacyId || typeof PGConnect === 'undefined') return;
-    const p = allPharmacies.find(item => item.id === pharmacyId) || pharmaciesInRadius.find(item => item.id === pharmacyId);
+    if (!pharmacyId || typeof PGConnect === 'undefined' || !currentDelegate) return;
+    const p = findPharmacyById(pharmacyId);
     if (!p) return;
 
-    // Gathers promotions sent to this pharmacy by this delegate
-    const pharmacyPromos = myPromotions.filter(promo => {
+    const pharmacyPromos = myPromotions.filter((promo) => {
       const targets = promo.promotion_targets || [];
-      return targets.some(t => t.pharmacy_id === pharmacyId || (t.pharmacy && t.pharmacy.id === pharmacyId));
+      return targets.some(t => String(t.pharmacy_id) === String(pharmacyId) || (t.pharmacy && String(t.pharmacy.id) === String(pharmacyId)));
     });
 
-    // Gathers visits requested with this pharmacy
-    const pharmacyVisits = allVisits.filter(v => v.pharmacy_id === pharmacyId || (v.pharmacy && v.pharmacy.id === pharmacyId));
+    const pharmacyVisits = allVisits.filter(v => String(v.pharmacy_id) === String(pharmacyId) || (v.pharmacy && String(v.pharmacy.id) === String(pharmacyId)));
 
-    // Build timeline events
     const events = [];
-    pharmacyPromos.forEach(pr => {
-      const tgt = (pr.promotion_targets || []).find(t => t.pharmacy_id === pharmacyId || (t.pharmacy && t.pharmacy.id === pharmacyId)) || {};
+    pharmacyPromos.forEach((pr) => {
+      const tgt = (pr.promotion_targets || []).find(t => String(t.pharmacy_id) === String(pharmacyId) || (t.pharmacy && String(t.pharmacy.id) === String(pharmacyId))) || {};
       const statusLabel = tgt.status === 'interested' ? 'Intéressée' : tgt.status === 'already_stocked' ? 'En stock' : tgt.status === 'ignored' ? 'Ignorée' : 'Envoyée';
       const tone = tgt.status === 'interested' ? 'green' : tgt.status === 'ignored' ? 'red' : 'gold';
       events.push({
@@ -2628,13 +3123,13 @@
       });
     });
 
-    pharmacyVisits.forEach(v => {
+    pharmacyVisits.forEach((v) => {
       const statusLabel = v.status === 'confirmed' ? 'Confirmée' : v.status === 'rescheduled' ? 'Reportée' : v.status === 'cancelled' ? 'Refusée' : 'En attente';
       const tone = v.status === 'confirmed' ? 'green' : v.status === 'cancelled' ? 'red' : 'gold';
       events.push({
         at: v.proposed_date || v.created_at,
         icon: '📅',
-        title: `Rendez-vous visite médicale`,
+        title: 'Rendez-vous visite médicale',
         text: `Motif : ${v.purpose || 'Présentation de gamme'}. Date : ${new Date(v.proposed_date).toLocaleString('fr-FR')}`,
         status: statusLabel,
         tone: tone,
@@ -2642,146 +3137,42 @@
       });
     });
 
+    const st = resolvePharmacyState(p);
     PGConnect.openConversation({
       myRole: 'delegate',
       pharmacyId: p.id,
-      delegateId: currentDelegate ? currentDelegate.id : 'demo_del',
+      delegateId: currentDelegate.id,
       contact: {
         name: p.name,
-        subtitle: p.address || (p.quarter + ', ' + p.city),
+        subtitle: p.address || [p.quarter, p.city].filter(Boolean).join(', '),
         avatarUrl: '',
         variant: 'pharmacy',
-        chips: p.status === 'guard' ? ['De Garde 🌙'] : (p.status === 'open' ? ['Ouverte'] : ['Fermée']),
+        chips: st.isGuard ? ['De Garde 🌙'] : (st.isOpen ? ['Ouverte'] : ['Fermée']),
         phone: p.phone,
         whatsapp: p.whatsapp || p.phone,
         details: [
-          { label: 'Adresse', value: p.address || p.quarter },
-          { label: 'Ville', value: p.city },
-          { label: 'Horaires', value: p.hours || '08h00 - 21h00' },
-          { label: 'Téléphone', value: p.phone },
-          { label: 'WhatsApp', value: p.whatsapp || p.phone }
+          { label: 'Adresse', value: p.address || p.quarter || 'Non renseignée' },
+          { label: 'Ville', value: p.city || 'Non renseignée' },
+          { label: 'Horaires', value: p.hours || 'Non précisés' },
+          { label: 'Téléphone', value: p.phone || 'Non renseigné' },
+          { label: 'WhatsApp', value: p.whatsapp || p.phone || 'Non renseigné' }
         ]
       },
       events: events,
       stats: [
         { label: 'Promos envoyées', value: pharmacyPromos.length },
         { label: 'Visites', value: pharmacyVisits.length },
-        { label: 'Distance', value: (userLat && userLng ? haversine(userLat, userLng, p.lat, p.lng).toFixed(1) + ' km' : '-') }
+        { label: 'Distance', value: (userLat && userLng ? haversine(userLat, userLng, Number(p.lat), Number(p.lng)).toFixed(1) + ' km' : '-') }
       ]
     });
   }
 
-  // ── Automatisations Intelligentes Délégué v9.5 ─────────────
-  async function autoScheduleGuardVisits() {
-    const guardPharms = (pharmaciesInRadius && pharmaciesInRadius.length > 0 ? pharmaciesInRadius : allPharmacies)
-      .filter(p => p.status === 'guard' || p.is_on_duty)
-      .slice(0, 5);
-    const targetList = guardPharms.length > 0 ? guardPharms : (pharmaciesInRadius || allPharmacies).slice(0, 3);
-
-    if (!targetList || targetList.length === 0) {
-      showToast('ℹ️ Aucune pharmacie détectée dans le secteur.', 'error');
-      return;
-    }
-
-    const tomorrow = new Date(Date.now() + 24 * 3600000);
-    tomorrow.setHours(10, 0, 0, 0);
-
-    targetList.forEach((p, idx) => {
-      const slot = new Date(tomorrow.getTime() + idx * 45 * 60000);
-      allVisits.unshift({
-        id: 'vis_auto_' + Date.now() + '_' + idx,
-        delegate_id: (currentDelegate && currentDelegate.id) || 'del_1',
-        pharmacy_id: p.id,
-        proposed_date: slot.toISOString(),
-        purpose: `🤖 Tournée Automatique Officine de Garde (${sessionLabs.join(', ') || 'Laboratoires Partenaires'})`,
-        status: 'pending',
-        pharmacy: { id: p.id, name: p.name, city: p.city || 'Douala', phone: p.phone }
-      });
-    });
-
-    renderVisitHistory();
-    showToast(`⚡ Tournée automatique planifiée auprès de ${targetList.length} officine(s) de garde !`, 'success');
-  }
-
-  function notifyWholesalersLabArrival(wholesalerId) {
-    const labsStr = sessionLabs && sessionLabs.length > 0 ? sessionLabs.join(', ') : 'Sanofi / GSK';
-    const delName = currentDelegate
-      ? `${currentDelegate.first_name || ''} ${currentDelegate.last_name || ''}`.trim()
-      : 'Dr. Jean-Paul Ndi';
-
-    if (window.GrossisteCampaigns && typeof window.GrossisteCampaigns.loadCampaigns === 'function') {
-      const camps = window.GrossisteCampaigns.loadCampaigns();
-      camps.unshift({
-        id: 'wcamp_from_del_' + Date.now(),
-        wholesaler_id: wholesalerId || 'ws_ubipharm_dla',
-        wholesaler_name: 'UBIPHARM CAMEROUN SA & Réseau B2B',
-        title: `📦 Dotation Laboratoire Confirmée par ${delName} (${labsStr})`,
-        product_name: 'Gamme Prioritaire & Réapprovisionnement Ruptures',
-        lab_name: labsStr,
-        offer_type: 'arrivage',
-        campaign_type: 'arrival',
-        discount_percent: 10,
-        unit_price: 3200,
-        min_quantity: 10,
-        target_audience: 'both',
-        offer_details: `Notification Délégué -> Grossiste : nouveaux lots disponibles auprès du laboratoire ${labsStr} pour servir les commandes officines.`,
-        target_cities: ['Douala', 'Yaoundé', 'Bafoussam'],
-        views_count: 8,
-        orders_count: 2,
-        is_active: true,
-        created_at: new Date().toISOString()
-      });
-      window.GrossisteCampaigns.saveCampaigns();
-    }
-
-    renderDelegateWholesalers();
-    showToast(`🏭 Disponibilité lot (${labsStr}) signalée automatiquement aux Grossistes-Répartiteurs !`, 'success');
-  }
-
-  function autoRespondAllStockAlerts() {
-    const tomorrow = new Date(Date.now() + 24 * 3600000);
-    tomorrow.setHours(9, 30, 0, 0);
-
-    allVisits.unshift({
-      id: 'vis_alert_auto_' + Date.now(),
-      delegate_id: (currentDelegate && currentDelegate.id) || 'del_1',
-      pharmacy_id: 'ph_1',
-      proposed_date: tomorrow.toISOString(),
-      purpose: '🤖 Visite Prioritaire Réapprovisionnement Rupture + Orientation Grossiste B2B',
-      status: 'confirmed',
-      pharmacy: { id: 'ph_1', name: 'Pharmacie du Centre (Akwa)', city: 'Douala', phone: '699112233' }
-    });
-
-    try {
-      localStorage.setItem('pharmagarde_stock_alerts_cache', '[]');
-    } catch (e) {}
-
-    renderVisitHistory();
-    showToast('⚡ Réponses & visites de réapprovisionnement planifiées automatiquement pour les officines en rupture !', 'success');
-  }
-
-  async function adminEnter() {
-    currentDelegate = {
-      id: 'admin_delegate_master',
-      first_name: 'Administrateur',
-      last_name: 'Pharma-Garde',
-      email: 'admin@pharmagarde.cm',
-      phone: '',
-      pro_card_number: 'DM-ADMIN-237',
-      _isAdminPreview: true
-    };
-    sessionLabs = ['Sanofi', 'Novartis', 'GSK', 'Pfizer', 'AstraZeneca', 'Sandoz'];
-    saveSession(currentDelegate, sessionLabs);
-    showDashboard();
-  }
-
   // ═══════════════════════════════════════════════════════
-  //  PUBLIC API (for inline onclick handlers)
+  //  PUBLIC API (No backdoors, no fake automations)
   // ═══════════════════════════════════════════════════════
   window.DelegateApp = {
     clearSession,
     handleLogout,
-    adminEnter,
     openSendPromo,
     openVisitRequest,
     getRoute,
@@ -2790,32 +3181,36 @@
     updateProfile: updateDelegateProfileUI,
     pickAvatarCamera: handleAvatarCamera,
     pickAvatarGallery: handleAvatarGallery,
-    autoScheduleGuardVisits,
-    notifyWholesalersLabArrival,
-    autoRespondAllStockAlerts
+    getLoadedPharmacies: () => allPharmacies.slice(),
+    getCurrentCoords: () => ({ lat: userLat, lng: userLng })
   };
 
-  // ── Real-time subscription for delegate ─────────────
+  // ── Real-time subscription (single tracked channel, cleaned on logout) ──
   function subscribeToDelegateUpdates() {
-    if (!currentDelegate) return;
-    const channel = supabase
+    if (!currentDelegate || typeof supabase === 'undefined' || typeof supabase.channel !== 'function') return;
+    unsubscribeRealtime();
+
+    delegateRealtimeChannel = supabase
       .channel('delegate_updates_' + currentDelegate.id)
       .on('postgres_changes', {
         event: 'UPDATE', schema: 'public', table: 'promotion_targets'
       }, (payload) => {
-        loadPromotions();
+        if (!payload || !payload.new) return;
+        const belongsToMe = myPromotions.some(p => String(p.id) === String(payload.new.promotion_id));
+        if (!belongsToMe) return;
         loadStats();
         const status = payload.new.status;
-        if (status === 'interested') showToast('Une pharmacie est interessee par votre promotion !', 'success');
-        else if (status === 'read') showToast('Une pharmacie a consulte votre promotion.', 'info');
+        if (status === 'interested') showToast('Une pharmacie est intéressée par votre promotion !', 'success');
+        else if (status === 'read') showToast('Une pharmacie a consulté votre promotion.', 'info');
       })
       .on('postgres_changes', {
         event: 'UPDATE', schema: 'public', table: 'visit_requests',
         filter: 'delegate_id=eq.' + currentDelegate.id
       }, (payload) => {
-        const status = payload.new.status;
-        if (status === 'confirmed') showToast('Votre demande de visite a ete confirmee !', 'success');
-        else if (status === 'cancelled') showToast('Votre demande de visite a ete refusee.', 'error');
+        loadStats();
+        const status = payload && payload.new ? payload.new.status : '';
+        if (status === 'confirmed') showToast('Votre demande de visite a été confirmée !', 'success');
+        else if (status === 'cancelled') showToast('Votre demande de visite a été refusée.', 'error');
       })
       .subscribe();
   }
@@ -2826,5 +3221,4 @@
   } else {
     init();
   }
-
 })();

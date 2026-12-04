@@ -132,6 +132,9 @@
     border-right: none;
     box-shadow: 0 -4px 30px rgba(0, 0, 0, 0.6);
   }
+  .delegate-sidebar.collapsed {
+    height: 150px !important;
+  }
 }
 
 /* En mode paysage ou écran large (tablette, desktop) : largeur élargie à 540px */
@@ -147,11 +150,11 @@
   }
 }
 
-/* ── Onglets Délégué (Pharmacies, Promotions, Stats, Alertes) ── */
+/* ── Onglets Délégué (5 onglets : Pharmacies, Promotions, Grossistes, Stats, Alertes) ── */
 .delegate-nav-tabs {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 6px;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 4px;
   margin-bottom: 16px;
   background: rgba(255, 255, 255, 0.03);
   padding: 4px;
@@ -164,10 +167,10 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 4px;
-  padding: 8px 4px;
+  gap: 3px;
+  padding: 8px 3px;
   border-radius: 9px;
-  font-size: 11.5px;
+  font-size: 11px;
   font-weight: 700;
   color: var(--text-secondary);
   background: transparent;
@@ -176,6 +179,23 @@
   transition: all 0.2s ease;
   position: relative;
   text-align: center;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@media (max-width: 420px) {
+  .delegate-nav-tabs {
+    gap: 3px;
+    padding: 3px;
+  }
+  .delegate-nav-tab {
+    font-size: 10px;
+    padding: 7px 2px;
+  }
+  .delegate-nav-tab .tab-icon {
+    font-size: 14px;
+  }
 }
 
 .delegate-nav-tab:hover {
@@ -312,6 +332,10 @@
 .stat-card.clickable {
   cursor: pointer;
   position: relative;
+  width: 100%;
+  text-align: left;
+  font-family: inherit;
+  color: inherit;
   transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
   border: 1px solid var(--border-default);
   background: rgba(30, 41, 59, 0.65);
@@ -453,8 +477,13 @@
 }
 .badge-status--ignored {
   background: rgba(148, 163, 184, 0.15);
-  color: var(--text-muted);
+  color: #cbd5e1;
   border: 1px solid rgba(148, 163, 184, 0.3);
+}
+.badge-status--info {
+  background: rgba(59, 130, 246, 0.16);
+  color: #93c5fd;
+  border: 1px solid rgba(59, 130, 246, 0.35);
 }
 
 .modal-content--lg {
