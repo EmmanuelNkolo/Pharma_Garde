@@ -6,7 +6,15 @@
 const App = (() => {
   // ── State ──────────────────────────────────────────────
   let currentRadius = 5; // km
+  let autoRadiusMode = true; // v27.0 : rayon dynamique auto-adaptatif partout au Cameroun
+  const AUTO_RADIUS_STEPS = [2, 5, 10, 20, 50, 100];
+  let mapActorFilter = 'all'; // 'all' | 'pharmacy' | 'lab' | 'hospital'
   let pharmaciesInRadius = [];
+  let labsInRadius = [];
+  let hospitalsInRadius = [];
+  let loadedAllPharmacies = [];
+  let loadedAllLabs = [];
+  let loadedAllHospitals = [];
   let selectedMedicines = [];
   let selectedPaymentMethod = 'momo';
   let insuranceName = null;
@@ -15,7 +23,9 @@ const App = (() => {
 
   const MAX_MED_LENGTH = 80;
   const MAX_MED_COUNT = 30;
-  const MAX_MARKERS = 80;
+  const MAX_MARKERS = 55;
+  const MAX_LAB_MARKERS = 25;
+  const MAX_HOSP_MARKERS = 25;
   const SAVED_RESERVATIONS_KEY = 'pharma_my_reservations';
 
   // ── DOM References ─────────────────────────────────────
@@ -61,6 +71,9 @@ const App = (() => {
   let lastCircleSig = '';
   let routeLayer = null;
   let pharmacyMarkers = [];
+  let labMarkers = [];
+  let hospitalMarkers = [];
+  let lastDisplayedPharmacies = [];
   let filterGardeOnly = false;
 
   function initLeafletMap(containerId, pos, zoom) {
@@ -68,13 +81,15 @@ const App = (() => {
     if (!container) return;
     container.style.display = 'block';
     
-    // Show header + bottom sheet + map controls
+    // Show header + bottom sheet + map controls + multi-actor filter bar
     const header = $('#app-header');
     const sheet = $('#bottom-sheet');
     const controls = $('#map-controls');
+    const filtersBar = $('#map-actor-filters');
     if (header) header.classList.remove('hidden');
     if (sheet) sheet.classList.remove('hidden');
     if (controls) controls.classList.remove('hidden');
+    if (filtersBar) filtersBar.classList.remove('hidden');
     
     if (leafletMap) { leafletMap.remove(); leafletMap = null; }
     leafletMap = L.map(containerId, {
@@ -88,6 +103,51 @@ const App = (() => {
       maxZoom: 19
     }).addTo(leafletMap);
     if (window.PG && typeof PG.registerMap === 'function') PG.registerMap(leafletMap);
+
+    // Délégation des actions des popups carte multi-acteurs (zéro onclick inline)
+    if (!container._pgMapPopupBound) {
+      container._pgMapPopupBound = true;
+      container.addEventListener('click', (e) => {
+        const routeBtn = e.target.closest('[data-map-route]');
+        if (routeBtn) {
+          e.preventDefault();
+          e.stopPropagation();
+          getRoute(Number(routeBtn.getAttribute('data-lat')), Number(routeBtn.getAttribute('data-lng')), routeBtn.getAttribute('data-name') || 'Destination');
+          return;
+        }
+        const detailBtn = e.target.closest('[data-map-detail]');
+        if (detailBtn) {
+          e.preventDefault();
+          e.stopPropagation();
+          const ph = findPharmacy(detailBtn.getAttribute('data-pid'));
+          if (ph) openDetail(ph);
+          return;
+        }
+        const bookBtn = e.target.closest('[data-map-book]');
+        if (bookBtn) {
+          e.preventDefault();
+          e.stopPropagation();
+          const facId = bookBtn.getAttribute('data-fac-id');
+          if (facId && window.PGPatientCare && typeof PGPatientCare.openFacilityBookModal === 'function') {
+            PGPatientCare.openFacilityBookModal(facId);
+          }
+          return;
+        }
+        const callBtn = e.target.closest('[data-map-call]');
+        if (callBtn) {
+          e.preventDefault();
+          e.stopPropagation();
+          callPharmacy(callBtn.getAttribute('data-phone'));
+          return;
+        }
+        const waBtn = e.target.closest('[data-map-wa]');
+        if (waBtn) {
+          e.preventDefault();
+          e.stopPropagation();
+          openWhatsApp(waBtn.getAttribute('data-phone'));
+        }
+      });
+    }
 
     // Zoom controls
     const zoomIn = $('#btn-zoom-in');
@@ -107,11 +167,11 @@ const App = (() => {
       iconSize: [18, 18], iconAnchor: [9, 9]
     });
     userMarker = L.marker([lat, lng], { icon: icon, zIndexOffset: 1000 }).addTo(leafletMap);
-    // Ré-applique l'étiquette « Vous êtes ici » (quartier) si elle est déjà connue
+    // Ré-applique l'étiquette « 📍 <Quartier> » si elle est déjà connue
     if (lastLocationInfo && window.PGLocation) PGLocation.labelUserMarker(userMarker, lastLocationInfo, lastAccuracy);
   }
 
-  // ── Localisation précise : quartier, zone, arrondissement ─────
+  // ── Localisation précise : nom exact du quartier partout au Cameroun ─────
   let lastLocationInfo = null;
   let lastAccuracy = null;
   let lastRevPos = null;
@@ -123,19 +183,30 @@ const App = (() => {
     if (!o.force && lastRevPos && Geolocation.haversine(pos.lat, pos.lng, lastRevPos.lat, lastRevPos.lng) < 0.12) return;
     lastRevPos = { lat: pos.lat, lng: pos.lng };
     const info = await PGLocation.reverse(pos.lat, pos.lng);
+    if (o.fallbackQuarter && !info.quarter) {
+      info.quarter = o.fallbackQuarter;
+      info.quarterLabel = o.fallbackQuarter;
+      info.short = o.fallbackQuarter + (info.city && info.city.toLowerCase() !== o.fallbackQuarter.toLowerCase() ? ', ' + info.city : '');
+    }
     lastLocationInfo = info;
     const cityEl = $('#city-name');
     if (cityEl) {
-      cityEl.textContent = info.short || info.city || 'Position détectée';
+      // Priorité absolue au nom exact du quartier (ex : "Bonapriso", "Bastos", "Nkolbisson")
+      const quarterDisplay = info.quarter || info.quarterLabel || info.short || info.city || 'Position détectée';
+      cityEl.textContent = quarterDisplay;
       const badge = $('#city-badge');
-      if (badge) badge.title = info.full || info.display || '';
+      if (badge) {
+        const sub = info.full || info.short || info.display || quarterDisplay;
+        badge.title = `📍 ${sub} — Cliquer pour changer de position`;
+      }
     }
     if (userMarker) PGLocation.labelUserMarker(userMarker, info, lastAccuracy);
+    return info;
   }
 
   function fitRadius() {
     if (leafletMap && radiusCircle) {
-      try { leafletMap.fitBounds(radiusCircle.getBounds(), { padding: [16, 16], maxZoom: 16 }); } catch (e) { /* carte non prête */ }
+      try { leafletMap.fitBounds(radiusCircle.getBounds(), { padding: [22, 22], maxZoom: 16 }); } catch (e) { /* carte non prête */ }
     }
   }
 
@@ -179,29 +250,160 @@ const App = (() => {
     }).addTo(leafletMap);
   }
 
+  function updateMapActorCounts() {
+    const phEl = $('#map-count-pharmacy');
+    const labEl = $('#map-count-lab');
+    const hospEl = $('#map-count-hospital');
+    if (phEl) phEl.textContent = String(lastDisplayedPharmacies.length);
+    if (labEl) labEl.textContent = String(labsInRadius.length);
+    if (hospEl) hospEl.textContent = String(hospitalsInRadius.length);
+  }
+
+  function buildPharmacyPopupHtml(p) {
+    const isGuard = !!p.isOnDuty;
+    const badgeBg = isGuard ? '#fef3c7' : '#d1fae5';
+    const badgeColor = isGuard ? '#92400e' : '#065f46';
+    const badgeText = isGuard ? '🌙 Pharmacie de Garde 24h' : '✚ Pharmacie';
+    const srcTag = p.isRegistered
+      ? '<span style="display:inline-block;margin-left:4px;font-size:10px;font-weight:800;color:#047857;">✓ Partenaire</span>'
+      : '<span style="display:inline-block;margin-left:4px;font-size:10px;color:#64748b;">OpenStreetMap</span>';
+    return `<div class="pg-map-popup">` +
+      `<div class="pg-map-popup__type" style="background:${badgeBg};color:${badgeColor};">${badgeText}</div>${srcTag}` +
+      `<div style="font-weight:800;font-size:13px;color:#0f172a;">${escapeHtml(p.name || 'Pharmacie')}</div>` +
+      `<div style="font-size:11.5px;color:#475569;margin-top:2px;">📍 ${escapeHtml(p.address || 'Adresse non renseignée')}</div>` +
+      `<div style="font-size:11.5px;font-weight:700;color:#0f172a;margin-top:2px;">📏 ${escapeHtml(p.distance != null ? p.distance : '?')} km${p.hours ? ' · 🕒 ' + escapeHtml(p.hours) : ''}</div>` +
+      `<div class="pg-map-popup__actions">` +
+      `<button type="button" class="pg-map-popup__btn pg-map-popup__btn--primary" data-map-detail="1" data-pid="${escapeHtml(p.id)}">📋 Fiche</button>` +
+      `<button type="button" class="pg-map-popup__btn" data-map-route="1" data-lat="${escapeHtml(p.lat)}" data-lng="${escapeHtml(p.lng)}" data-name="${escapeHtml(p.name || 'Pharmacie')}">🧭 Y aller</button>` +
+      `</div></div>`;
+  }
+
+  function buildFacilityPopupHtml(f) {
+    const isLab = f.actorType === 'lab' || f.facility_type === 'laboratory' || f.facility_type === 'imaging';
+    const badgeBg = isLab ? '#ede9fe' : '#fee2e2';
+    const badgeColor = isLab ? '#5b21b6' : '#991b1b';
+    const badgeText = isLab
+      ? (f.facility_type === 'imaging' ? '🔬 Centre d\'Imagerie' : '🔬 Laboratoire d\'Analyses')
+      : (f.facility_type === 'clinic' ? '🏥 Clinique / Centre de Santé' : '🏥 Hôpital');
+    const srcTag = f.isRegistered
+      ? '<span style="display:inline-block;margin-left:4px;font-size:10px;font-weight:800;color:#047857;">✓ Partenaire vérifié</span>'
+      : '<span style="display:inline-block;margin-left:4px;font-size:10px;color:#64748b;">OpenStreetMap</span>';
+    const urgentBadge = f.emergency_24_7
+      ? '<div style="font-size:10.5px;font-weight:800;color:#dc2626;margin-top:2px;">🚨 Urgences 24h/24</div>'
+      : '';
+    const cleanPh = String(f.phone || '').replace(/\D/g, '').replace(/^237/, '');
+    return `<div class="pg-map-popup">` +
+      `<div class="pg-map-popup__type" style="background:${badgeBg};color:${badgeColor};">${badgeText}</div>${srcTag}` +
+      `<div style="font-weight:800;font-size:13px;color:#0f172a;">${escapeHtml(f.name || (isLab ? 'Laboratoire' : 'Hôpital'))}</div>` +
+      `${urgentBadge}` +
+      `<div style="font-size:11.5px;color:#475569;margin-top:2px;">📍 ${escapeHtml(f.address || f.city || 'Cameroun')}</div>` +
+      `<div style="font-size:11.5px;font-weight:700;color:#0f172a;margin-top:2px;">📏 ${escapeHtml(f.distance != null ? f.distance : '?')} km${f.opening_hours ? ' · 🕒 ' + escapeHtml(f.opening_hours) : ''}</div>` +
+      `<div class="pg-map-popup__actions">` +
+      `<button type="button" class="pg-map-popup__btn" data-map-route="1" data-lat="${escapeHtml(f.lat)}" data-lng="${escapeHtml(f.lng)}" data-name="${escapeHtml(f.name || 'Établissement')}">🧭 Y aller</button>` +
+      `${cleanPh ? `<button type="button" class="pg-map-popup__btn pg-map-popup__btn--primary" data-map-call="1" data-phone="${escapeHtml(cleanPh)}">📞 Appeler</button>` : ''}` +
+      `${f.isRegistered && !f.is_demo ? `<button type="button" class="pg-map-popup__btn pg-map-popup__btn--violet" data-map-book="1" data-fac-id="${escapeHtml(f.id)}">📅 RDV</button>` : ''}` +
+      `</div></div>`;
+  }
+
   function addPharmacyMarkers(pharmacies, onClick) {
     if (!leafletMap) return;
     pharmacyMarkers.forEach(m => leafletMap.removeLayer(m));
     pharmacyMarkers = [];
-    // Plafonner le nombre de marqueurs (MAX_MARKERS = 80) pour garder la carte fluide sur mobile
-    pharmacies.slice(0, MAX_MARKERS).forEach(p => {
-      let bgColor = '#64748b';
-      let emoji = '🕒';
-      if (p.isOnDuty) { bgColor = '#f59e0b'; emoji = '🏥'; }
-      else if (p.isOpen === true) { bgColor = '#10b981'; emoji = '💊'; }
-      else if (p.isOpen === false) { bgColor = '#ef4444'; emoji = '🔒'; }
+    lastDisplayedPharmacies = Array.isArray(pharmacies) ? pharmacies.slice() : [];
+    updateMapActorCounts();
+    if (mapActorFilter !== 'all' && mapActorFilter !== 'pharmacy') return;
+
+    // Icônes distinctes v27.0 : 🌙 ambre pulsant (Garde 24h), ✚ émeraude (Pharmacie ouverte), ✚ gris (fermée) — jamais 🏥 (réservé aux hôpitaux)
+    lastDisplayedPharmacies.slice(0, MAX_MARKERS).forEach(p => {
+      let pinCls = 'pg-actor-pin pg-actor-pin--pharmacy';
+      let symbol = '✚';
+      let size = 26;
+      if (p.isOnDuty) {
+        pinCls = 'pg-actor-pin pg-actor-pin--guard';
+        symbol = '🌙';
+        size = 28;
+      } else if (p.isOpen === false) {
+        pinCls = 'pg-actor-pin pg-actor-pin--pharmacy-closed';
+        symbol = '✚';
+        size = 24;
+      }
+      if (p.isRegistered) pinCls += ' pg-actor-pin--verified';
 
       const icon = L.divIcon({
         className: 'pharm-marker',
-        html: `<div style="width:24px;height:24px;background:${bgColor};border:2px solid white;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:12px;box-shadow:0 2px 8px rgba(0,0,0,0.3);">${emoji}</div>`,
-        iconSize: [24, 24], iconAnchor: [12, 12]
+        html: `<div class="${pinCls}" aria-label="${escapeHtml(p.name || 'Pharmacie')}">${symbol}</div>`,
+        iconSize: [size, size],
+        iconAnchor: [Math.round(size / 2), Math.round(size / 2)]
       });
-      const marker = L.marker([p.lat, p.lng], { icon }).addTo(leafletMap);
-      // Sécurité : les noms/adresses proviennent d'OSM ou de la base → échappement systématique
-      marker.bindPopup('<b>' + escapeHtml(p.name || 'Pharmacie') + '</b><br>' + escapeHtml(p.address || '') + '<br><b>' + escapeHtml(p.distance != null ? p.distance : '?') + ' km</b>');
-      if (onClick) marker.on('click', () => onClick(p));
+      const marker = L.marker([p.lat, p.lng], {
+        icon,
+        zIndexOffset: p.isOnDuty ? 650 : (p.isRegistered ? 420 : 250)
+      }).addTo(leafletMap);
+      marker.bindPopup(buildPharmacyPopupHtml(p));
+      if (onClick) marker.on('dblclick', () => onClick(p));
       pharmacyMarkers.push(marker);
     });
+  }
+
+  function addFacilityMarkersOnMap() {
+    if (!leafletMap) return;
+    labMarkers.forEach(m => leafletMap.removeLayer(m));
+    labMarkers = [];
+    hospitalMarkers.forEach(m => leafletMap.removeLayer(m));
+    hospitalMarkers = [];
+    updateMapActorCounts();
+
+    // Laboratoires & Imagerie : carré arrondi violet (#8b5cf6) avec icône 🔬
+    if (mapActorFilter === 'all' || mapActorFilter === 'lab') {
+      labsInRadius.slice(0, MAX_LAB_MARKERS).forEach(f => {
+        const pinCls = 'pg-actor-pin pg-actor-pin--lab' + (f.isRegistered ? ' pg-actor-pin--verified' : '');
+        const icon = L.divIcon({
+          className: 'lab-marker',
+          html: `<div class="${pinCls}" aria-label="${escapeHtml(f.name || 'Laboratoire')}">🔬</div>`,
+          iconSize: [27, 27],
+          iconAnchor: [13, 13]
+        });
+        const marker = L.marker([f.lat, f.lng], {
+          icon,
+          zIndexOffset: f.isRegistered ? 520 : 320
+        }).addTo(leafletMap);
+        marker.bindPopup(buildFacilityPopupHtml(f));
+        labMarkers.push(marker);
+      });
+    }
+
+    // Hôpitaux & Cliniques : carré arrondi rouge (#ef4444) avec icône 🏥 (+ halo urgence 24/7)
+    if (mapActorFilter === 'all' || mapActorFilter === 'hospital') {
+      hospitalsInRadius.slice(0, MAX_HOSP_MARKERS).forEach(f => {
+        const pinCls = 'pg-actor-pin pg-actor-pin--hospital' +
+          (f.emergency_24_7 ? ' pg-actor-pin--urgent' : '') +
+          (f.isRegistered ? ' pg-actor-pin--verified' : '');
+        const icon = L.divIcon({
+          className: 'hospital-marker',
+          html: `<div class="${pinCls}" aria-label="${escapeHtml(f.name || 'Hôpital')}">🏥</div>`,
+          iconSize: [28, 28],
+          iconAnchor: [14, 14]
+        });
+        const marker = L.marker([f.lat, f.lng], {
+          icon,
+          zIndexOffset: f.emergency_24_7 ? 600 : (f.isRegistered ? 510 : 310)
+        }).addTo(leafletMap);
+        marker.bindPopup(buildFacilityPopupHtml(f));
+        hospitalMarkers.push(marker);
+      });
+    }
+  }
+
+  function setMapActorFilter(filter) {
+    const allowed = ['all', 'pharmacy', 'lab', 'hospital'];
+    mapActorFilter = allowed.includes(filter) ? filter : 'all';
+    $$('#map-actor-filters .map-actor-chip').forEach((chip) => {
+      const isAct = chip.getAttribute('data-map-filter') === mapActorFilter;
+      chip.classList.toggle('active', isAct);
+      chip.setAttribute('aria-pressed', isAct ? 'true' : 'false');
+    });
+    addPharmacyMarkers(lastDisplayedPharmacies, (p) => openDetail(p));
+    addFacilityMarkersOnMap();
   }
 
   function recenterOnUser() {
@@ -342,11 +544,11 @@ const App = (() => {
         if (!document.querySelector('link[href*="admin-portal.css"]')) {
           const l = document.createElement('link');
           l.rel = 'stylesheet';
-          l.href = 'css/admin-portal.css?v=22.0';
+          l.href = 'css/admin-portal.css?v=27.0';
           document.head.appendChild(l);
         }
         const s = document.createElement('script');
-        s.src = 'js/shared/admin-portal.js?v=22.0';
+        s.src = 'js/shared/admin-portal.js?v=27.0';
         s.onload = () => resolve(window.PGAdmin || null);
         s.onerror = () => { adminPortalPromise = null; resolve(null); };
         document.head.appendChild(s);
@@ -418,21 +620,96 @@ const App = (() => {
       });
     }
 
-    // GPS Permission
+    // GPS Permission & Sélecteur Manuel tout Cameroun (58 départements + recherche quartier)
     const btnGps = $('#btn-gps');
     if (btnGps) {
       btnGps.addEventListener('click', handleGPSRequest);
     }
 
-    // Radius pills
+    const btnCloseLocModal = $('#btn-close-location-modal');
+    if (btnCloseLocModal) {
+      btnCloseLocModal.addEventListener('click', hideLocationModal);
+    }
+
+    // Cliquer sur le badge du quartier permet de changer de position / relancer le GPS
+    const cityBadge = $('#city-badge');
+    if (cityBadge) {
+      cityBadge.addEventListener('click', showLocationModal);
+      cityBadge.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          showLocationModal();
+        }
+      });
+    }
+
+    // Peupler le sélecteur des 58 départements du Cameroun (groupés par 10 régions)
+    populateCameroonHubSelect();
+    const btnManualHubGo = $('#btn-manual-hub-go');
+    const manualHubSel = $('#manual-hub-select');
+    const goSelectedHub = () => {
+      if (!manualHubSel || !manualHubSel.value) return;
+      const parts = manualHubSel.value.split(',');
+      const lat = parseFloat(parts[0]);
+      const lng = parseFloat(parts[1]);
+      const opt = manualHubSel.options[manualHubSel.selectedIndex];
+      const label = opt ? (opt.getAttribute('data-label') || opt.textContent || '').trim() : '';
+      if (isFinite(lat) && isFinite(lng)) applyManualLocation(lat, lng, label);
+    };
+    if (btnManualHubGo) btnManualHubGo.addEventListener('click', goSelectedHub);
+    if (manualHubSel) manualHubSel.addEventListener('change', () => { if (manualHubSel.value) goSelectedHub(); });
+
+    // Recherche textuelle d'un quartier ou village au Cameroun
+    const manualPlaceInput = $('#manual-place-input');
+    const btnManualPlaceSearch = $('#btn-manual-place-search');
+    const manualPlaceResults = $('#manual-place-results');
+    if (btnManualPlaceSearch) btnManualPlaceSearch.addEventListener('click', runManualPlaceSearch);
+    if (manualPlaceInput) {
+      manualPlaceInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          runManualPlaceSearch();
+        }
+      });
+    }
+    if (manualPlaceResults) {
+      manualPlaceResults.addEventListener('click', (e) => {
+        const item = e.target.closest('[data-place-lat]');
+        if (!item) return;
+        const lat = parseFloat(item.getAttribute('data-place-lat'));
+        const lng = parseFloat(item.getAttribute('data-place-lng'));
+        const label = item.getAttribute('data-place-label') || '';
+        if (isFinite(lat) && isFinite(lng)) applyManualLocation(lat, lng, label);
+      });
+    }
+
+    // Barre filtres multi-acteurs sur la carte (Tous / Pharmacies / Labos / Hôpitaux)
+    const actorFiltersBar = $('#map-actor-filters');
+    if (actorFiltersBar) {
+      actorFiltersBar.addEventListener('click', (e) => {
+        const chip = e.target.closest('.map-actor-chip[data-map-filter]');
+        if (chip) setMapActorFilter(chip.getAttribute('data-map-filter'));
+      });
+    }
+
+    // Radius pills (Auto dynamique + rayons manuels 2..50 km)
     $$('.radius-pill').forEach(pill => {
       pill.addEventListener('click', () => {
         $$('.radius-pill').forEach(p => p.classList.remove('active'));
         pill.classList.add('active');
-        currentRadius = parseInt(pill.dataset.radius, 10);
+        const raw = pill.dataset.radius;
+        if (raw === 'auto') {
+          autoRadiusMode = true;
+          currentRadius = 5;
+          updateAutoPillUI();
+        } else {
+          autoRadiusMode = false;
+          currentRadius = parseInt(raw, 10) || 5;
+          updateAutoPillUI();
+        }
         const pos = Geolocation.getPosition();
         if (pos && leafletMap) {
-          drawRadiusCircle(pos, currentRadius);
+          drawRadiusCircle(pos, currentRadius, true);
           fitRadius();
           if (window.PGLocation) PGLocation.showAreaLabels(leafletMap, pos, currentRadius);
         }
@@ -639,8 +916,10 @@ const App = (() => {
         connWarnBox.classList.add('hidden');
         connWarnBox.innerHTML = '';
         if (act === 'widen') {
+          autoRadiusMode = false;
           currentRadius = 20;
           $$('.radius-pill').forEach(p => p.classList.toggle('active', parseInt(p.dataset.radius, 10) === 20));
+          updateAutoPillUI();
           const pos = Geolocation.getPosition();
           if (pos && leafletMap) {
             drawRadiusCircle(pos, currentRadius, true);
@@ -714,11 +993,175 @@ const App = (() => {
     setupOCRModal();
   }
 
-  // ── Location Modal ─────────────────────────────────────
+  // ── Location Modal & Sélecteur tout Cameroun (58 Départements / Quartiers) ─────
+  function populateCameroonHubSelect() {
+    const sel = $('#manual-hub-select');
+    if (!sel || sel._pgPopulated) return;
+    const hubs = (window.PGProGeo && Array.isArray(PGProGeo.CAMEROON_DEPARTMENT_HUBS))
+      ? PGProGeo.CAMEROON_DEPARTMENT_HUBS
+      : [];
+    if (!hubs.length) return;
+    sel._pgPopulated = true;
+    const byRegion = new Map();
+    hubs.forEach((h) => {
+      const reg = h.region || 'Cameroun';
+      if (!byRegion.has(reg)) byRegion.set(reg, []);
+      byRegion.get(reg).push(h);
+    });
+    const frag = document.createDocumentFragment();
+    byRegion.forEach((items, regionName) => {
+      const grp = document.createElement('optgroup');
+      grp.label = `🇨🇲 ${regionName}`;
+      items.forEach((h) => {
+        const opt = document.createElement('option');
+        opt.value = `${h.lat},${h.lng}`;
+        opt.setAttribute('data-label', h.city);
+        opt.textContent = `${h.city} (${h.department})`;
+        grp.appendChild(opt);
+      });
+      frag.appendChild(grp);
+    });
+    sel.appendChild(frag);
+  }
+
+  function searchOfflineCameroonPlaces(query) {
+    const norm = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
+    const q = norm(query);
+    if (!q || q.length < 2) return [];
+    const hits = [];
+    const seen = new Set();
+    if (typeof CITIES_AND_QUARTERS !== 'undefined' && CITIES_AND_QUARTERS) {
+      Object.entries(CITIES_AND_QUARTERS).forEach(([cityName, cityData]) => {
+        if (!cityData || !cityData.center) return;
+        if (norm(cityName).includes(q)) {
+          const k = 'c_' + norm(cityName);
+          if (!seen.has(k)) {
+            seen.add(k);
+            hits.push({ label: cityName, sub: 'Ville · Cameroun', lat: cityData.center.lat, lng: cityData.center.lng });
+          }
+        }
+        if (Array.isArray(cityData.quarters)) {
+          cityData.quarters.forEach((qr) => {
+            if (qr && qr.name && norm(qr.name).includes(q)) {
+              const k = 'q_' + norm(qr.name) + '_' + norm(cityName);
+              if (!seen.has(k)) {
+                seen.add(k);
+                hits.push({ label: qr.name, sub: `Quartier · ${cityName}`, lat: qr.lat, lng: qr.lng });
+              }
+            }
+          });
+        }
+      });
+    }
+    const hubs = (window.PGProGeo && Array.isArray(PGProGeo.CAMEROON_DEPARTMENT_HUBS))
+      ? PGProGeo.CAMEROON_DEPARTMENT_HUBS
+      : [];
+    hubs.forEach((h) => {
+      if (norm(h.city).includes(q) || norm(h.department).includes(q) || norm(h.region).includes(q)) {
+        const k = 'h_' + norm(h.city);
+        if (!seen.has(k)) {
+          seen.add(k);
+          hits.push({ label: h.city, sub: `${h.department} · ${h.region}`, lat: h.lat, lng: h.lng });
+        }
+      }
+    });
+    return hits.slice(0, 6);
+  }
+
+  async function runManualPlaceSearch() {
+    const inp = $('#manual-place-input');
+    const box = $('#manual-place-results');
+    if (!inp || !box) return;
+    const q = inp.value.trim();
+    if (q.length < 2) {
+      box.classList.add('hidden');
+      box.innerHTML = '';
+      return;
+    }
+    const offline = searchOfflineCameroonPlaces(q);
+    box.classList.remove('hidden');
+    if (offline.length > 0) {
+      box.innerHTML = offline.map((r) =>
+        `<button type="button" class="manual-place-item" role="option" data-place-lat="${escapeHtml(r.lat)}" data-place-lng="${escapeHtml(r.lng)}" data-place-label="${escapeHtml(r.label)}"><strong>📍 ${escapeHtml(r.label)}</strong><span>${escapeHtml(r.sub)}</span></button>`
+      ).join('');
+    } else {
+      box.innerHTML = '<div style="padding:10px;font-size:12px;color:#94a3b8;text-align:center;">🔎 Recherche au Cameroun...</div>';
+    }
+    if (window.PG && typeof PG.searchPlace === 'function') {
+      try {
+        const remote = await PG.searchPlace(q);
+        const combined = offline.slice();
+        (remote || []).forEach((r) => {
+          const shortLbl = String(r.label || '').split(',')[0].trim();
+          if (!combined.some((x) => x.label.toLowerCase() === shortLbl.toLowerCase())) {
+            combined.push({ label: shortLbl || r.label, sub: r.label, lat: r.lat, lng: r.lng });
+          }
+        });
+        if (!combined.length) {
+          box.innerHTML = '<div style="padding:10px;font-size:12px;color:#fbbf24;text-align:center;">Aucune localité trouvée au Cameroun pour « ' + escapeHtml(q) + ' ».</div>';
+          return;
+        }
+        box.innerHTML = combined.slice(0, 7).map((r) =>
+          `<button type="button" class="manual-place-item" role="option" data-place-lat="${escapeHtml(r.lat)}" data-place-lng="${escapeHtml(r.lng)}" data-place-label="${escapeHtml(r.label)}"><strong>📍 ${escapeHtml(r.label)}</strong><span>${escapeHtml(r.sub)}</span></button>`
+        ).join('');
+      } catch (e) { /* conserve résultats hors-ligne */ }
+    }
+  }
+
+  function applyManualLocation(lat, lng, label) {
+    if (!isFinite(lat) || !isFinite(lng)) return;
+    // Arrêter le suivi GPS continu si l'utilisateur choisit manuellement une autre localité
+    watchEnabled = false;
+    if (watchStarted) {
+      Geolocation.stopWatching();
+      watchStarted = false;
+    }
+    lastAccuracy = null;
+    Geolocation.setPosition(lat, lng);
+    try {
+      sessionStorage.setItem('pg_last_fix', JSON.stringify({
+        lat: Math.round(lat * 1000) / 1000,
+        lng: Math.round(lng * 1000) / 1000,
+        ts: Date.now()
+      }));
+    } catch (e) {}
+
+    // Réactive le rayon dynamique auto-adaptatif pour la nouvelle zone choisie
+    autoRadiusMode = true;
+    currentRadius = 5;
+    $$('.radius-pill').forEach(p => p.classList.toggle('active', p.dataset.radius === 'auto'));
+    updateAutoPillUI();
+
+    if (label) {
+      const cityEl = $('#city-name');
+      if (cityEl) cityEl.textContent = label;
+    }
+    const resBox = $('#manual-place-results');
+    if (resBox) { resBox.classList.add('hidden'); resBox.innerHTML = ''; }
+    hideLocationModal();
+
+    const pos = { lat, lng };
+    if (!leafletMap) {
+      gpsMapReady = true;
+      setupMapWithPosition(pos, label);
+    } else {
+      gpsMapReady = true;
+      setUserMarker(lat, lng);
+      drawRadiusCircle(pos, currentRadius, true);
+      fitRadius();
+      refreshLocationLabels(pos, { force: true, fallbackQuarter: label });
+      if (window.PGLocation) PGLocation.showAreaLabels(leafletMap, pos, currentRadius);
+      updatePharmacies();
+    }
+    showToast(`📍 Position définie : ${label || 'Cameroun'}`, 'success');
+  }
+
   function showLocationModal() {
     const modal = $('#location-modal');
     if (modal) {
       modal.classList.add('active');
+      const closeBtn = $('#btn-close-location-modal');
+      if (closeBtn) closeBtn.classList.toggle('hidden', !leafletMap);
     }
   }
 
@@ -729,7 +1172,19 @@ const App = (() => {
     }
   }
 
-  // ── GPS Request (affichage dès le 1er relevé, affinage en arrière-plan) ──
+  function updateAutoPillUI() {
+    const autoPill = $('#radius-pill-auto');
+    if (!autoPill) return;
+    if (autoRadiusMode) {
+      autoPill.textContent = `⚡ Auto · ${currentRadius} km`;
+      autoPill.title = `Rayon dynamique actif : ${currentRadius} km (adapté à votre quartier)`;
+    } else {
+      autoPill.textContent = '⚡ Auto';
+      autoPill.title = 'Réactiver le rayon dynamique auto-adaptatif';
+    }
+  }
+
+  // ── GPS Request (affichage dès le 1er relevé réseau/cellule, affinage GNSS) ──
   let watchEnabled = false;
   let watchStarted = false;
   let gpsMapReady = false;
@@ -767,21 +1222,31 @@ const App = (() => {
   async function handleGPSRequest() {
     const btn = $('#btn-gps');
     if (btn) {
-      btn.textContent = 'Détection en cours...';
+      btn.textContent = 'Détection GPS en cours...';
       btn.disabled = true;
     }
     gpsMapReady = !!leafletMap;
+    // Réactive le mode rayon dynamique sur une nouvelle détection GPS
+    autoRadiusMode = true;
+    currentRadius = 5;
+    $$('.radius-pill').forEach(p => p.classList.toggle('active', p.dataset.radius === 'auto'));
+    updateAutoPillUI();
 
     try {
       let best;
       if (window.PG && typeof PG.locate === 'function') {
-        // Le premier relevé (souvent < 2 s) affiche immédiatement la carte,
-        // les relevés suivants affinent la précision jusqu'à 25 m.
-        best = await PG.locate({ desired: 25, maxWait: 20000, onProgress: applyFix });
+        // Détection 2 étages (réseau/cellule rapide < 3 s + affinage GNSS haute précision)
+        best = await PG.locate({ desired: 25, coarseWait: 4500, maxWait: 18000, onProgress: applyFix });
       } else {
         best = await Geolocation.getCurrentPosition();
       }
       applyFix(best);
+      if (leafletMap && best) {
+        drawRadiusCircle(best, currentRadius, true);
+        fitRadius();
+        refreshLocationLabels(best, { force: true });
+        scheduleUpdatePharmacies();
+      }
       const acc = best && best.accuracy ? ` (±${Math.round(best.accuracy)} m)` : '';
       showToast(`📍 Position détectée${acc}`, 'success');
 
@@ -794,22 +1259,25 @@ const App = (() => {
     } catch (error) {
       console.error('GPS error:', error);
       if (gpsMapReady) {
-        // Une position approximative a déjà été obtenue : on la conserve
-        showToast('📍 Position approximative conservée — activez le GPS haute précision pour l\'affiner.', 'info');
+        showToast('📍 Position conservée — activez le GPS ou choisissez un quartier manuellement.', 'info');
       } else {
-        // Dernière position de session (< 6 h) puis ville par défaut
         let fallback = null;
         try {
           const last = JSON.parse(sessionStorage.getItem('pg_last_fix') || 'null');
           if (last && Date.now() - last.ts < 6 * 3600 * 1000) fallback = last;
         } catch (e) { /* ignore */ }
-        const cityData = CITIES_AND_QUARTERS['Douala'];
-        const center = fallback || cityData.center;
-        Geolocation.setPosition(center.lat, center.lng);
-        hideLocationModal();
-        gpsMapReady = true;
-        setupMapWithPosition(center);
-        showToast(fallback ? '⚠️ GPS indisponible — dernière position connue utilisée' : '⚠️ GPS indisponible — Position par défaut : Douala', 'info');
+        if (fallback) {
+          Geolocation.setPosition(fallback.lat, fallback.lng);
+          hideLocationModal();
+          gpsMapReady = true;
+          setupMapWithPosition(fallback);
+          showToast('⚠️ GPS indisponible — dernière position connue utilisée', 'info');
+        } else {
+          // Laisse la modale ouverte pour permettre le choix exact parmi les 58 départements / quartiers du Cameroun
+          showToast('⚠️ GPS refusé ou indisponible — choisissez votre quartier ou département ci-dessous.', 'info');
+          const inp = $('#manual-place-input');
+          if (inp) inp.focus();
+        }
       }
     } finally {
       if (btn) {
@@ -820,28 +1288,73 @@ const App = (() => {
   }
 
   // ── Map Setup ──────────────────────────────────────────
-  function setupMapWithPosition(pos) {
-    initLeafletMap('client-map', pos, 13);
+  function setupMapWithPosition(pos, fallbackQuarter) {
+    initLeafletMap('client-map', pos, (window.PG && PG.radiusZoom) ? PG.radiusZoom(currentRadius) : 13);
     setUserMarker(pos.lat, pos.lng);
-    drawRadiusCircle(pos, currentRadius);
+    drawRadiusCircle(pos, currentRadius, true);
     fitRadius();
+    updateAutoPillUI();
 
-    // En parallèle (non bloquant) : liste des pharmacies, quartier exact, noms des zones, labos/hôpitaux
+    // En parallèle (non bloquant) : pharmacies + labos + hôpitaux, nom exact du quartier, étiquettes zones
     updatePharmacies();
-    refreshLocationLabels(pos, { force: true });
+    refreshLocationLabels(pos, { force: true, fallbackQuarter });
     if (window.PGLocation) PGLocation.showAreaLabels(leafletMap, pos, currentRadius);
-    if (window.PGPatientCare && typeof PGPatientCare.updateFacilityMarkersOnMap === 'function') {
-      PGPatientCare.updateFacilityMarkersOnMap();
-    }
   }
 
-  // ── Pharmacy Data (service + rendu progressif) ─────────
+  // ── Multi-Acteurs Santé (Pharmacies + Labos + Hôpitaux) & Rayon Dynamique ─────────
   let updateGen = 0;
   let updateTimer = null;
 
   function scheduleUpdatePharmacies() {
     clearTimeout(updateTimer);
     updateTimer = setTimeout(updatePharmacies, 350);
+  }
+
+  function countActorsWithin(pharmacies, labs, hospitals, radiusKm) {
+    const ph = (pharmacies || []).filter(p => p.distance <= radiusKm).length;
+    const lb = (labs || []).filter(f => f.distance <= radiusKm).length;
+    const hs = (hospitals || []).filter(f => f.distance <= radiusKm).length;
+    return { ph, lb, hs, total: ph + lb + hs };
+  }
+
+  function isDensitySatisfied(counts, radiusKm) {
+    if (radiusKm <= 2) {
+      // Zone urbaine très dense : >= 2 pharmacies ET au moins 1 labo ou hôpital ET >= 4 structures
+      return counts.ph >= 2 && (counts.lb >= 1 || counts.hs >= 1) && counts.total >= 4;
+    }
+    if (radiusKm <= 10) {
+      // Zone urbaine / périurbaine : au moins 1 pharmacie et >= 3 structures au total (ou >= 2 pharmacies)
+      return (counts.ph >= 1 && counts.total >= 3) || counts.ph >= 2;
+    }
+    if (radiusKm <= 50) {
+      // Zone semi-rurale / départementale : au moins 2 structures ou 1 pharmacie + 1 établissement
+      return counts.total >= 2 || (counts.ph >= 1 && (counts.lb + counts.hs) >= 1);
+    }
+    return counts.total >= 1;
+  }
+
+  function displayFacilities(allLabs, allHospitals, pos) {
+    loadedAllLabs = Array.isArray(allLabs) ? allLabs : [];
+    loadedAllHospitals = Array.isArray(allHospitals) ? allHospitals : [];
+    labsInRadius = loadedAllLabs
+      .filter(f => f.distance <= currentRadius)
+      .sort((a, b) => (a.isRegistered !== b.isRegistered ? (a.isRegistered ? -1 : 1) : a.distance - b.distance));
+    hospitalsInRadius = loadedAllHospitals
+      .filter(f => f.distance <= currentRadius)
+      .sort((a, b) => {
+        if (a.isRegistered !== b.isRegistered) return a.isRegistered ? -1 : 1;
+        if (a.emergency_24_7 !== b.emergency_24_7) return a.emergency_24_7 ? -1 : 1;
+        return a.distance - b.distance;
+      });
+    addFacilityMarkersOnMap();
+    document.dispatchEvent(new CustomEvent('pg:actors-updated', {
+      detail: {
+        radius: currentRadius,
+        pharmacies: pharmaciesInRadius.length,
+        labs: labsInRadius.length,
+        hospitals: hospitalsInRadius.length
+      }
+    }));
   }
 
   async function updatePharmacies() {
@@ -853,12 +1366,83 @@ const App = (() => {
       console.error('PGPharmacyService manquant');
       return;
     }
-    // 1er rendu instantané (données locales + caches), puis rendu complet adapté au rayon courant
-    const all = await PGPharmacyService.load(pos, (partial) => {
-      if (gen === updateGen) displayPharmacies(partial, pos);
-    }, currentRadius);
-    if (gen !== updateGen) return; // résultat obsolète (rayon/position modifié entre-temps)
-    displayPharmacies(all, pos);
+
+    const initialProbeRadius = autoRadiusMode ? Math.max(currentRadius, 5) : currentRadius;
+    const loadFac = typeof PGPharmacyService.loadFacilities === 'function'
+      ? (r, cb) => PGPharmacyService.loadFacilities(pos, cb, r)
+      : () => Promise.resolve({ labs: [], hospitals: [], all: [] });
+
+    // 1er rendu progressif instantané (caches locaux) — sans déclencher l'auto-adaptation prématurée
+    const [allPhFirst, facFirst] = await Promise.all([
+      PGPharmacyService.load(pos, (partial) => {
+        if (gen === updateGen) displayPharmacies(partial, pos);
+      }, initialProbeRadius),
+      loadFac(initialProbeRadius, (partialFac) => {
+        if (gen === updateGen && partialFac) displayFacilities(partialFac.labs, partialFac.hospitals, pos);
+      })
+    ]);
+    if (gen !== updateGen) return;
+
+    let allPh = allPhFirst || [];
+    let allLabs = (facFirst && facFirst.labs) || [];
+    let allHosp = (facFirst && facFirst.hospitals) || [];
+    let fetchedRadius = initialProbeRadius;
+
+    // ── Rayon dynamique auto-adaptatif (APRÈS retour réseau complet) ──
+    if (autoRadiusMode) {
+      const prevRadius = currentRadius;
+      let chosenRadius = null;
+
+      // 1) Vérifie si une zone urbaine dense peut se resserrer à 2 km ou rester à 5 km
+      for (const step of AUTO_RADIUS_STEPS) {
+        if (step > fetchedRadius) break;
+        const c = countActorsWithin(allPh, allLabs, allHosp, step);
+        if (isDensitySatisfied(c, step)) {
+          chosenRadius = step;
+          break;
+        }
+      }
+
+      // 2) Sinon élargit progressivement 10 -> 20 -> 50 -> 100 km partout au Cameroun
+      if (chosenRadius === null) {
+        for (const step of AUTO_RADIUS_STEPS) {
+          if (step <= fetchedRadius) continue;
+          const [morePh, moreFac] = await Promise.all([
+            PGPharmacyService.load(pos, null, step),
+            loadFac(step, null)
+          ]);
+          if (gen !== updateGen) return;
+          allPh = morePh || allPh;
+          allLabs = (moreFac && moreFac.labs) || allLabs;
+          allHosp = (moreFac && moreFac.hospitals) || allHosp;
+          fetchedRadius = step;
+          const c = countActorsWithin(allPh, allLabs, allHosp, step);
+          if (isDensitySatisfied(c, step) || step === AUTO_RADIUS_STEPS[AUTO_RADIUS_STEPS.length - 1]) {
+            chosenRadius = step;
+            break;
+          }
+        }
+      }
+
+      if (chosenRadius === null) chosenRadius = fetchedRadius;
+      currentRadius = chosenRadius;
+      updateAutoPillUI();
+
+      if (leafletMap && (chosenRadius !== prevRadius || !radiusCircle)) {
+        drawRadiusCircle(pos, currentRadius, true);
+        fitRadius();
+        if (window.PGLocation) PGLocation.showAreaLabels(leafletMap, pos, currentRadius);
+        const cFinal = countActorsWithin(allPh, allLabs, allHosp, currentRadius);
+        if (chosenRadius !== prevRadius && cFinal.total > 0) {
+          const qName = (lastLocationInfo && (lastLocationInfo.quarter || lastLocationInfo.city)) || 'votre zone';
+          showToast(`⚡ Rayon adapté à ${currentRadius} km (${qName}) : ${cFinal.ph} pharm. · ${cFinal.lb} labo(s) · ${cFinal.hs} hôp.`, 'info');
+        }
+      }
+    }
+
+    loadedAllPharmacies = allPh;
+    displayPharmacies(allPh, pos);
+    displayFacilities(allLabs, allHosp, pos);
   }
 
   function displayPharmacies(allPharmacies, pos) {
@@ -2125,7 +2709,7 @@ const App = (() => {
       var phoneBtn = data.phone ? '<button type="button" class="btn btn-call" data-action="call" data-phone="' + escapeHtml(data.phone) + '">📞 Appeler</button>' : '';
       var waBtn = data.phone ? '<button type="button" class="btn btn-whatsapp" data-action="whatsapp" data-phone="' + escapeHtml(data.phone) + '">💬 WhatsApp</button>' : '';
       return '<div style="background:var(--dark-800);border:1px solid var(--color-border);border-radius:12px;padding:16px;margin-bottom:12px;">' +
-        '<div style="font-weight:700;font-size:16px;margin-bottom:8px;">🏥 ' + escapeHtml(data.name || 'Pharmacie') + '</div>' +
+        '<div style="font-weight:700;font-size:16px;margin-bottom:8px;">✚ ' + escapeHtml(data.name || 'Pharmacie') + '</div>' +
         '<div style="font-size:13px;color:var(--dark-300);margin-bottom:8px;">📍 ' + escapeHtml(data.address || '') + '</div>' +
         '<div style="background:linear-gradient(135deg, rgba(5,150,105,0.15), rgba(16,185,129,0.1));border:2px dashed #10b981;border-radius:12px;padding:16px;margin-bottom:12px;text-align:center;">' +
           '<div style="font-size:11px;color:var(--dark-400);text-transform:uppercase;letter-spacing:1px;margin-bottom:4px;">Code de retrait officiel</div>' +
@@ -2693,10 +3277,11 @@ const App = (() => {
     closeOCRModal(true);
     closeLegalModal(true);
 
-    // Revenir à l'onglet Pharmacies et recentrer la carte (sans recharger la page entière)
+    // Revenir à l'onglet Pharmacies et réafficher tous les acteurs sur la carte
     if (window.PGPatientCare && typeof PGPatientCare.switchMode === 'function') {
       PGPatientCare.switchMode('pharmacies');
     }
+    setMapActorFilter('all');
     recenterOnUser();
     clearRoute();
 
@@ -2808,6 +3393,19 @@ const App = (() => {
     updateSessionUI,
     renderPatientResponses,
     getMap: () => leafletMap,
+    getRadius: () => currentRadius,
+    setMapActorFilter,
+    refreshFacilityMarkers: addFacilityMarkersOnMap,
+    getLoadedHealthActors: () => ({
+      pharmacies: pharmaciesInRadius.slice(),
+      labs: labsInRadius.slice(),
+      hospitals: hospitalsInRadius.slice(),
+      allPharmacies: loadedAllPharmacies.slice(),
+      allLabs: loadedAllLabs.slice(),
+      allHospitals: loadedAllHospitals.slice(),
+      radius: currentRadius,
+      autoRadius: autoRadiusMode
+    }),
   };
 
   // ── Start ──────────────────────────────────────────────

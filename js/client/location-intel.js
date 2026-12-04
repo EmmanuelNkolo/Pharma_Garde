@@ -116,52 +116,169 @@
     } finally { if (t) clearTimeout(t); }
   }
 
-  // ── 1. Géocodage inverse arrondi (~110 m) + limitation 1 req/s + cache négatif ──
-  const EMPTY_INFO = { quarter: '', zone: '', district: '', city: '', region: '', road: '', display: '', short: '', full: '' };
+  // ── 1. Géocodage inverse exact du quartier (~110 m, zoom=18 + repli nœud Overpass + 58 départements) ──
+  const EMPTY_INFO = { quarter: '', zone: '', district: '', city: '', region: '', road: '', display: '', short: '', full: '', quarterLabel: '' };
+  const GENERIC_DISTRICT_RE = /^(arrondissement|commune|d[eé]partement|douala|yaound[eé]|bafoussam|garoua|maroua|bamenda|limbe|limb[eé]|kribi|ed[eé]a|[eé]d[eé]a|nkongsamba|ngaound[eé]r[eé]|bertoua|ebolowa|kumba|bu[eé]a)\s+([ivx]+|\d+|[0-9]+[eè]me?)$/i;
+
+  function isGenericArrondissement(name) {
+    const s = String(name || '').trim();
+    if (!s) return true;
+    return GENERIC_DISTRICT_RE.test(s) || /^arrondissement\b/i.test(s);
+  }
+
+  function haversineKm(lat1, lng1, lat2, lng2) {
+    const R = 6371, toR = Math.PI / 180;
+    const dLat = (lat2 - lat1) * toR, dLng = (lng2 - lng1) * toR;
+    const x = Math.sin(dLat / 2) ** 2 + Math.cos(lat1 * toR) * Math.cos(lat2 * toR) * Math.sin(dLng / 2) ** 2;
+    return R * 2 * Math.atan2(Math.sqrt(x), Math.sqrt(1 - x));
+  }
+
+  function findNearestQuarterNode(lat, lng, list, maxKm) {
+    const cap = Number(maxKm) || 3.5;
+    let best = null;
+    const QUARTER_PLACES = { neighbourhood: 1, quarter: 1, suburb: 2, hamlet: 2, village: 2, locality: 3 };
+    for (const p of list || []) {
+      if (!p || !p.name || !QUARTER_PLACES[p.place] || isGenericArrondissement(p.name)) continue;
+      const d = haversineKm(lat, lng, p.lat, p.lng);
+      if (d <= cap && (!best || d < best.dist)) {
+        best = { name: p.name, place: p.place, dist: d };
+      }
+    }
+    return best;
+  }
+
+  function findOfflineCameroonLocality(lat, lng) {
+    let bestQuarter = '';
+    let bestCity = '';
+    let bestRegion = '';
+    let bestDist = Infinity;
+
+    if (typeof window !== 'undefined' && window.CITIES_AND_QUARTERS) {
+      Object.entries(window.CITIES_AND_QUARTERS).forEach(([cityName, c]) => {
+        if (!c) return;
+        const cLat = Number(c.center ? c.center.lat : c.lat);
+        const cLng = Number(c.center ? c.center.lng : c.lng);
+        if (Number.isFinite(cLat) && Number.isFinite(cLng)) {
+          const d = haversineKm(lat, lng, cLat, cLng);
+          if (d < bestDist) { bestDist = d; bestCity = cityName; }
+        }
+        if (Array.isArray(c.quarters)) {
+          c.quarters.forEach((q) => {
+            if (q && typeof q === 'object' && Number.isFinite(Number(q.lat)) && Number.isFinite(Number(q.lng))) {
+              const dq = haversineKm(lat, lng, Number(q.lat), Number(q.lng));
+              if (dq < 4 && dq <= bestDist) {
+                bestDist = dq;
+                bestQuarter = q.name || '';
+                bestCity = cityName;
+              }
+            }
+          });
+        }
+      });
+    }
+
+    if (typeof window !== 'undefined' && window.PGProGeo && typeof window.PGProGeo.findNearestCameroonHub === 'function') {
+      const hub = window.PGProGeo.findNearestCameroonHub(lat, lng);
+      if (hub && hub.distanceKm < bestDist) {
+        bestDist = hub.distanceKm;
+        bestCity = hub.name;
+        bestRegion = hub.region || '';
+      }
+    }
+
+    return { quarter: bestQuarter, city: bestCity, region: bestRegion, dist: bestDist };
+  }
+
+  function finalizeLocationInfo(info, lat, lng) {
+    const q = (info.quarter && !isGenericArrondissement(info.quarter)) ? info.quarter : '';
+    const city = info.city || '';
+    const dist = info.district || '';
+    let label = q || city || dist || '';
+    if (!label) {
+      const fb = findOfflineCameroonLocality(lat, lng);
+      if (fb.quarter) info.quarter = fb.quarter;
+      if (fb.city && !info.city) info.city = fb.city;
+      if (fb.region && !info.region) info.region = fb.region;
+      label = info.quarter || info.city || '';
+    } else if (q) {
+      info.quarter = q;
+    }
+    info.quarterLabel = info.quarter || info.city || info.district || '';
+    info.short = info.quarter
+      ? (info.city && info.city !== info.quarter ? info.quarter + ' · ' + info.city : info.quarter)
+      : (info.city || info.district || '');
+    info.full = [info.quarter, info.zone && info.zone !== info.quarter ? info.zone : '', info.district, info.city, info.region]
+      .filter((v, i, arr) => v && arr.indexOf(v) === i).join(', ');
+    return info;
+  }
 
   async function reverse(lat, lng) {
     const lang = getLang();
     // Arrondi à 3 décimales (~110 m) : protège la coordonnée exacte et réutilise le cache en déplacement
     const latR = Number(lat).toFixed(3);
     const lngR = Number(lng).toFixed(3);
-    const key = 'rev_' + lang + '_' + latR + '_' + lngR;
+    const key = 'rev2_' + lang + '_' + latR + '_' + lngR;
     const hit = cacheGet(key, REV_TTL);
     if (hit) return hit;
-    if (isNegCached(key)) return Object.assign({}, EMPTY_INFO);
 
-    // Respect strict de la limite Nominatim (1 req/s)
-    const elapsed = Date.now() - lastNominatimAt;
-    if (elapsed < NOMINATIM_MIN_GAP_MS) {
-      await new Promise((r) => setTimeout(r, NOMINATIM_MIN_GAP_MS - elapsed));
+    const info = Object.assign({}, EMPTY_INFO);
+
+    if (!isNegCached(key)) {
+      // Respect strict de la limite Nominatim (1 req/s)
+      const elapsed = Date.now() - lastNominatimAt;
+      if (elapsed < NOMINATIM_MIN_GAP_MS) {
+        await new Promise((r) => setTimeout(r, NOMINATIM_MIN_GAP_MS - elapsed));
+      }
+      lastNominatimAt = Date.now();
+
+      try {
+        const d = await fetchJson(
+          'https://nominatim.openstreetmap.org/reverse?format=jsonv2&addressdetails=1&zoom=18&accept-language=' + lang + '&lat=' + latR + '&lon=' + lngR,
+          null,
+          6000
+        );
+        const a = d.address || {};
+        const rawCandidates = [
+          a.neighbourhood,
+          a.quarter,
+          a.suburb,
+          a.hamlet,
+          a.residential,
+          a.village,
+          a.locality,
+          a.isolated_dwelling
+        ].filter(Boolean);
+        const preciseQuarter = rawCandidates.find((c) => !isGenericArrondissement(c)) || '';
+
+        info.quarter = preciseQuarter;
+        info.zone = (a.suburb && a.suburb !== preciseQuarter && !isGenericArrondissement(a.suburb)) ? a.suburb : (a.city_district || '');
+        info.district = a.city_district || a.municipality || a.county || '';
+        info.city = a.city || a.town || a.village || a.municipality || a.county || a.state_district || '';
+        info.region = a.state || a.region || '';
+        info.road = a.road || a.pedestrian || '';
+        info.display = d.display_name || '';
+      } catch (e) {
+        negCache.set(key, Date.now() + NEG_TTL);
+      }
     }
-    lastNominatimAt = Date.now();
 
-    try {
-      const d = await fetchJson(
-        'https://nominatim.openstreetmap.org/reverse?format=jsonv2&addressdetails=1&zoom=16&accept-language=' + lang + '&lat=' + latR + '&lon=' + lngR,
-        null,
-        6000
-      );
-      const a = d.address || {};
-      const info = {
-        quarter: a.neighbourhood || a.quarter || a.suburb || a.hamlet || a.residential || '',
-        zone: a.suburb && a.suburb !== (a.neighbourhood || a.quarter) ? a.suburb : (a.city_district || ''),
-        district: a.city_district || a.municipality || a.county || '',
-        city: a.city || a.town || a.village || a.municipality || '',
-        region: a.state || a.region || '',
-        road: a.road || a.pedestrian || '',
-        display: d.display_name || ''
-      };
-      info.short = [info.quarter, info.district && info.district !== info.quarter ? info.district : '', !info.district ? info.city : '']
-        .filter(Boolean).join(' · ') || info.city || '';
-      info.full = [info.quarter, info.zone !== info.quarter ? info.zone : '', info.district, info.city, info.region]
-        .filter((v, i, arr) => v && arr.indexOf(v) === i).join(', ');
+    // Spécificité OSM Cameroun : beaucoup de quartiers sont des nœuds ponctuels `place=neighbourhood|quarter|suburb|village`
+    // sans polygone. Si Nominatim n'a pas renvoyé de quartier exact, résoudre le nœud Overpass le plus proche (<= 3,5 km).
+    if (!info.quarter) {
+      try {
+        const nearbyAreas = areaData.length ? areaData : await fetchAreas(Number(lat), Number(lng), 5);
+        const nearestNode = findNearestQuarterNode(Number(lat), Number(lng), nearbyAreas, 3.5);
+        if (nearestNode && nearestNode.name) {
+          info.quarter = nearestNode.name;
+        }
+      } catch (e) {}
+    }
+
+    finalizeLocationInfo(info, Number(lat), Number(lng));
+    if (info.quarterLabel) {
       cacheSet(key, info, REV_TTL);
-      return info;
-    } catch (e) {
-      negCache.set(key, Date.now() + NEG_TTL);
-      return Object.assign({}, EMPTY_INFO);
     }
+    return info;
   }
 
   // ── 2. Couche « Quartiers & Zones » (grille 0,02° ≈ 2,2 km + priorité villes/quartiers) ──
@@ -174,7 +291,7 @@
 
   async function fetchAreas(lat, lng, radiusKm) {
     const lang = getLang();
-    const r = Math.min(Math.max(radiusKm || 5, 2), 20);
+    const r = Math.min(Math.max(radiusKm || 5, 2), 60);
     // Grille 0,02° (~2,2 km) pour éviter d'interroger Overpass tous les kilomètres
     const gridLat = (Math.round(Number(lat) * 50) / 50).toFixed(2);
     const gridLng = (Math.round(Number(lng) * 50) / 50).toFixed(2);
@@ -256,11 +373,15 @@
     renderAreas();
   }
 
-  // ── 3. Étiquette « Vous êtes ici » ────────────────────────────
+  // ── 3. Étiquette « Vous êtes ici » (Nom exact du quartier en priorité) ──
   function labelUserMarker(marker, info, accuracy) {
     if (!marker || !marker.bindTooltip) return;
-    const name = (info && (info.quarter || info.zone || info.district || info.city)) || '';
-    const sub = info ? [info.district !== name ? info.district : '', info.city !== name ? info.city : ''].filter(Boolean).join(', ') : '';
+    const name = (info && (info.quarter || info.quarterLabel || info.city || info.zone || info.district)) || '';
+    const subParts = info ? [
+      info.city && info.city !== name ? info.city : '',
+      !info.city && info.district && info.district !== name ? info.district : ''
+    ].filter(Boolean) : [];
+    const sub = subParts.join(', ');
     const acc = accuracy ? ' <em>±' + Math.round(accuracy) + ' m</em>' : '';
     const html = '<div class="pg-here"><strong>📍 ' + (name ? esc(name) : 'Vous êtes ici') + '</strong>' +
       (sub ? '<small>' + esc(sub) + acc + '</small>' : (acc ? '<small>' + acc + '</small>' : '')) + '</div>';
@@ -268,5 +389,5 @@
     marker.bindTooltip(html, { permanent: true, direction: 'top', offset: [0, -14], className: 'pg-here-tip', opacity: 1 });
   }
 
-  window.PGLocation = { reverse, showAreaLabels, labelUserMarker, fetchAreas, pruneLocCache };
+  window.PGLocation = { reverse, showAreaLabels, labelUserMarker, fetchAreas, isGenericArrondissement, findNearestQuarterNode, findOfflineCameroonLocality, pruneLocCache };
 })();

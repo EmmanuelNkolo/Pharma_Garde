@@ -22,7 +22,7 @@
   <meta name="twitter:image" content="https://pharma-garde.vercel.app/icon-512.png">
 
   <!-- PWA & Mobile App Icons -->
-  <link rel="manifest" href="manifest.json?v=22.0">
+  <link rel="manifest" href="manifest.json?v=27.0">
   <link rel="icon" type="image/png" sizes="64x64" href="favicon.png">
   <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
   <link rel="icon" type="image/svg+xml" href="icon.svg">
@@ -43,11 +43,11 @@
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha384-sHL9NAb7lN7rfvG5lfHpm643Xkcjzp4jFvuavGOndn6pjVqS6ny56CAt3nsEVT4H" crossorigin="anonymous">
 
   <!-- Design System & Modules (versions de cache unifiées v22.0) -->
-  <link rel="stylesheet" href="css/design-system.css?v=22.0">
-  <link rel="stylesheet" href="css/pro.css?v=22.0">
-  <link rel="stylesheet" href="css/pg-share.css?v=22.0">
-  <link rel="stylesheet" href="css/wellness-v12.css?v=22.0">
-  <link rel="stylesheet" href="css/pro-polish-v15.css?v=22.0">
+  <link rel="stylesheet" href="css/design-system.css?v=27.0">
+  <link rel="stylesheet" href="css/pro.css?v=27.0">
+  <link rel="stylesheet" href="css/pg-share.css?v=27.0">
+  <link rel="stylesheet" href="css/wellness-v12.css?v=27.0">
+  <link rel="stylesheet" href="css/pro-polish-v15.css?v=27.0">
 </head>
 <body>
   <div class="app-container">
@@ -176,22 +176,44 @@
     </div>
 
     <!-- ════════════════════════════════════════════════════════
-         LOCATION MODAL
+         LOCATION MODAL (GPS tout Cameroun + Sélecteur 58 Départements / Quartiers)
          ════════════════════════════════════════════════════════ -->
     <div id="location-modal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="location-modal-title">
-      <div class="modal-content" style="max-width: 390px;">
-        <div class="modal-body" style="padding: 30px 26px; text-align: center;">
-          <div style="width: 64px; height: 64px; background: linear-gradient(135deg, rgba(16,185,129,0.15), rgba(52,211,153,0.08)); border-radius: 50%; display: flex; align-items: center; justify-content: center; margin: 0 auto 18px;">
-            <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="var(--emerald-400)" stroke-width="2" aria-hidden="true"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
+      <div class="modal-content" style="max-width: 420px;">
+        <div class="modal-body" style="padding: 24px 22px; text-align: center; max-height: 88vh; overflow-y: auto;">
+          <div style="display:flex; justify-content:flex-end; margin:-8px -6px 0 0;">
+            <button type="button" id="btn-close-location-modal" class="btn btn--icon hidden" aria-label="Fermer la fenêtre de position" title="Fermer">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+            </button>
           </div>
-          <h2 id="location-modal-title" style="font-size: 20px; font-weight: 700; margin-bottom: 8px;" data-i18n="location_title">Votre Position</h2>
-          <p style="color: var(--text-secondary); font-size: 13.5px; line-height: 1.55; margin-bottom: 16px;" data-i18n="location_desc">
-            Votre position sert à trouver les pharmacies proches et calculer votre itinéraire. Elle est transmise à nos services de cartographie (OpenStreetMap / OSRM, arrondie à ~110 m pour le quartier) et à Supabase lors d'une recherche de médicament.
+          <div style="width: 60px; height: 60px; background: linear-gradient(135deg, rgba(16,185,129,0.16), rgba(52,211,153,0.08)); border-radius: 50%; display: flex; align-items: center; justify-content: center; margin: 0 auto 14px;">
+            <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="var(--emerald-400)" stroke-width="2" aria-hidden="true"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
+          </div>
+          <h2 id="location-modal-title" style="font-size: 19px; font-weight: 800; margin-bottom: 6px;" data-i18n="location_title">Votre Position au Cameroun</h2>
+          <p style="color: var(--text-secondary); font-size: 13px; line-height: 1.5; margin-bottom: 14px;" data-i18n="location_desc">
+            Détecte votre quartier exact partout au Cameroun (10 régions · 58 départements) et adapte automatiquement le rayon pour afficher sur la carte les pharmacies, laboratoires et hôpitaux proches.
           </p>
           <button type="button" id="btn-gps" class="btn btn--primary btn--lg btn--block">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
             <span data-i18n="btn_detect">Détecter ma position</span>
           </button>
+
+          <!-- Sélection manuelle partout au Cameroun (quartier, village ou département) -->
+          <div class="manual-loc-box">
+            <div class="manual-loc-divider"><span>ou choisir un quartier / une ville au Cameroun</span></div>
+            <div class="manual-loc-row">
+              <input type="text" id="manual-place-input" class="form-input" placeholder="Ex : Bonapriso, Bastos, Kribi, Maroua..." autocomplete="off" aria-label="Rechercher un quartier ou une localité au Cameroun">
+              <button type="button" id="btn-manual-place-search" class="btn btn--secondary btn--sm" aria-label="Rechercher cette localité">🔍</button>
+            </div>
+            <div id="manual-place-results" class="manual-place-results hidden" role="listbox" aria-label="Résultats de recherche de localité"></div>
+            <div class="manual-loc-row" style="margin-top:8px;">
+              <select id="manual-hub-select" class="form-input form-select" aria-label="Choisir un chef-lieu parmi les 58 départements du Cameroun">
+                <option value="">🇨🇲 58 départements du Cameroun...</option>
+              </select>
+              <button type="button" id="btn-manual-hub-go" class="btn btn--secondary btn--sm">OK</button>
+            </div>
+          </div>
+
           <button type="button" data-open-legal="1" style="margin-top: 12px; background: none; border: none; color: #94a3b8; font-size: 11.5px; text-decoration: underline; cursor: pointer;">
             Consulter la Politique de confidentialité &amp; CGU
           </button>
@@ -221,22 +243,47 @@
       </div>
       <div class="app-header__actions">
         <div class="radius-pills client-radius" role="group" aria-label="Rayon de recherche">
+          <button type="button" class="radius-pill active" data-radius="auto" id="radius-pill-auto" title="Rayon dynamique adapté automatiquement à la densité de votre zone">⚡ Auto</button>
           <button type="button" class="radius-pill" data-radius="2">2 km</button>
-          <button type="button" class="radius-pill active" data-radius="5">5 km</button>
+          <button type="button" class="radius-pill" data-radius="5">5 km</button>
           <button type="button" class="radius-pill" data-radius="10">10 km</button>
-          <button type="button" class="radius-pill" data-radius="15">15 km</button>
           <button type="button" class="radius-pill" data-radius="20">20 km</button>
+          <button type="button" class="radius-pill" data-radius="50">50 km</button>
         </div>
         <div class="lang-switch" role="group" aria-label="Langue">
           <button type="button" class="lang-switch__btn active" data-lang="fr">FR</button>
           <button type="button" class="lang-switch__btn" data-lang="en">EN</button>
         </div>
-        <span id="city-badge" class="badge badge--emerald client-city-badge" title="Votre position">
+        <span id="city-badge" class="badge badge--emerald client-city-badge" role="button" tabindex="0" title="Votre quartier — cliquer pour changer de position">
           <svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor" style="margin-right: 4px; flex-shrink: 0;" aria-hidden="true"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/></svg>
           <span id="city-name">—</span>
         </span>
       </div>
     </header>
+
+    <!-- ════════════════════════════════════════════════════════
+         BARRE LÉGENDE & FILTRES MULTI-ACTEURS (Pharmacies + Labos + Hôpitaux)
+         ════════════════════════════════════════════════════════ -->
+    <div id="map-actor-filters" class="map-actor-filters hidden" role="group" aria-label="Filtrer les structures de santé sur la carte">
+      <button type="button" class="map-actor-chip active" data-map-filter="all" aria-pressed="true">
+        <span>🗺️ Tous</span>
+      </button>
+      <button type="button" class="map-actor-chip map-actor-chip--pharmacy" data-map-filter="pharmacy" aria-pressed="false">
+        <span class="map-chip-dot map-chip-dot--pharmacy" aria-hidden="true">✚</span>
+        <span>Pharmacies</span>
+        <span class="map-chip-count" id="map-count-pharmacy">0</span>
+      </button>
+      <button type="button" class="map-actor-chip map-actor-chip--lab" data-map-filter="lab" aria-pressed="false">
+        <span class="map-chip-dot map-chip-dot--lab" aria-hidden="true">🔬</span>
+        <span>Labos</span>
+        <span class="map-chip-count" id="map-count-lab">0</span>
+      </button>
+      <button type="button" class="map-actor-chip map-actor-chip--hospital" data-map-filter="hospital" aria-pressed="false">
+        <span class="map-chip-dot map-chip-dot--hospital" aria-hidden="true">🏥</span>
+        <span>Hôpitaux</span>
+        <span class="map-chip-count" id="map-count-hospital">0</span>
+      </button>
+    </div>
 
     <!-- ════════════════════════════════════════════════════════
          MAP CONTROLS
@@ -570,23 +617,23 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js" integrity="sha384-GFr3yTh5lJznCbZfpTtXnwboFsxqtTQoeTZCRHhE0579KrRmlCzen5AA8ohaB5ug" crossorigin="anonymous"></script>
 
   <!-- Core & Espace Patient (medecin/store.js, etablissement/store.js, html2pdf et admin-portal.js chargés à la demande) -->
-  <script src="js/core/supabaseClient.js?v=22.0"></script>
-  <script src="js/shared/network.js?v=22.0"></script>
-  <script src="js/data/medicines.js?v=22.0"></script>
-  <script src="js/data/pharmacies.js?v=22.0"></script>
-  <script src="js/shared/pro-geolocation.js?v=22.0"></script>
-  <script src="js/core/core.js?v=22.0"></script>
-  <script src="js/core/i18n.js?v=22.0"></script>
-  <script src="js/core/geolocation.js?v=22.0"></script>
-  <script src="js/client/location-intel.js?v=22.0"></script>
-  <script src="js/client/pharmacy-service.js?v=22.0"></script>
-  <script src="js/client/payment.js?v=22.0"></script>
-  <script src="js/shared/pg-share.js?v=22.0"></script>
-  <script src="js/shared/push-notifications.js?v=22.0"></script>
-  <script src="js/shared/patient-dmp.js?v=22.0"></script>
-  <script src="js/client/patient-pro.js?v=22.0"></script>
-  <script src="js/client/patient-dmp-ui.js?v=22.0"></script>
-  <script src="js/client/patient-care.js?v=22.0"></script>
-  <script src="js/client/app.js?v=22.0"></script>
+  <script src="js/core/supabaseClient.js?v=27.0"></script>
+  <script src="js/shared/network.js?v=27.0"></script>
+  <script src="js/data/medicines.js?v=27.0"></script>
+  <script src="js/data/pharmacies.js?v=27.0"></script>
+  <script src="js/shared/pro-geolocation.js?v=27.0"></script>
+  <script src="js/core/core.js?v=27.0"></script>
+  <script src="js/core/i18n.js?v=27.0"></script>
+  <script src="js/core/geolocation.js?v=27.0"></script>
+  <script src="js/client/location-intel.js?v=27.0"></script>
+  <script src="js/client/pharmacy-service.js?v=27.0"></script>
+  <script src="js/client/payment.js?v=27.0"></script>
+  <script src="js/shared/pg-share.js?v=27.0"></script>
+  <script src="js/shared/push-notifications.js?v=27.0"></script>
+  <script src="js/shared/patient-dmp.js?v=27.0"></script>
+  <script src="js/client/patient-pro.js?v=27.0"></script>
+  <script src="js/client/patient-dmp-ui.js?v=27.0"></script>
+  <script src="js/client/patient-care.js?v=27.0"></script>
+  <script src="js/client/app.js?v=27.0"></script>
 </body>
 </html>

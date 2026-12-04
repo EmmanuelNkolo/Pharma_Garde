@@ -445,12 +445,27 @@
 
   async function reverseGeocode(lat, lng) {
     try {
-      const res = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}&zoom=17&addressdetails=1&accept-language=fr`);
-      if (!res.ok) return;
-      const data = await res.json();
-      const a = data.address || {};
-      const city = a.city || a.town || a.village || a.municipality || a.county || '';
-      const quarter = a.suburb || a.neighbourhood || a.quarter || a.city_district || a.hamlet || '';
+      // Utilise PG.reverse (zoom=18 + filtrage arrondissements génériques + fallback 58 départements)
+      let city = '';
+      let quarter = '';
+      let road = '';
+      if (window.PG && typeof PG.reverse === 'function') {
+        const info = await PG.reverse(lat, lng);
+        if (info) {
+          city = info.city || '';
+          quarter = info.quarter || '';
+          road = info.road || '';
+        }
+      } else {
+        const res = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}&zoom=18&addressdetails=1&accept-language=fr`);
+        if (res.ok) {
+          const data = await res.json();
+          const a = data.address || {};
+          city = a.city || a.town || a.village || a.municipality || a.county || '';
+          quarter = a.neighbourhood || a.quarter || a.suburb || a.hamlet || '';
+          road = a.road || '';
+        }
+      }
       const citySel = $('#reg-city');
       if (citySel && !citySel.value && city) {
         const norm = (s) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
@@ -462,7 +477,7 @@
       const q = $('#reg-quarter');
       if (q && !q.value && quarter) { q.value = quarter; clearFieldError(q); }
       const lm = $('#reg-landmark');
-      if (lm && !lm.value && a.road) lm.placeholder = 'Ex : ' + a.road + (a.house_number ? ' ' + a.house_number : '');
+      if (lm && !lm.value && road) lm.placeholder = 'Ex : ' + road;
     } catch (e) { /* silent: optional enhancement */ }
   }
 
@@ -895,8 +910,14 @@
     }
   }
 
-  // ── City Coordinates ───────────────────────────────────
+  // ── City Coordinates (tous les 58 départements du Cameroun via PGProGeo) ──
   function getCityCoords(city) {
+    if (city && window.PGProGeo && typeof window.PGProGeo.lookupCityHub === 'function') {
+      const hub = window.PGProGeo.lookupCityHub(city);
+      if (hub && Number.isFinite(hub.lat) && Number.isFinite(hub.lng)) {
+        return { lat: hub.lat, lng: hub.lng };
+      }
+    }
     const coords = {
       'Douala': { lat: 4.0511, lng: 9.7679 }, 'Yaoundé': { lat: 3.8480, lng: 11.5021 },
       'Bafoussam': { lat: 5.4764, lng: 10.4175 }, 'Bamenda': { lat: 5.9631, lng: 10.1591 },
@@ -2942,32 +2963,53 @@
   // ═══════════════════════════════════════════════════════
   //  SETTINGS PANEL (AVEC GPS, VILLE & QUARTIER + ERREURS VÉRIFIÉES)
   // ═══════════════════════════════════════════════════════
-  function detectSettingsGps() {
+  async function detectSettingsGps() {
     if (!navigator.geolocation) {
       showToast('❌ Géolocalisation non disponible sur cet appareil.', 'error');
       return;
     }
     const btn = document.getElementById('settings-detect-gps');
     setBtnLoading(btn, true, 'GPS...');
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        const lat = Number(pos.coords.latitude.toFixed(6));
-        const lng = Number(pos.coords.longitude.toFixed(6));
-        const elLat = document.getElementById('settings-lat');
-        const elLng = document.getElementById('settings-lng');
-        const elDisp = document.getElementById('settings-gps-display');
-        if (elLat) elLat.value = String(lat);
-        if (elLng) elLng.value = String(lng);
-        if (elDisp) elDisp.value = `${lat}, ${lng} (±${Math.round(pos.coords.accuracy || 0)} m)`;
-        setBtnLoading(btn, false);
-        showToast('📍 Position GPS capturée ! Cliquez sur Enregistrer pour valider.', 'success');
-      },
-      (err) => {
-        setBtnLoading(btn, false);
-        showToast('❌ Impossible de détecter la position GPS : ' + (err && err.message ? err.message : 'autorisation refusée'), 'error');
-      },
-      { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 }
-    );
+    try {
+      let pos = null;
+      if (window.PG && typeof PG.locate === 'function') {
+        pos = await PG.locate({ desired: 25, coarseWait: 4500, maxWait: 18000 });
+      } else {
+        pos = await new Promise((resolve, reject) => {
+          navigator.geolocation.getCurrentPosition(
+            (p) => resolve({ lat: p.coords.latitude, lng: p.coords.longitude, accuracy: p.coords.accuracy }),
+            reject,
+            { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 }
+          );
+        });
+      }
+      const lat = Number(pos.lat.toFixed(6));
+      const lng = Number(pos.lng.toFixed(6));
+      const elLat = document.getElementById('settings-lat');
+      const elLng = document.getElementById('settings-lng');
+      const elDisp = document.getElementById('settings-gps-display');
+      if (elLat) elLat.value = String(lat);
+      if (elLng) elLng.value = String(lng);
+      let qSuffix = '';
+      try {
+        if (window.PG && typeof PG.reverse === 'function') {
+          const info = await PG.reverse(lat, lng);
+          if (info) {
+            const elQ = document.getElementById('settings-quarter');
+            if (elQ && !elQ.value.trim() && info.quarter) elQ.value = info.quarter;
+            const elC = document.getElementById('settings-city');
+            if (elC && !elC.value.trim() && info.city) elC.value = info.city;
+            if (info.quarter || info.city) qSuffix = ` · ${info.quarter || info.city}`;
+          }
+        }
+      } catch (e) {}
+      if (elDisp) elDisp.value = `${lat}, ${lng} (±${Math.round(pos.accuracy || 0)} m)${qSuffix}`;
+      showToast('📍 Position GPS capturée ! Cliquez sur Enregistrer pour valider.', 'success');
+    } catch (err) {
+      showToast('❌ Impossible de détecter la position GPS : ' + (err && err.message ? err.message : 'autorisation refusée'), 'error');
+    } finally {
+      setBtnLoading(btn, false);
+    }
   }
 
   function initSettings() {

@@ -134,6 +134,41 @@
     return [];
   }
 
+  function normPlaceKey(s) {
+    return String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  }
+
+  const NORMALIZED_HUBS = Object.create(null);
+  const CAMEROON_HUBS_LIST = Object.keys(CAMEROON_DEPARTMENT_HUBS).map((k) => {
+    const h = CAMEROON_DEPARTMENT_HUBS[k];
+    const entry = Object.assign({ name: k, city: k, department: h.dept }, h);
+    NORMALIZED_HUBS[normPlaceKey(k)] = entry;
+    return entry;
+  });
+
+  function lookupCityHub(name) {
+    if (!name) return null;
+    if (CITY_COORDS[name]) {
+      const h = CITY_COORDS[name];
+      return Object.assign({ name, city: name, department: h.dept }, h);
+    }
+    const nk = normPlaceKey(name);
+    return NORMALIZED_HUBS[nk] || null;
+  }
+
+  function findNearestCameroonHub(lat, lng) {
+    const a = Number(lat), o = Number(lng);
+    if (!Number.isFinite(a) || !Number.isFinite(o)) return null;
+    let best = null;
+    CAMEROON_HUBS_LIST.forEach((hub) => {
+      const d = haversineKm(a, o, hub.lat, hub.lng);
+      if (d !== null && (!best || d < best.distanceKm)) {
+        best = Object.assign({ distanceKm: parseFloat(d.toFixed(1)) }, hub);
+      }
+    });
+    return best;
+  }
+
   function getViewerPosition() {
     try {
       const ws = sessionStorage.getItem('pharmagarde_wholesaler_session');
@@ -156,6 +191,19 @@
           return { lat: Number(c.lat), lng: Number(c.lng), label: 'Ma Position Délégué' };
         }
       }
+      if (window.Geolocation && typeof window.Geolocation.getPosition === 'function') {
+        const gp = window.Geolocation.getPosition();
+        if (gp && Number.isFinite(Number(gp.lat)) && Number.isFinite(Number(gp.lng))) {
+          return { lat: Number(gp.lat), lng: Number(gp.lng), label: 'Ma Position' };
+        }
+      }
+      const lastFix = sessionStorage.getItem('pg_last_fix');
+      if (lastFix) {
+        const lf = JSON.parse(lastFix);
+        if (lf && Number.isFinite(Number(lf.lat)) && Number.isFinite(Number(lf.lng))) {
+          return { lat: Number(lf.lat), lng: Number(lf.lng), label: 'Ma Position' };
+        }
+      }
     } catch (e) {}
     return { lat: 4.0511, lng: 9.7085, label: 'Douala' };
   }
@@ -174,7 +222,7 @@
     }
 
     const city = h.city || 'Douala';
-    const cityHub = CITY_COORDS[city] || CITY_COORDS['Douala'];
+    const cityHub = lookupCityHub(city) || CITY_COORDS['Douala'];
     const hasCoords = Number.isFinite(Number(h.lat)) && Number.isFinite(Number(h.lng)) && (Number(h.lat) !== 0 || Number(h.lng) !== 0);
     const lat = hasCoords ? Number(h.lat) : cityHub.lat;
     const lng = hasCoords ? Number(h.lng) : cityHub.lng;
@@ -410,7 +458,10 @@
 
   window.PGProGeo = {
     CITY_COORDS,
+    CAMEROON_DEPARTMENT_HUBS: CAMEROON_HUBS_LIST,
     haversineKm,
+    lookupCityHub,
+    findNearestCameroonHub,
     getAllPharmacies,
     getViewerPosition,
     resolveActor,

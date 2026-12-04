@@ -108,33 +108,85 @@
     } catch (e) { /* audio indisponible */ }
   }
 
-  // ── Géolocalisation haute précision ───────────────────────────
+  // ── Géolocalisation progressive 2 étages (urbain + rural Cameroun) ──
   /**
-   * Affine la position via watchPosition jusqu'à atteindre la précision
-   * souhaitée (mètres) ou expiration ; retourne la meilleure mesure.
+   * Acquisition progressive :
+   *   1. Capture rapide réseau/cellule/cache (enableHighAccuracy: false) pour ne jamais
+   *      bloquer en intérieur ou en zone rurale au Cameroun.
+   *   2. Raffinement parallèle GNSS haute précision (watchPosition) jusqu'à `desired` m.
+   *   Si le GNSS dépasse `coarseWait` (~4,5 s) ou renvoie code 2/3 alors qu'un fix réseau
+   *   est disponible, résout immédiatement avec ce fix (et notifie `onProgress` / `onRefine`).
    */
   function locate(opts) {
-    const o = Object.assign({ desired: 25, maxWait: 25000, onProgress: null }, opts || {});
+    const o = Object.assign({ desired: 30, maxWait: 20000, coarseWait: 4500, onProgress: null }, opts || {});
     return new Promise((resolve, reject) => {
       if (!navigator.geolocation) return reject(new Error('Géolocalisation non supportée par cet appareil.'));
       if (!window.isSecureContext && location.hostname !== 'localhost' && location.hostname !== '127.0.0.1') {
         console.warn('Géolocalisation demandée sur contexte non sécurisé (https recommandé).');
       }
-      let best = null, done = false, wid = null;
-      const finish = (err) => {
-        if (done) return; done = true;
-        if (wid !== null) navigator.geolocation.clearWatch(wid);
+      let best = null, done = false, wid = null, coarseTimer = null;
+      const cleanup = () => {
+        if (wid !== null) { try { navigator.geolocation.clearWatch(wid); } catch (e) {} wid = null; }
         clearTimeout(timer);
-        if (best) resolve(best); else reject(err || new Error('Position introuvable. Activez le GPS et réessayez.'));
+        if (coarseTimer) { clearTimeout(coarseTimer); coarseTimer = null; }
       };
-      const timer = setTimeout(() => finish(new Error('Délai dépassé : activez le GPS (mode haute précision) puis réessayez.')), o.maxWait);
-      wid = navigator.geolocation.watchPosition((p) => {
-        const c = { lat: p.coords.latitude, lng: p.coords.longitude, accuracy: Math.round(p.coords.accuracy || 9999), ts: Date.now() };
-        if (!best || c.accuracy < best.accuracy) { best = c; if (o.onProgress) o.onProgress(best); }
-        if (best.accuracy <= o.desired) finish();
-      }, (err) => {
-        if (err.code === 1) { done = true; clearTimeout(timer); if (wid !== null) navigator.geolocation.clearWatch(wid); reject(new Error('Autorisation de localisation refusée. Autorisez-la dans les réglages du navigateur.')); }
-      }, { enableHighAccuracy: true, maximumAge: 0, timeout: o.maxWait });
+      const finish = (err) => {
+        if (done) return;
+        done = true;
+        cleanup();
+        if (best) resolve(best);
+        else reject(err || new Error('Position introuvable. Activez la localisation ou choisissez votre localité.'));
+      };
+      const recordFix = (p, source) => {
+        if (!p || !p.coords) return;
+        const c = {
+          lat: p.coords.latitude,
+          lng: p.coords.longitude,
+          accuracy: Math.round(p.coords.accuracy || 9999),
+          source: source || 'gps',
+          ts: Date.now()
+        };
+        if (!best || c.accuracy < best.accuracy) {
+          best = c;
+          if (o.onProgress) o.onProgress(best);
+        }
+        if (best.accuracy <= o.desired) {
+          finish();
+        } else if (!coarseTimer && !done) {
+          // Si on a déjà une position valide (ex. réseau/cellule), ne pas faire attendre plus de coarseWait ms
+          coarseTimer = setTimeout(() => { if (!done && best) finish(); }, o.coarseWait);
+        }
+      };
+
+      const timer = setTimeout(() => finish(new Error('Délai dépassé : activez le GPS ou choisissez votre ville/quartier.')), o.maxWait);
+
+      // Étage 1 : Fix rapide réseau / cellule / cache OS (fonctionne en intérieur et zones rurales 3G)
+      try {
+        navigator.geolocation.getCurrentPosition(
+          (p) => recordFix(p, 'network'),
+          (err) => {
+            if (err && err.code === 1) {
+              done = true; cleanup();
+              reject(new Error('Autorisation de localisation refusée. Autorisez-la dans les réglages du navigateur.'));
+            }
+          },
+          { enableHighAccuracy: false, maximumAge: 300000, timeout: Math.min(8000, o.maxWait) }
+        );
+      } catch (e) {}
+
+      // Étage 2 : Raffinement GNSS haute précision
+      wid = navigator.geolocation.watchPosition(
+        (p) => recordFix(p, 'gnss'),
+        (err) => {
+          if (err && err.code === 1) {
+            done = true; cleanup();
+            reject(new Error('Autorisation de localisation refusée. Autorisez-la dans les réglages du navigateur.'));
+          } else if (best && (err.code === 2 || err.code === 3)) {
+            finish();
+          }
+        },
+        { enableHighAccuracy: true, maximumAge: 15000, timeout: o.maxWait }
+      );
     });
   }
   const revMemo = new Map();
@@ -142,7 +194,7 @@
     if (window.PGLocation && typeof window.PGLocation.reverse === 'function') {
       return window.PGLocation.reverse(lat, lng);
     }
-    const key = Number(lat).toFixed(4) + '_' + Number(lng).toFixed(4);
+    const key = Number(lat).toFixed(3) + '_' + Number(lng).toFixed(3);
     if (revMemo.has(key)) return revMemo.get(key);
     try {
       const cached = sessionStorage.getItem('pg_rev_' + key);
@@ -151,10 +203,10 @@
     try {
       const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
       const t = ctrl ? setTimeout(() => ctrl.abort(), 6000) : null;
-      const r = await fetch('https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=18&addressdetails=1&accept-language=fr&lat=' + lat + '&lon=' + lng, ctrl ? { signal: ctrl.signal } : undefined);
+      const r = await fetch('https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=18&addressdetails=1&accept-language=fr&lat=' + Number(lat).toFixed(3) + '&lon=' + Number(lng).toFixed(3), ctrl ? { signal: ctrl.signal } : undefined);
       if (t) clearTimeout(t);
       const d = await r.json(); const a = d.address || {};
-      const quarter = a.neighbourhood || a.quarter || a.suburb || a.hamlet || a.residential || a.city_district || '';
+      const quarter = a.neighbourhood || a.quarter || a.suburb || a.hamlet || a.residential || a.village || a.locality || '';
       const district = a.city_district || a.municipality || a.county || '';
       const city = a.city || a.town || a.village || a.municipality || a.county || a.state || '';
       const res = {
@@ -163,12 +215,18 @@
         district: district,
         road: a.road || a.pedestrian || '',
         display: d.display_name || '',
-        short: [quarter, district && district !== quarter ? district : (!district ? city : '')].filter(Boolean).join(' · ') || city
+        short: quarter ? (city && city !== quarter ? quarter + ' · ' + city : quarter) : (city || district || '')
       };
       revMemo.set(key, res);
       try { sessionStorage.setItem('pg_rev_' + key, JSON.stringify(res)); } catch (e) {}
       return res;
-    } catch (e) { return { city: '', quarter: '', district: '', road: '', display: '', short: '' }; }
+    } catch (e) {
+      const hub = (window.PGProGeo && typeof window.PGProGeo.findNearestCameroonHub === 'function')
+        ? window.PGProGeo.findNearestCameroonHub(lat, lng)
+        : null;
+      const name = hub ? hub.name : '';
+      return { city: name, quarter: name, district: hub ? hub.dept : '', road: '', display: '', short: name };
+    }
   }
   const searchMemo = new Map();
   async function searchPlace(q) {
@@ -422,7 +480,7 @@
     const emoji = status === 'guard' ? '🌙' : '✚';
     return L.divIcon({ className: '', html: '<div class="pg-marker ' + cls + (partner ? ' pg-marker--partner' : '') + '"><span>' + emoji + '</span></div>', iconSize: [30, 30], iconAnchor: [15, 30], popupAnchor: [0, -28] });
   }
-  function radiusZoom(km) { return km <= 2 ? 15 : km <= 5 ? 13 : km <= 10 ? 12 : km <= 15 ? 11 : 11; }
+  function radiusZoom(km) { return km <= 2 ? 15 : km <= 5 ? 13 : km <= 10 ? 12 : km <= 20 ? 11 : km <= 50 ? 10 : 9; }
 
   // ── PWA : service worker réseau-d'abord (évite les anciennes versions en cache) ──
   function registerSW() {

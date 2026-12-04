@@ -33,20 +33,35 @@ const Geolocation = (() => {
         reject(new Error('Géolocalisation non supportée'));
         return;
       }
+      const onFail = (err) => {
+        if (err && err.code === 1) {
+          reject(new Error('Permission de géolocalisation refusée. Activez-la dans les paramètres.'));
+          return;
+        }
+        // Repli réseau / cellule (zones intérieures ou rurales Cameroun)
+        navigator.geolocation.getCurrentPosition(
+          (pos2) => {
+            position = { lat: pos2.coords.latitude, lng: pos2.coords.longitude };
+            resolve(position);
+          },
+          (err2) => {
+            const messages = {
+              1: 'Permission de géolocalisation refusée. Activez-la dans les paramètres.',
+              2: 'Position indisponible. Vérifiez votre GPS.',
+              3: 'Délai de détection dépassé. Réessayez.'
+            };
+            reject(new Error(messages[(err2 && err2.code) || (err && err.code)] || 'Erreur GPS inconnue'));
+          },
+          { enableHighAccuracy: false, timeout: 10000, maximumAge: 300000 }
+        );
+      };
       navigator.geolocation.getCurrentPosition(
         (pos) => {
           position = { lat: pos.coords.latitude, lng: pos.coords.longitude };
           resolve(position);
         },
-        (err) => {
-          const messages = {
-            1: 'Permission de géolocalisation refusée. Activez-la dans les paramètres.',
-            2: 'Position indisponible. Vérifiez votre GPS.',
-            3: 'Délai de détection dépassé. Réessayez.'
-          };
-          reject(new Error(messages[err.code] || 'Erreur GPS inconnue'));
-        },
-        { enableHighAccuracy: true, timeout: 25000, maximumAge: 30000 }
+        onFail,
+        { enableHighAccuracy: true, timeout: 10000, maximumAge: 30000 }
       );
     });
   }

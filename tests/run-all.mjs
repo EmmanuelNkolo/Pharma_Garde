@@ -117,7 +117,7 @@ function makeSandbox(extra = {}) {
   return vm.createContext(win);
 }
 
-console.log('🧪 Pharma-Garde v26.0 — Suite de Tests Automatisés (16 Suites)\n');
+console.log('🧪 Pharma-Garde v27.0 — Suite de Tests Automatisés (17 Suites)\n');
 
 // ════════════════════════════════════════════════════════════════
 // SUITE 1 — Syntaxe JS de tous les scripts du dépôt
@@ -598,10 +598,10 @@ console.log('▶ Suite 8 : Rotation PWA, Anti-Coupure UI & Connexions Comptes (6
 // ════════════════════════════════════════════════════════════════
 console.log('▶ Suite 9 : Audit Sécurité v19.0 (RLS SQL, CSPRNG, Edge Functions, CSP & SW)');
 {
-  // 1. Service Worker v26.0 : couverture 100% CSS + JS, allSettled, fallback HTML strict
+  // 1. Service Worker v27.0 : couverture 100% CSS + JS, allSettled, fallback HTML strict
   const swText = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
-  assert(swText.includes('Service Worker v26.0') && !swText.includes('Service Worker v6'), 'sw.js header version matches v26.0 (no stale v6 comment)');
-  assert(swText.includes("const CACHE_NAME = 'pharma-garde-v26.0'"), 'sw.js CACHE_NAME is pharma-garde-v26.0');
+  assert(swText.includes('Service Worker v27.0') && !swText.includes('Service Worker v6'), 'sw.js header version matches v27.0 (no stale v6 comment)');
+  assert(swText.includes("const CACHE_NAME = 'pharma-garde-v27.0'"), 'sw.js CACHE_NAME is pharma-garde-v27.0');
   assert(swText.includes('Promise.allSettled('), 'sw.js uses Promise.allSettled for resilient precaching');
   assert(swText.includes('isNavigation') && swText.includes('status: 503'), 'sw.js restricts /index.html offline fallback to HTML navigations only');
 
@@ -1295,6 +1295,105 @@ console.log('▶ Suite 16 : Durcissement Délégués & Abonnements v26.0 (SQL, P
   ];
   const classAlerts = catProCtx.PGWholesalerPro.computeClassAlerts();
   assert(classAlerts.length === 1 && classAlerts[0].total === 3 && classAlerts[0].out === 1 && classAlerts[0].low === 1 && classAlerts[0].items.includes('Med B') && classAlerts[0].items.includes('Med C'), 'PGWholesalerPro.computeClassAlerts accurately reads stock_quantity and product_name');
+}
+
+// ════════════════════════════════════════════════════════════════
+// SUITE 17 — v27.0 : Interconnexions 6 Espaces, Moteur d'Alertes &
+//            Géolocalisation tout Cameroun (58 Départements, Quartier
+//            exact, Rayon Dynamique, Carte Multi-Acteurs)
+// ════════════════════════════════════════════════════════════════
+console.log('▶ Suite 17 : Audit v27.0 (Interconnexions, Alertes Realtime, Géo 58 Départements, Quartier Exact & Carte Multi-Acteurs)');
+{
+  const stripCmt = (s) => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*/g, '');
+
+  // 1. Lot 1 : Migration SQL v27.0 & Edge Function admin-auth
+  const sqlV27Path = path.join(ROOT, 'supabase/sql/supabase_schema_v27_interconnections_alerts_geo.sql');
+  assert(fs.existsSync(sqlV27Path), 'SQL v27.0 interconnections/alerts/geo migration exists');
+  const sqlV27 = fs.readFileSync(sqlV27Path, 'utf8');
+  assert(sqlV27.includes('reservations_status_check') && sqlV27.includes('medical_consultations_status_check') && sqlV27.includes('lab_analysis_orders_status_check'), 'SQL v27.0 aligns all 3 workflow CHECK constraints');
+  assert(sqlV27.includes('facility_bookings') && sqlV27.includes('supabase_realtime'), 'SQL v27.0 adds facility_bookings to supabase_realtime');
+  assert(sqlV27.includes('pro_push_dmp_record') && sqlV27.includes('patient_get_appointments'), 'SQL v27.0 defines pro_push_dmp_record & patient_get_appointments RPCs');
+  assert(sqlV27.includes('is_b2b_pro') && sqlV27.includes('trg_protect_wholesaler_orders'), 'SQL v27.0 hardens B2B RLS and order protection trigger');
+  assert(sqlV27.includes('100') && sqlV27.includes('is_verified'), 'SQL v27.0 raises rural radius ceiling to 100 km and secures wholesalers.is_verified');
+
+  const adminFnSrc = fs.readFileSync(path.join(ROOT, 'supabase/functions/admin-auth/index.ts'), 'utf8');
+  assert(adminFnSrc.includes('overview_kpis') && adminFnSrc.includes('list_actors') && adminFnSrc.includes('verify_actor') && adminFnSrc.includes('moderate_pharmacy') && adminFnSrc.includes('grant_subscription') && adminFnSrc.includes('list_audit_logs'), 'admin-auth Edge Function exposes all 6 server-side Super-Admin actions');
+
+  // 2. Lot 2 : Interconnexions 6 Espaces, Cloud DMP & Portail Super-Admin
+  const phJs = stripCmt(fs.readFileSync(path.join(ROOT, 'js/pharmacie/pharmacien.js'), 'utf8'));
+  const phSpJs = stripCmt(fs.readFileSync(path.join(ROOT, 'js/pharmacie/pharmacie-spaces-controller.js'), 'utf8'));
+  const delJs17 = stripCmt(fs.readFileSync(path.join(ROOT, 'js/delegue/delegue.js'), 'utf8'));
+  const dmpJs17 = stripCmt(fs.readFileSync(path.join(ROOT, 'js/shared/patient-dmp.js'), 'utf8'));
+  const admJs17 = stripCmt(fs.readFileSync(path.join(ROOT, 'js/shared/admin-portal.js'), 'utf8'));
+  const pcJs17 = stripCmt(fs.readFileSync(path.join(ROOT, 'js/client/patient-care.js'), 'utf8'));
+  const labModJs17 = stripCmt(fs.readFileSync(path.join(ROOT, 'js/etablissement/lab-results-module.js'), 'utf8'));
+
+  assert(!phJs.includes('pharmacy_name:') || !/from\(['"]stock_alerts['"]\)[\s\S]{0,200}pharmacy_name/.test(phJs), 'pharmacien.js does not send invalid pharmacy_name column to stock_alerts');
+  assert(!/from\(['"]promotion_targets['"]\)[\s\S]{0,180}order\(['"]created_at['"]/.test(delJs17), 'delegue.js does not sort promotion_targets by nonexistent created_at');
+  assert(phSpJs.includes('target_audience') && phSpJs.includes('preparing'), 'pharmacie-spaces-controller.js filters campaigns by target_audience and handles preparing B2B status');
+  assert(pcJs17.includes('await FacilityStore.bookFacilityService') && pcJs17.includes('service_price'), 'patient-care.js awaits bookFacilityService and forwards service_price');
+  assert(dmpJs17.includes('syncCloudData') && dmpJs17.includes('pro_push_dmp_record'), 'patient-dmp.js implements cloud DMP sync and pro_push_dmp_record RPC');
+  assert(admJs17.includes('pharmagarde_super_admin_session') && admJs17.includes('verify_actor'), 'admin-portal.js uses unified server-side Super-Admin actions');
+  assert(labModJs17.includes('downloadOrderPDF') && labModJs17.includes('download-order-pdf'), 'lab-results-module.js supports official PDF download for published cloud lab orders');
+
+  // 3. Lot 3 : Alertes Unifiées, Realtime & Cloche Pharmacie
+  const notifyJs17 = stripCmt(fs.readFileSync(path.join(ROOT, 'js/shared/push-notifications.js'), 'utf8'));
+  const subJs17 = stripCmt(fs.readFileSync(path.join(ROOT, 'js/shared/subscription.js'), 'utf8'));
+  const medStore17 = stripCmt(fs.readFileSync(path.join(ROOT, 'js/medecin/store.js'), 'utf8'));
+  const etabStore17 = stripCmt(fs.readFileSync(path.join(ROOT, 'js/etablissement/store.js'), 'utf8'));
+  const etabApp17 = stripCmt(fs.readFileSync(path.join(ROOT, 'js/etablissement/app.js'), 'utf8'));
+  const wsApp17 = stripCmt(fs.readFileSync(path.join(ROOT, 'js/grossiste/app.js'), 'utf8'));
+  const dmpUi17 = stripCmt(fs.readFileSync(path.join(ROOT, 'js/client/patient-dmp-ui.js'), 'utf8'));
+
+  assert(notifyJs17.includes('function alert(') && notifyJs17.includes('vibrate'), 'push-notifications.js exports unified PGNotify.alert with sound & vibration');
+  assert(subJs17.includes('subscribeToReminders') && subJs17.includes('pg_sub_alerts_'), 'subscription.js exports PGSubscription.subscribeToReminders');
+  assert(phJs.includes('pushBellNotif') && phSpJs.includes('pushNotification'), 'Pharmacy space wires notification bell across Realtime events');
+  assert(phJs.includes('delegate-alerts-tracking-list') && phJs.includes('resolveStockAlert') && delJs17.includes("table: 'stock_alerts'"), 'Pharmacy & Delegate spaces track, stream and resolve stock_alerts in real time');
+  assert(wsApp17.includes('stock_alerts') && medStore17.includes("table: 'doctor_appointments'") && (etabStore17.includes('facility_bookings') || etabApp17.includes('facility_bookings')), 'Wholesaler, Doctor & Facility spaces subscribe to Realtime tables');
+  assert(dmpUi17.includes('critical'), 'Patient DMP highlights critical lab alerts');
+
+  // 4. Lot 4 Runtime : 58 Départements Cameroun (PGProGeo), Nom Exact du Quartier (PGLocation) & Hybride Multi-Acteurs (PGPharmacyService)
+  const geoCtx = makeSandbox();
+  vm.runInContext(fs.readFileSync(path.join(ROOT, 'js/data/pharmacies.js'), 'utf8'), geoCtx);
+  vm.runInContext(fs.readFileSync(path.join(ROOT, 'js/shared/pro-geolocation.js'), 'utf8'), geoCtx);
+  vm.runInContext(fs.readFileSync(path.join(ROOT, 'js/core/core.js'), 'utf8'), geoCtx);
+  vm.runInContext(fs.readFileSync(path.join(ROOT, 'js/client/location-intel.js'), 'utf8'), geoCtx);
+  vm.runInContext(fs.readFileSync(path.join(ROOT, 'js/client/pharmacy-service.js'), 'utf8'), geoCtx);
+
+  assert(Array.isArray(geoCtx.PGProGeo.CAMEROON_DEPARTMENT_HUBS) && geoCtx.PGProGeo.CAMEROON_DEPARTMENT_HUBS.length >= 58, `PGProGeo covers all 58 Cameroon departments (got ${geoCtx.PGProGeo.CAMEROON_DEPARTMENT_HUBS.length})`);
+  const hubEdea = geoCtx.PGProGeo.lookupCityHub('Edea');
+  const hubNgd = geoCtx.PGProGeo.lookupCityHub('Ngaoundere');
+  assert(hubEdea && hubEdea.city === 'Édéa' && hubNgd && hubNgd.city === 'Ngaoundéré', 'PGProGeo.lookupCityHub matches accented Cameroon cities case/diacritic-insensitively');
+
+  const nearMaroua = geoCtx.PGProGeo.findNearestCameroonHub(10.59, 14.31);
+  const nearKribi = geoCtx.PGProGeo.findNearestCameroonHub(2.94, 9.91);
+  const nearBertoua = geoCtx.PGProGeo.findNearestCameroonHub(4.58, 13.68);
+  assert(nearMaroua && nearMaroua.city === 'Maroua' && nearKribi && nearKribi.city === 'Kribi' && nearBertoua && nearBertoua.city === 'Bertoua', 'PGProGeo.findNearestCameroonHub resolves Extrême-Nord, Sud & Est accurately');
+
+  assert(geoCtx.PGLocation.isGenericArrondissement('Douala V') === true && geoCtx.PGLocation.isGenericArrondissement('Yaoundé VI') === true && geoCtx.PGLocation.isGenericArrondissement('Bonapriso') === false, 'PGLocation filters out generic Cameroon arrondissements (Douala V, Yaoundé VI) in favor of exact quarters');
+  const offBonapriso = geoCtx.PGLocation.findOfflineCameroonLocality(4.0225, 9.7010);
+  const offMaroua = geoCtx.PGLocation.findOfflineCameroonLocality(10.5956, 14.3157);
+  assert(offBonapriso && offBonapriso.quarter && offBonapriso.city === 'Douala', `PGLocation offline resolves exact Douala quarter (got ${offBonapriso && offBonapriso.quarter})`);
+  assert(offMaroua && offMaroua.city === 'Maroua', `PGLocation offline resolves Far-North Cameroon hub (got ${offMaroua && offMaroua.city})`);
+
+  assert(typeof geoCtx.PGPharmacyService.loadFacilities === 'function' && typeof geoCtx.PGPharmacyService.loadAllHealthActors === 'function' && typeof geoCtx.PGPharmacyService.getOsmHealthFacilities === 'function', 'PGPharmacyService exposes hybrid multi-actor facility loaders (Supabase + OSM)');
+  assert(geoCtx.PG.radiusZoom(100) === 9 && geoCtx.PG.radiusZoom(50) === 10, 'PG.radiusZoom supports 50 km and 100 km rural Cameroon radii');
+
+  // 5. Lot 4 UI & Icônes Distinctes (zéro collision 🏥 sur les pharmacies) + Service Worker v27.0
+  const idxV27 = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+  const appV27 = stripCmt(fs.readFileSync(path.join(ROOT, 'js/client/app.js'), 'utf8'));
+  const wsStatV27 = stripCmt(fs.readFileSync(path.join(ROOT, 'js/grossiste/stats.js'), 'utf8'));
+  const swV27 = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
+  const coreV27 = fs.readFileSync(path.join(ROOT, 'js/core/core.js'), 'utf8');
+
+  assert(idxV27.includes('id="map-actor-filters"') && idxV27.includes('data-radius="auto"') && idxV27.includes('id="manual-hub-select"') && idxV27.includes('id="manual-place-input"'), 'index.html renders multi-actor filter bar, Auto dynamic radius & 58-department/quarter picker');
+  assert(appV27.includes('AUTO_RADIUS_STEPS') && appV27.includes('addFacilityMarkersOnMap') && appV27.includes('setMapActorFilter') && appV27.includes('getLoadedHealthActors'), 'app.js implements dynamic auto-adapting radius and persistent multi-actor map');
+  assert(appV27.includes('pg-actor-pin--guard') && appV27.includes('pg-actor-pin--lab') && appV27.includes('pg-actor-pin--hospital'), 'app.js renders distinct markers for guard pharmacies (🌙), pharmacies (✚), labs (🔬) and hospitals (🏥)');
+  assert(!appV27.includes("emoji = '🏥'") && !delJs17.includes("emoji = '🏥'") && !wsStatV27.includes('🏥 ${esc(p.name)}'), 'Zero icon collision: guard/regular pharmacies never use hospital icon 🏥');
+  assert(!delJs17.includes('zoom=10') && delJs17.includes('PGLocation.reverse') && delJs17.includes('CAMEROON_DEPARTMENT_HUBS'), 'delegue.js uses exact quarter reverse geocoding and 58 Cameroon departments');
+  assert(wsStatV27.includes('lookupCityHub') && phJs.includes('lookupCityHub'), 'grossiste/stats.js & pharmacien.js resolve all 58 Cameroon department hubs via PGProGeo');
+  assert(coreV27.includes('coarseWait') && coreV27.includes('zoom=18'), 'core.js implements 2-stage GPS (fast coarse + GNSS) and zoom=18 quarter reverse');
+  assert(swV27.includes("CACHE_NAME = 'pharma-garde-v27.0'"), 'sw.js CACHE_NAME bumped to pharma-garde-v27.0');
 }
 
 console.log('\n════════════════════════════════════════════════════════════════');

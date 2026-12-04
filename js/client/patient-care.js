@@ -42,6 +42,10 @@
   }
 
   function getRadiusKm() {
+    if (window.App && typeof App.getRadius === 'function') {
+      const r = Number(App.getRadius());
+      if (isFinite(r) && r > 0) return r;
+    }
     const active = document.querySelector('.radius-pill.active');
     return active ? (parseInt(active.dataset.radius, 10) || 5) : 5;
   }
@@ -74,7 +78,7 @@
     if (kind === 'medecin' && window.MedecinStore) return Promise.resolve(window.MedecinStore);
     if (kind === 'facility' && window.FacilityStore) return Promise.resolve(window.FacilityStore);
     if (!storePromises[kind]) {
-      const src = kind === 'medecin' ? 'js/medecin/store.js?v=22.0' : 'js/etablissement/store.js?v=22.0';
+      const src = kind === 'medecin' ? 'js/medecin/store.js?v=27.0' : 'js/etablissement/store.js?v=27.0';
       storePromises[kind] = new Promise((resolve) => {
         const s = document.createElement('script');
         s.src = src;
@@ -86,37 +90,15 @@
     return storePromises[kind];
   }
 
-  // Marqueurs Laboratoires & Hôpitaux : affichés UNIQUEMENT dans les onglets Labos et Hôpitaux
+  // v27.0 : les marqueurs Pharmacies + Labos + Hôpitaux sont rendus directement en continu par App (icônes distinctes).
+  // Cette fonction nettoie toute ancienne couche locale pour éviter tout doublon et déclenche un rafraîchissement si besoin.
   function updateFacilityMarkersOnMap() {
-    const map = window.App && typeof App.getMap === 'function' ? App.getMap() : null;
-    if (!map || typeof L === 'undefined') return;
-    if (facilityMapLayer) facilityMapLayer.clearLayers();
-    if (currentMode !== 'labs' && currentMode !== 'hospitals') return;
-    if (!window.FacilityStore) return;
-    if (!facilityMapLayer) facilityMapLayer = L.layerGroup().addTo(map);
-
-    const pos = getUserPos();
-    const radius = getRadiusKm();
-    const list = FacilityStore.getFacilities().map((f) => Object.assign({}, f, {
-      distance: parseFloat(haversine(pos, f).toFixed(1))
-    })).filter((f) => f.distance <= radius);
-
-    list.forEach((f) => {
-      if (currentMode === 'labs' && f.facility_type !== 'laboratory' && f.facility_type !== 'imaging') return;
-      if (currentMode === 'hospitals' && f.facility_type !== 'hospital' && f.facility_type !== 'clinic') return;
-      const isLab = f.facility_type === 'laboratory' || f.facility_type === 'imaging';
-      const bg = isLab ? '#8b5cf6' : '#f43f5e';
-      const emoji = isLab ? '🔬' : '🏥';
-      const icon = L.divIcon({
-        className: 'fac-marker',
-        html: `<div style="width:26px;height:26px;background:${bg};border:2px solid #fff;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:13px;box-shadow:0 3px 10px rgba(0,0,0,0.4);">${emoji}</div>`,
-        iconSize: [26, 26],
-        iconAnchor: [13, 13]
-      });
-      L.marker([f.lat, f.lng], { icon }).addTo(facilityMapLayer).bindPopup(
-        `<strong>${emoji} ${esc(f.name)}</strong><br>${esc(f.address || f.city)}<br><b>${f.distance} km</b> · ${esc(f.opening_hours || '')}`
-      );
-    });
+    if (facilityMapLayer) {
+      try { facilityMapLayer.clearLayers(); } catch (e) {}
+    }
+    if (window.App && typeof App.refreshFacilityMarkers === 'function') {
+      App.refreshFacilityMarkers();
+    }
   }
 
   async function switchMode(mode) {
@@ -493,21 +475,47 @@
     renderCarePanel();
   }
 
-  // ── VUE LABORATOIRES / HÔPITAUX / CLINIQUES ────────────────────
+  // ── VUE LABORATOIRES / HÔPITAUX / CLINIQUES (Hybride Supabase + OpenStreetMap Cameroun) ──
+  function mergeHybridFacilities(storeList, hybridList) {
+    const norm = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]/g, '');
+    const out = [];
+    const seen = [];
+    const pushUnique = (f) => {
+      if (!f || !isFinite(Number(f.lat)) || !isFinite(Number(f.lng))) return;
+      const k = norm(f.name);
+      const dup = seen.some((x) => x.k === k && Math.abs(x.lat - Number(f.lat)) < 0.002 && Math.abs(x.lng - Number(f.lng)) < 0.002);
+      if (dup) return;
+      seen.push({ k, lat: Number(f.lat), lng: Number(f.lng) });
+      out.push(f);
+    };
+    (storeList || []).forEach(pushUnique);
+    (hybridList || []).forEach(pushUnique);
+    const hasRealOrOsm = out.some((f) => !isFacDemo(f));
+    return hasRealOrOsm ? out.filter((f) => !isFacDemo(f)) : out;
+  }
+
   function renderFacilitiesView(host, types, title) {
-    if (!window.FacilityStore) return;
     const pos = getUserPos();
     const radius = getRadiusKm();
-    const all = FacilityStore.getFacilities()
-      .filter((f) => types.includes(f.facility_type))
+    const wantLabs = types.includes('laboratory') || types.includes('imaging');
+    const storeRaw = (window.FacilityStore && typeof FacilityStore.getFacilities === 'function')
+      ? FacilityStore.getFacilities().filter((f) => types.includes(f.facility_type))
+      : [];
+    const actors = (window.App && typeof App.getLoadedHealthActors === 'function') ? App.getLoadedHealthActors() : null;
+    const hybridRaw = actors ? (wantLabs ? (actors.allLabs || actors.labs || []) : (actors.allHospitals || actors.hospitals || [])) : [];
+
+    const all = mergeHybridFacilities(storeRaw, hybridRaw)
       .map((f) => Object.assign({}, f, { distance: parseFloat(haversine(pos, f).toFixed(1)) }))
-      .sort((a, b) => a.distance - b.distance);
+      .sort((a, b) => {
+        if (Boolean(a.isRegistered) !== Boolean(b.isRegistered)) return a.isRegistered ? -1 : 1;
+        return a.distance - b.distance;
+      });
 
     const inRadius = all.filter((f) => f.distance <= radius);
     const expandedFallback = inRadius.length === 0 && all.length > 0;
-    const pool = inRadius.length > 0 ? inRadius : all.slice(0, 10);
+    const pool = inRadius.length > 0 ? inRadius : all.slice(0, 12);
     const displayed = pool.slice(0, facLimit);
-    const myBookings = (FacilityStore.getBookings ? FacilityStore.getBookings() : []).slice(0, 5);
+    const myBookings = (window.FacilityStore && FacilityStore.getBookings ? FacilityStore.getBookings() : []).slice(0, 5);
     const bStatusBadge = (st) => {
       const m = {
         confirmed: { label: '✅ Confirmé', color: '#34d399' },
@@ -544,12 +552,18 @@
           ⚠️ Aucun établissement trouvé dans un rayon de ${radius} km. Affichage des ${pool.length} plus proches au Cameroun — vérifiez bien la distance avant de vous déplacer.
         </div>
       ` : ''}
+      ${displayed.length === 0 ? `
+        <div class="pharma-card" style="text-align:center; padding:20px; color:#94a3b8; font-size:12.5px;">
+          Aucune structure détectée dans cette zone pour le moment. Essayez d'élargir le rayon ou d'activer <strong>⚡ Auto</strong>.
+        </div>
+      ` : ''}
       <div style="display:flex; flex-direction:column; gap:12px;">
         ${displayed.map((f) => {
           const cleanPh = String(f.phone || '').replace(/\D/g, '').replace(/^237/, '');
           const promos = f.promotions || [];
           const svcs = f.services || [];
           const isDemo = isFacDemo(f);
+          const isOsm = f.source === 'osm' || (!f.isRegistered && String(f.id || '').startsWith('osm_'));
           return `
             <div class="pharma-card" style="border-color:${f.emergency_24_7 ? 'rgba(244,63,94,0.45)' : 'rgba(167,139,250,0.35)'};">
               <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px; margin-bottom:8px;">
@@ -557,8 +571,10 @@
                   <div style="font-weight:800; font-size:15px; color:#fff; display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
                     <span>${esc(f.name)}</span>
                     ${isDemo ? '<span style="font-size:10px; color:#fbbf24; background:rgba(245,158,11,0.16); border:1px solid rgba(245,158,11,0.4); padding:1px 6px; border-radius:999px;">🧪 Fiche démo</span>' : ''}
+                    ${!isDemo && f.isRegistered ? '<span style="font-size:10px; color:#34d399; background:rgba(16,185,129,0.16); border:1px solid rgba(52,211,153,0.4); padding:1px 6px; border-radius:999px;">✓ Partenaire vérifié</span>' : ''}
+                    ${!isDemo && isOsm ? '<span style="font-size:10px; color:#94a3b8; background:rgba(148,163,184,0.14); border:1px solid rgba(148,163,184,0.32); padding:1px 6px; border-radius:999px;">🗺️ OpenStreetMap</span>' : ''}
                   </div>
-                  <div style="font-size:12px; color:#94a3b8; margin-top:2px;">📍 ${esc(f.address || f.city)} · 🕒 ${esc(f.opening_hours || 'Horaires non renseignés')}</div>
+                  <div style="font-size:12px; color:#94a3b8; margin-top:2px;">📍 ${esc(f.address || f.city || 'Cameroun')} · 🕒 ${esc(f.opening_hours || 'Horaires non renseignés')}</div>
                   <div style="display:flex; gap:6px; flex-wrap:wrap; margin-top:6px;">
                     ${f.emergency_24_7 ? '<span style="padding:2px 8px;border-radius:999px;background:rgba(244,63,94,0.18);color:#fb7185;font-size:10.5px;font-weight:800;">🚨 Urgences 24/7</span>' : ''}
                     ${f.home_sampling ? '<span style="padding:2px 8px;border-radius:999px;background:rgba(45,212,191,0.16);color:#2dd4bf;font-size:10.5px;font-weight:800;">🏠 Prélèvement domicile</span>' : ''}
@@ -595,7 +611,7 @@
                 <button type="button" class="pharma-btn btn-route" data-care-action="route-fac" data-lat="${esc(f.lat)}" data-lng="${esc(f.lng)}" data-name="${esc(f.name)}">🧭 Y aller</button>
                 ${isDemo
                   ? '<button type="button" class="pharma-btn" disabled style="opacity:0.65; cursor:not-allowed; background:rgba(148,163,184,0.12); color:#94a3b8; border:1px solid rgba(148,163,184,0.3);">🧪 Démo</button>'
-                  : `<button type="button" class="pharma-btn" data-care-action="book-fac" data-fac-id="${esc(f.id)}" style="background:rgba(167,139,250,0.16); border:1px solid rgba(167,139,250,0.45); color:#c4b5fd;">📅 RDV Examen</button>`}
+                  : (!isOsm ? `<button type="button" class="pharma-btn" data-care-action="book-fac" data-fac-id="${esc(f.id)}" style="background:rgba(167,139,250,0.16); border:1px solid rgba(167,139,250,0.45); color:#c4b5fd;">📅 RDV Examen</button>` : '')}
               </div>
             </div>
           `;
@@ -1001,7 +1017,11 @@
   async function openFacilityBookModal(facId) {
     await ensureStoreLoaded('facility');
     if (!window.FacilityStore) return;
-    const fac = FacilityStore.getFacilities().find((f) => f.id === facId);
+    let fac = FacilityStore.getFacilities().find((f) => f.id === facId);
+    if (!fac && window.App && typeof App.getLoadedHealthActors === 'function') {
+      const a = App.getLoadedHealthActors();
+      fac = (a.allLabs || []).concat(a.allHospitals || []).find((f) => f.id === facId);
+    }
     if (!fac) return;
     if (isFacDemo(fac)) {
       notify('🧪 Fiche établissement de démonstration — prise de RDV désactivée.', 'info');
@@ -1120,9 +1140,16 @@
         setTimeout(() => {
           updateFacilityMarkersOnMap();
           if (currentMode === 'labs' || currentMode === 'hospitals') renderCarePanel();
-        }, 120);
+        }, 160);
       });
     });
+
+    if (!document._pgActorsListenerBound) {
+      document._pgActorsListenerBound = true;
+      document.addEventListener('pg:actors-updated', () => {
+        if (currentMode === 'labs' || currentMode === 'hospitals') renderCarePanel();
+      });
+    }
   }
 
   window.PGPatientCare = {

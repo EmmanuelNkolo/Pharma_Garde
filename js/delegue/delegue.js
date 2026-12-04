@@ -338,13 +338,50 @@
       });
     }
 
-    // GPS & skip location modal
+    // GPS, sélecteur 58 départements & skip location modal
     bindClick('btn-gps', handleGPS);
     bindClick('btn-gps-skip', () => {
       const locModal = $('location-modal');
       if (locModal) locModal.classList.remove('active');
-      showToast('📍 Position par défaut : Douala. Vous pouvez activer le GPS à tout moment.', 'info');
+      showToast('📍 Zone actuelle conservée. Cliquez sur votre quartier en haut pour changer de zone.', 'info');
     });
+    const cityBadge = $('current-city-badge');
+    if (cityBadge) {
+      const openLoc = () => { const m = $('location-modal'); if (m) m.classList.add('active'); };
+      cityBadge.addEventListener('click', openLoc);
+      cityBadge.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openLoc(); }
+      });
+    }
+    populateDelegateHubSelect();
+    const applyDelHub = () => {
+      const sel = $('del-hub-select');
+      if (!sel || !sel.value) return;
+      const parts = sel.value.split(',');
+      const lat = parseFloat(parts[0]);
+      const lng = parseFloat(parts[1]);
+      const opt = sel.options[sel.selectedIndex];
+      const lbl = opt ? (opt.getAttribute('data-label') || opt.textContent || '').trim() : '';
+      if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
+      userLat = lat;
+      userLng = lng;
+      const locModal = $('location-modal');
+      if (locModal) locModal.classList.remove('active');
+      if ($('city-name-display') && lbl) $('city-name-display').textContent = lbl;
+      if (!delegateMap) initMap(userLat, userLng);
+      else {
+        if (userMarker) userMarker.setLatLng([userLat, userLng]);
+        drawRadiusCircle(userLat, userLng, currentRadius);
+        fitDelegateRadius();
+        refreshDelegateQuarterLabel(userLat, userLng, null, lbl);
+        if (window.PGLocation) PGLocation.showAreaLabels(delegateMap, { lat: userLat, lng: userLng }, currentRadius);
+        filterPharmaciesByRadius(true);
+      }
+      showToast(`📍 Zone définie : ${lbl || 'Cameroun'}`, 'success');
+    };
+    bindClick('btn-del-hub-go', applyDelHub);
+    const delHubSel = $('del-hub-select');
+    if (delHubSel) delHubSel.addEventListener('change', () => { if (delHubSel.value) applyDelHub(); });
 
     // Radius pills
     $qa('.radius-pill').forEach((pill) => {
@@ -356,7 +393,9 @@
         pill.classList.add('active');
         pill.setAttribute('aria-pressed', 'true');
         currentRadius = parseInt(pill.dataset.radius, 10) || 5;
-        filterPharmaciesByRadius();
+        filterPharmaciesByRadius(false);
+        fitDelegateRadius();
+        if (delegateMap && window.PGLocation) PGLocation.showAreaLabels(delegateMap, { lat: userLat, lng: userLng }, currentRadius);
       });
     });
 
@@ -1319,9 +1358,64 @@
   }
 
   // ═══════════════════════════════════════════════════════
-  //  GPS & MAP
+  //  GPS & MAP (58 Départements Cameroun · Nom exact du quartier · Rayon dynamique)
   // ═══════════════════════════════════════════════════════
   const GPS_BTN_DEFAULT_HTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg> <span data-i18n="btn_detect">Détecter ma position</span>';
+
+  function populateDelegateHubSelect() {
+    const sel = $('del-hub-select');
+    if (!sel || sel._pgPopulated) return;
+    const hubs = (window.PGProGeo && Array.isArray(PGProGeo.CAMEROON_DEPARTMENT_HUBS))
+      ? PGProGeo.CAMEROON_DEPARTMENT_HUBS
+      : [];
+    if (!hubs.length) return;
+    sel._pgPopulated = true;
+    const byRegion = new Map();
+    hubs.forEach((h) => {
+      const r = h.region || 'Cameroun';
+      if (!byRegion.has(r)) byRegion.set(r, []);
+      byRegion.get(r).push(h);
+    });
+    const frag = document.createDocumentFragment();
+    byRegion.forEach((list, reg) => {
+      const grp = document.createElement('optgroup');
+      grp.label = `🇨🇲 ${reg}`;
+      list.forEach((h) => {
+        const opt = document.createElement('option');
+        opt.value = `${h.lat},${h.lng}`;
+        opt.setAttribute('data-label', h.city);
+        opt.textContent = `${h.city} (${h.department})`;
+        grp.appendChild(opt);
+      });
+      frag.appendChild(grp);
+    });
+    sel.appendChild(frag);
+  }
+
+  function fitDelegateRadius() {
+    if (delegateMap && radiusCircle) {
+      try { delegateMap.fitBounds(radiusCircle.getBounds(), { padding: [20, 20], maxZoom: 15 }); } catch (e) {}
+    }
+  }
+
+  async function refreshDelegateQuarterLabel(lat, lng, accuracy, fallbackLabel) {
+    try {
+      let info = null;
+      if (window.PGLocation && typeof PGLocation.reverse === 'function') {
+        info = await PGLocation.reverse(lat, lng);
+      } else if (window.PG && typeof PG.reverse === 'function') {
+        info = await PG.reverse(lat, lng);
+      }
+      const quarterName = (info && (info.quarter || info.quarterLabel || info.short || info.city)) || fallbackLabel || 'Cameroun';
+      const cityDisplay = $('city-name-display');
+      if (cityDisplay) cityDisplay.textContent = quarterName;
+      const badge = $('current-city-badge');
+      if (badge && info) badge.title = `📍 ${info.full || info.short || quarterName} — Cliquer pour changer de zone`;
+      if (userMarker && info && window.PGLocation && typeof PGLocation.labelUserMarker === 'function') {
+        PGLocation.labelUserMarker(userMarker, info, accuracy);
+      }
+    } catch (e) { /* silent */ }
+  }
 
   async function handleGPS() {
     const btn = $('btn-gps');
@@ -1331,20 +1425,9 @@
     }
 
     try {
-      const pos = await PG.locate({ desired: 30, maxWait: 25000 });
+      const pos = await PG.locate({ desired: 30, coarseWait: 4500, maxWait: 20000 });
       userLat = pos.lat;
       userLng = pos.lng;
-
-      // Reverse geocode city (non-blocking best-effort)
-      try {
-        const res = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${encodeURIComponent(userLat)}&lon=${encodeURIComponent(userLng)}&zoom=10`);
-        if (res.ok) {
-          const geo = await res.json();
-          const city = geo.address?.city || geo.address?.town || geo.address?.village || 'Douala';
-          const cityDisplay = $('city-name-display');
-          if (cityDisplay) cityDisplay.textContent = city;
-        }
-      } catch (e) { /* silent */ }
 
       const locModal = $('location-modal');
       if (locModal) locModal.classList.remove('active');
@@ -1353,14 +1436,16 @@
         initMap(userLat, userLng);
       } else {
         if (userMarker) userMarker.setLatLng([userLat, userLng]);
-        delegateMap.setView([userLat, userLng], 14);
         drawRadiusCircle(userLat, userLng, currentRadius);
-        filterPharmaciesByRadius();
+        fitDelegateRadius();
+        if (window.PGLocation) PGLocation.showAreaLabels(delegateMap, { lat: userLat, lng: userLng }, currentRadius);
+        filterPharmaciesByRadius(true);
       }
-      showToast('✅ Position détectée !', 'success');
+      refreshDelegateQuarterLabel(userLat, userLng, pos.accuracy);
+      showToast(`✅ Position détectée${pos.accuracy ? ' (±' + Math.round(pos.accuracy) + ' m)' : ''} !`, 'success');
     } catch (err) {
       console.error('GPS error:', err);
-      showToast('❌ Impossible de détecter votre position. Vous pouvez continuer sur Douala par défaut.', 'error');
+      showToast('❌ GPS indisponible — sélectionnez votre département dans la liste ci-dessous.', 'error');
     } finally {
       if (btn) {
         btn.innerHTML = GPS_BTN_DEFAULT_HTML;
@@ -1434,6 +1519,8 @@
     userMarker = L.marker([lat, lng], { icon: userIcon, zIndexOffset: 1000 }).addTo(delegateMap);
 
     drawRadiusCircle(lat, lng, currentRadius);
+    fitDelegateRadius();
+    refreshDelegateQuarterLabel(lat, lng);
     if (window.PGLocation) PGLocation.showAreaLabels(delegateMap, { lat, lng }, currentRadius);
 
     setTimeout(() => { if (delegateMap) delegateMap.invalidateSize(); }, 100);
@@ -1451,7 +1538,7 @@
         .limit(300);
       if (error) throw error;
       allPharmacies = (data || []).filter(p => Number.isFinite(Number(p.lat)) && Number.isFinite(Number(p.lng)));
-      filterPharmaciesByRadius();
+      filterPharmaciesByRadius(true);
     } catch (err) {
       console.error('Load pharmacies error:', err);
       const container = $('pharmacy-list');
@@ -1461,14 +1548,39 @@
     }
   }
 
-  function filterPharmaciesByRadius() {
+  function filterPharmaciesByRadius(allowAutoExpand) {
     if (!userLat || !userLng) return;
 
-    pharmaciesInRadius = allPharmacies
-      .filter(p => haversine(userLat, userLng, Number(p.lat), Number(p.lng)) <= currentRadius)
+    const filterAt = (r) => allPharmacies
+      .filter(p => haversine(userLat, userLng, Number(p.lat), Number(p.lng)) <= r)
       .sort((a, b) => haversine(userLat, userLng, Number(a.lat), Number(a.lng)) - haversine(userLat, userLng, Number(b.lat), Number(b.lng)));
 
+    pharmaciesInRadius = filterAt(currentRadius);
+
+    // Adaptation dynamique du rayon si aucune officine dans le rayon courant (zones semi-urbaines / rurales Cameroun)
+    if (allowAutoExpand && pharmaciesInRadius.length === 0 && allPharmacies.length > 0) {
+      const steps = [10, 20, 50, 100];
+      for (const step of steps) {
+        if (step <= currentRadius) continue;
+        const found = filterAt(step);
+        if (found.length > 0 || step === 100) {
+          currentRadius = step;
+          pharmaciesInRadius = found;
+          $qa('.radius-pill').forEach((p) => {
+            const match = parseInt(p.dataset.radius, 10) === currentRadius;
+            p.classList.toggle('active', match);
+            p.setAttribute('aria-pressed', match ? 'true' : 'false');
+          });
+          if (found.length > 0) {
+            showToast(`⚡ Rayon automatiquement élargi à ${currentRadius} km (${found.length} officine(s))`, 'info');
+          }
+          break;
+        }
+      }
+    }
+
     renderPharmacyMarkers();
+    if (allowAutoExpand) fitDelegateRadius();
     renderPharmacyList();
   }
 
@@ -1482,13 +1594,13 @@
     pharmaciesInRadius.forEach((p) => {
       const st = resolvePharmacyState(p);
       let bgColor = '#64748b';
-      let emoji = '🛒';
+      let emoji = '✚';
       if (st.isGuard) {
         bgColor = '#f59e0b';
-        emoji = '🏥';
+        emoji = '🌙';
       } else if (st.isOpen) {
         bgColor = '#10b981';
-        emoji = '💊';
+        emoji = '✚';
       }
 
       const icon = L.divIcon({
@@ -2784,7 +2896,7 @@
             '<strong style="color:#f8fafc;font-size:15px;">💊 ' + escapeHtml(a.product_name) + '</strong>' +
             '<span style="background:' + color + '22;color:' + color + ';padding:3px 10px;border-radius:10px;font-size:11px;font-weight:700;white-space:nowrap;">' + escapeHtml(label) + '</span>' +
           '</div>' +
-          '<div style="font-size:13px;color:#34d399;font-weight:700;margin-bottom:6px;">🏥 ' + escapeHtml(pName) + ' — 📏 ' + escapeHtml(distText) + '</div>' +
+          '<div style="font-size:13px;color:#34d399;font-weight:700;margin-bottom:6px;">✚ ' + escapeHtml(pName) + ' — 📏 ' + escapeHtml(distText) + '</div>' +
           (a.message ? '<div style="font-size:13px;color:#cbd5e1;margin-bottom:10px;font-style:italic;">' + escapeHtml(a.message) + '</div>' : '') +
           '<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">' +
             '<span style="font-size:11px;color:#94a3b8;">' + escapeHtml(timeAgo) + '</span>' +

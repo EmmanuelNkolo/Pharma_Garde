@@ -24,7 +24,9 @@
   ];
 
   let regCache = { ts: 0, data: null, pending: null };
+  let facRegCache = { ts: 0, data: null, pending: null };
   const osmMemo = new Map();
+  const osmFacMemo = new Map();
 
   const norm = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
     .replace(/\bpharmacie\b|\bpharmacy\b|\bde la\b|\bdu\b|\bdes\b|\bde\b/g, '').replace(/[^a-z0-9]/g, '');
@@ -280,8 +282,9 @@
     const r = Number(radiusKm) || 5;
     if (r <= 5) return 7;
     if (r <= 10) return 12;
-    if (r <= 15) return 17;
-    return 23;
+    if (r <= 20) return 23;
+    if (r <= 50) return 55;
+    return 80;
   }
 
   // ── Pharmacies OpenStreetMap ────────────────────────────────
@@ -318,18 +321,19 @@
       }
     } catch (e) { /* ignore */ }
 
-    const aroundM = Math.min(Math.max(bucketKm * 1000, 5000), 25000);
-    const q = '[out:json][timeout:20];(node["amenity"="pharmacy"](around:' + aroundM + ',' + pos.lat + ',' + pos.lng + ');' +
+    const aroundM = Math.min(Math.max(bucketKm * 1000, 5000), 80000);
+    const q = '[out:json][timeout:22];(node["amenity"="pharmacy"](around:' + aroundM + ',' + pos.lat + ',' + pos.lng + ');' +
       'way["amenity"="pharmacy"](around:' + aroundM + ',' + pos.lat + ',' + pos.lng + '););out center tags 400;';
     for (const base of OVERPASS_MIRRORS) {
       try {
-        const d = await fetchJson(base + '?data=' + encodeURIComponent(q), 10000);
+        const d = await fetchJson(base + '?data=' + encodeURIComponent(q), 12000);
         const list = (d.elements || []).filter((el) => el.tags).map((el) => {
           const t = el.tags;
           const rawHours = String(t.opening_hours || '').trim();
           const ev = rawHours ? evaluateOpeningHours(rawHours) : { isOpen: null, hoursVerified: false };
           return {
             id: 'osm_' + el.id,
+            actorType: 'pharmacy',
             name: t.name || t['name:fr'] || 'Pharmacie',
             address: osmAddress(t) || 'Adresse non renseignée',
             phone: t.phone || t['contact:phone'] || '',
@@ -351,6 +355,181 @@
       } catch (e) { /* miroir suivant */ }
     }
     return m ? refreshOsmStatuses(m.data) : [];
+  }
+
+  // ── Laboratoires, Imagerie, Hôpitaux & Cliniques (Hybride Supabase + OpenStreetMap Cameroun) ──
+  function classifyFacilityType(tags, name) {
+    const hc = String((tags && tags.healthcare) || '').toLowerCase();
+    const am = String((tags && tags.amenity) || '').toLowerCase();
+    const nm = String(name || '');
+    if (hc === 'laboratory' || hc === 'diagnostic' || hc === 'imaging' || am === 'laboratory') {
+      return { facility_type: hc === 'imaging' ? 'imaging' : 'laboratory', actorType: 'lab' };
+    }
+    if (/(laboratoire|labo\b|analyses?\s+m[eé]dicales?|biologie\s+m[eé]dicale|imagerie|radiologie|scanner|irm|centre\s+pasteur)/i.test(nm)) {
+      return { facility_type: /(imagerie|radiologie|scanner|irm)/i.test(nm) ? 'imaging' : 'laboratory', actorType: 'lab' };
+    }
+    return {
+      facility_type: (am === 'clinic' || hc === 'clinic' || hc === 'centre') ? 'clinic' : 'hospital',
+      actorType: 'hospital'
+    };
+  }
+
+  async function getRegisteredFacilities() {
+    const now = Date.now();
+    if (facRegCache.data && now - facRegCache.ts < REG_TTL * 3) return facRegCache.data;
+    if (facRegCache.pending) return facRegCache.pending;
+    if (!window.supabase || typeof window.supabase.rpc !== 'function') return facRegCache.data || [];
+
+    facRegCache.pending = (async () => {
+      try {
+        const { data, error } = await window.supabase.rpc('get_public_facilities_directory');
+        if (error || !Array.isArray(data)) throw error || new Error('empty');
+        const list = data.map((f) => {
+          const isLab = f.facility_type === 'laboratory' || f.facility_type === 'imaging';
+          return {
+            id: f.id,
+            actorType: isLab ? 'lab' : 'hospital',
+            facility_type: f.facility_type || 'hospital',
+            name: f.name || (isLab ? 'Laboratoire d\'Analyses' : 'Hôpital'),
+            address: f.address || [f.quarter, f.city].filter(Boolean).join(', ') || 'Cameroun',
+            city: f.city || '',
+            quarter: f.quarter || '',
+            phone: f.phone || '',
+            whatsapp: f.whatsapp || f.phone || '',
+            lat: Number(f.lat),
+            lng: Number(f.lng),
+            hours: f.opening_hours || '',
+            opening_hours: f.opening_hours || '',
+            emergency_24_7: Boolean(f.emergency_24_7),
+            home_sampling: Boolean(f.home_sampling),
+            online_results: Boolean(f.online_results),
+            services: Array.isArray(f.services) ? f.services : [],
+            promotions: Array.isArray(f.promotions) ? f.promotions : [],
+            license_number: f.license_number || '',
+            verification_status: f.verification_status || 'verified',
+            isRegistered: true,
+            source: 'supabase'
+          };
+        }).filter((f) => Number.isFinite(f.lat) && Number.isFinite(f.lng) && (f.lat !== 0 || f.lng !== 0));
+        facRegCache = { ts: now, data: list, pending: null };
+        try { localStorage.setItem('pg_reg_facilities', JSON.stringify(list)); } catch (e) {}
+        return list;
+      } catch (e) {
+        facRegCache.pending = null;
+        if (facRegCache.data) return facRegCache.data;
+        try { return JSON.parse(localStorage.getItem('pg_reg_facilities') || '[]'); } catch (_e2) { return []; }
+      }
+    })();
+    return facRegCache.pending;
+  }
+
+  async function getOsmHealthFacilities(pos, radiusKm) {
+    const bucketKm = radiusBucketKm(radiusKm);
+    const key = 'fac_' + Number(pos.lat).toFixed(2) + '_' + Number(pos.lng).toFixed(2) + '_r' + bucketKm;
+    const now = Date.now();
+    const m = osmFacMemo.get(key);
+    if (m && now - m.ts < OSM_TTL) return refreshOsmStatuses(m.data);
+    try {
+      const raw = localStorage.getItem(OSM_CACHE_PREFIX + key);
+      if (raw) {
+        const o = JSON.parse(raw);
+        if (o && now - o.ts < OSM_TTL && Array.isArray(o.data)) {
+          osmFacMemo.set(key, o);
+          return refreshOsmStatuses(o.data);
+        }
+      }
+    } catch (e) {}
+
+    const aroundM = Math.min(Math.max(bucketKm * 1000, 5000), 80000);
+    const q = '[out:json][timeout:24];(' +
+      'node["amenity"~"^(hospital|clinic|laboratory)$"](around:' + aroundM + ',' + pos.lat + ',' + pos.lng + ');' +
+      'way["amenity"~"^(hospital|clinic|laboratory)$"](around:' + aroundM + ',' + pos.lat + ',' + pos.lng + ');' +
+      'node["healthcare"~"^(hospital|clinic|centre|laboratory|diagnostic|imaging)$"](around:' + aroundM + ',' + pos.lat + ',' + pos.lng + ');' +
+      'way["healthcare"~"^(hospital|clinic|centre|laboratory|diagnostic|imaging)$"](around:' + aroundM + ',' + pos.lat + ',' + pos.lng + ');' +
+      ');out center tags 350;';
+
+    for (const base of OVERPASS_MIRRORS) {
+      try {
+        const d = await fetchJson(base + '?data=' + encodeURIComponent(q), 13000);
+        const list = (d.elements || []).filter((el) => el.tags && (el.tags.name || el.tags['name:fr'] || el.tags.healthcare || el.tags.amenity)).map((el) => {
+          const t = el.tags;
+          const rawName = t.name || t['name:fr'] || t['name:en'] || '';
+          const cls = classifyFacilityType(t, rawName);
+          const fallbackName = cls.actorType === 'lab'
+            ? (cls.facility_type === 'imaging' ? 'Centre d\'Imagerie' : 'Laboratoire d\'Analyses')
+            : (cls.facility_type === 'clinic' ? 'Clinique / Centre de Santé' : 'Hôpital');
+          const rawHours = String(t.opening_hours || '').trim();
+          const ev = rawHours ? evaluateOpeningHours(rawHours) : { isOpen: null, hoursVerified: false };
+          return {
+            id: 'osm_fac_' + el.id,
+            actorType: cls.actorType,
+            facility_type: cls.facility_type,
+            name: rawName || fallbackName,
+            address: osmAddress(t) || t['addr:city'] || 'Cameroun',
+            city: t['addr:city'] || '',
+            quarter: t['addr:suburb'] || t['addr:neighbourhood'] || t['addr:quarter'] || '',
+            phone: t.phone || t['contact:phone'] || '',
+            whatsapp: t.whatsapp || t['contact:whatsapp'] || '',
+            lat: el.lat != null ? el.lat : (el.center && el.center.lat),
+            lng: el.lon != null ? el.lon : (el.center && el.center.lon),
+            hours: rawHours,
+            opening_hours: rawHours,
+            isOpen: ev.hoursVerified ? ev.isOpen : null,
+            hoursVerified: ev.hoursVerified,
+            emergency_24_7: t.emergency === 'yes' || /24\/7|24h/i.test(rawHours),
+            home_sampling: false,
+            online_results: false,
+            services: [],
+            promotions: [],
+            isRegistered: false,
+            source: 'osm'
+          };
+        }).filter((f) => Number.isFinite(Number(f.lat)) && Number.isFinite(Number(f.lng)));
+        const entry = { ts: now, data: list };
+        osmFacMemo.set(key, entry);
+        writeOsmCache(key, entry);
+        return list;
+      } catch (e) { /* miroir suivant */ }
+    }
+    return m ? refreshOsmStatuses(m.data) : [];
+  }
+
+  async function loadFacilities(pos, onPartial, radiusKm) {
+    const regCached = facRegCache.data || (() => { try { return JSON.parse(localStorage.getItem('pg_reg_facilities') || '[]'); } catch (e) { return []; } })();
+    const bucketKm = radiusBucketKm(radiusKm);
+    const osmKey = 'fac_' + Number(pos.lat).toFixed(2) + '_' + Number(pos.lng).toFixed(2) + '_r' + bucketKm;
+    const osmCached = refreshOsmStatuses((osmFacMemo.get(osmKey) || {}).data || []);
+    if (onPartial) {
+      const partialAll = withDistance(merge([regCached, osmCached]), pos);
+      onPartial({
+        labs: partialAll.filter((f) => f.actorType === 'lab'),
+        hospitals: partialAll.filter((f) => f.actorType === 'hospital'),
+        all: partialAll
+      });
+    }
+    const [reg, osm] = await Promise.all([getRegisteredFacilities(), getOsmHealthFacilities(pos, radiusKm)]);
+    const all = withDistance(merge([reg, osm]), pos);
+    return {
+      labs: all.filter((f) => f.actorType === 'lab'),
+      hospitals: all.filter((f) => f.actorType === 'hospital'),
+      all
+    };
+  }
+
+  async function loadAllHealthActors(pos, onPartial, radiusKm) {
+    const [pharmacies, facs] = await Promise.all([
+      load(pos, null, radiusKm),
+      loadFacilities(pos, null, radiusKm)
+    ]);
+    const phTyped = pharmacies.map((p) => Object.assign({}, p, { actorType: 'pharmacy' }));
+    const res = {
+      pharmacies: phTyped,
+      labs: facs.labs,
+      hospitals: facs.hospitals,
+      all: phTyped.concat(facs.all)
+    };
+    if (onPartial) onPartial(res);
+    return res;
   }
 
   // ── Fusion + distances (déduplication fine ~220 m pour ne pas masquer deux vraies officines) ──
@@ -394,11 +573,15 @@
 
   window.PGPharmacyService = {
     load,
+    loadFacilities,
+    loadAllHealthActors,
     getRegistered,
+    getRegisteredFacilities,
     getOSM,
+    getOsmHealthFacilities,
     merge,
     withDistance,
-    invalidate,
+    invalidate: () => { regCache = { ts: 0, data: null, pending: null }; facRegCache = { ts: 0, data: null, pending: null }; },
     haversine,
     evaluateOpeningHours,
     pruneOsmCache

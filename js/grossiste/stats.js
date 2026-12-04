@@ -57,19 +57,31 @@
     return R * (2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)));
   }
 
+  function lookupHub(cityName) {
+    if (!cityName) return null;
+    if (window.PGProGeo && typeof window.PGProGeo.lookupCityHub === 'function') {
+      const h = window.PGProGeo.lookupCityHub(cityName);
+      if (h) return { lat: h.lat, lng: h.lng, label: `${h.city} (${h.department})` };
+    }
+    if (CITY_HUBS[cityName]) return CITY_HUBS[cityName];
+    return null;
+  }
+
   function getHubCenter(currentWholesaler) {
     if (customGpsCenter && Number.isFinite(customGpsCenter.lat) && Number.isFinite(customGpsCenter.lng)) {
       return customGpsCenter;
     }
-    if (currentHubCity !== 'auto' && CITY_HUBS[currentHubCity]) {
-      return CITY_HUBS[currentHubCity];
+    if (currentHubCity !== 'auto') {
+      const found = lookupHub(currentHubCity);
+      if (found) return found;
     }
     const ws = currentWholesaler || lastWholesalerRef || (window.GrossisteApp && window.GrossisteApp.getCurrentWholesaler && window.GrossisteApp.getCurrentWholesaler());
     if (ws && Number.isFinite(Number(ws.lat)) && Number.isFinite(Number(ws.lng))) {
       return { lat: Number(ws.lat), lng: Number(ws.lng), label: ws.company_name || ws.city || 'Siège Grossiste' };
     }
-    if (ws && ws.city && CITY_HUBS[ws.city]) {
-      return CITY_HUBS[ws.city];
+    if (ws && ws.city) {
+      const foundWs = lookupHub(ws.city);
+      if (foundWs) return foundWs;
     }
     return { lat: 4.0511, lng: 9.7085, label: 'Douala (Wouri)' };
   }
@@ -240,7 +252,10 @@
     }
   }
 
+  let manualRadiusSelected = false;
+
   function setRadiusKm(km) {
+    manualRadiusSelected = true;
     currentRadiusKm = Number(km) || 0;
     document.querySelectorAll('#grossiste-radius-pills .time-pill-btn').forEach((btn) => {
       btn.classList.toggle('active', Number(btn.getAttribute('data-radius')) === currentRadiusKm);
@@ -249,6 +264,7 @@
   }
 
   function setHubCity(city) {
+    manualRadiusSelected = false;
     currentHubCity = city || 'auto';
     if (currentHubCity !== 'auto') customGpsCenter = null;
     renderNetworkAndMap(lastWholesalerRef);
@@ -264,27 +280,47 @@
     renderNetworkAndMap(lastWholesalerRef);
   }
 
-  function centerOnMyGPS() {
+  async function centerOnMyGPS() {
     if (!navigator.geolocation) {
       if (window.GrossisteApp) window.GrossisteApp.toast('⚠️ Géolocalisation navigateur non disponible.', 'error');
       return;
     }
     if (window.GrossisteApp) window.GrossisteApp.toast('📡 Acquisition de votre position GPS...', 'info');
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        customGpsCenter = { lat: pos.coords.latitude, lng: pos.coords.longitude, label: 'Ma Position GPS Exacte' };
-        const hubSel = document.getElementById('grossiste-net-city-hub');
-        if (hubSel) hubSel.value = 'auto';
-        renderNetworkAndMap(lastWholesalerRef);
-        if (window.GrossisteApp) {
-          window.GrossisteApp.toast(`✅ Radar centré sur vos coordonnées GPS (${customGpsCenter.lat.toFixed(4)}, ${customGpsCenter.lng.toFixed(4)})`, 'success');
+    try {
+      let pos = null;
+      if (window.PG && typeof window.PG.locate === 'function') {
+        pos = await window.PG.locate({ desired: 30, coarseWait: 4500, maxWait: 18000 });
+      } else {
+        pos = await new Promise((resolve, reject) => {
+          navigator.geolocation.getCurrentPosition(
+            (p) => resolve({ lat: p.coords.latitude, lng: p.coords.longitude, accuracy: p.coords.accuracy }),
+            reject,
+            { enableHighAccuracy: true, timeout: 10000 }
+          );
+        });
+      }
+      let placeLabel = 'Ma Position GPS';
+      try {
+        let info = null;
+        if (window.PGLocation && typeof window.PGLocation.reverse === 'function') {
+          info = await window.PGLocation.reverse(pos.lat, pos.lng);
+        } else if (window.PG && typeof window.PG.reverse === 'function') {
+          info = await window.PG.reverse(pos.lat, pos.lng);
         }
-      },
-      () => {
-        if (window.GrossisteApp) window.GrossisteApp.toast('ℹ️ Position GPS refusée — Utilisation du siège logistique.', 'error');
-      },
-      { enableHighAccuracy: true, timeout: 6000 }
-    );
+        if (info) placeLabel = info.quarter || info.short || info.city || placeLabel;
+      } catch (e) {}
+
+      manualRadiusSelected = false;
+      customGpsCenter = { lat: pos.lat, lng: pos.lng, label: placeLabel };
+      const hubSel = document.getElementById('grossiste-net-city-hub');
+      if (hubSel) hubSel.value = 'auto';
+      renderNetworkAndMap(lastWholesalerRef);
+      if (window.GrossisteApp) {
+        window.GrossisteApp.toast(`✅ Radar centré sur ${placeLabel}${pos.accuracy ? ' (±' + Math.round(pos.accuracy) + ' m)' : ''}`, 'success');
+      }
+    } catch (err) {
+      if (window.GrossisteApp) window.GrossisteApp.toast('ℹ️ Position GPS refusée — Utilisation du siège logistique.', 'error');
+    }
   }
 
   function bindDelegated() {
@@ -384,8 +420,8 @@
       });
     }).sort((a, b) => a.distanceKm - b.distanceKm);
 
-    const filteredPharmacies = enrichedPharmacies.filter((p) => {
-      if (currentRadiusKm > 0 && p.distanceKm > currentRadiusKm) return false;
+    const applyFiltersAt = (rad) => enrichedPharmacies.filter((p) => {
+      if (rad > 0 && p.distanceKm > rad) return false;
       if (currentStatusFilter === 'open' && !p._isOpen) return false;
       if (currentStatusFilter === 'guard' && !p._isGuard) return false;
       if (currentSearchQuery) {
@@ -394,6 +430,24 @@
       }
       return true;
     });
+
+    let filteredPharmacies = applyFiltersAt(currentRadiusKm);
+    // Adaptation dynamique du rayon si 0 officine trouvée autour du hub courant
+    if (!manualRadiusSelected && currentRadiusKm > 0 && filteredPharmacies.length === 0 && enrichedPharmacies.length > 0 && !currentSearchQuery && currentStatusFilter === 'all') {
+      const steps = [25, 50, 100, 0];
+      for (const step of steps) {
+        if (step !== 0 && step <= currentRadiusKm) continue;
+        const found = applyFiltersAt(step);
+        if (found.length > 0 || step === 0) {
+          currentRadiusKm = step;
+          filteredPharmacies = found;
+          document.querySelectorAll('#grossiste-radius-pills .time-pill-btn').forEach((btn) => {
+            btn.classList.toggle('active', Number(btn.getAttribute('data-radius')) === currentRadiusKm);
+          });
+          break;
+        }
+      }
+    }
 
     if (summaryBadge) {
       summaryBadge.textContent = currentRadiusKm > 0
@@ -422,7 +476,7 @@
             <div style="display:flex;justify-content:space-between;align-items:center;padding:10px 12px;border-bottom:1px solid rgba(255,255,255,0.06);gap:8px;flex-wrap:wrap;">
               <div style="min-width:170px;flex:1;">
                 <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-                  <span style="font-size:13.5px;font-weight:800;color:#fff;">🏥 ${esc(p.name)}</span>
+                  <span style="font-size:13.5px;font-weight:800;color:#fff;">${p._isGuard ? '🌙' : '✚'} ${esc(p.name)}</span>
                   <span style="background:rgba(16,185,129,0.16);color:#34d399;padding:1px 7px;border-radius:999px;font-size:10.5px;font-weight:800;">📏 ${esc(distStr)}</span>
                 </div>
                 <div style="font-size:11.5px;color:#cbd5e1;margin-top:2px;">
@@ -512,7 +566,7 @@
           weight: 2,
           fillOpacity: 0.92
         }).addTo(networkMarkersLayer).bindPopup(
-          `<strong>🏥 ${esc(p.name)}</strong><br>` +
+          `<strong>${p._isGuard ? '🌙' : '✚'} ${esc(p.name)}</strong><br>` +
           `📍 ${esc(p.city || 'Cameroun')} · <strong>📏 ${esc(distStr)}</strong><br>` +
           `<a href="https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(p.lat + ',' + p.lng)}" target="_blank" rel="noopener noreferrer">🧭 Itinéraire Google Maps</a>`
         );
