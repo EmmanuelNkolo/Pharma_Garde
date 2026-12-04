@@ -1,31 +1,58 @@
 // ============================================================================
-// Pharma-Garde v20.0 — Edge Function : Paiement Abonnements Pro (5 Rôles)
+// Pharma-Garde v26.0 — Edge Function : Paiement Abonnements Pro (5 Rôles)
 // ────────────────────────────────────────────────────────────────────────────
-// Durcissement critique v20.0 :
-//   • `status` IGNORE `internal_reference` fourni par l'appelant : liaison stricte
-//     1-à-1 via `subscriptions.notch_reference` (index UNIQUE) et/ou `merchant_reference`
-//     retourné par NotchPay.
-//   • Vérification stricte du montant payé (`tx.amount >= subRow.amount_fcfa`) avant
-//     activation : un paiement de 100 F ne peut JAMAIS activer un abonnement Pro.
-//   • Fin de l'injection PostgREST `.or(...)` : validation stricte des références + `.eq()`.
-//   • Aucune PII (email/téléphone/nom) renvoyée sur un check de statut anonyme.
-//   • Anti-double-débit simultané (`pending` < 90s réutilisé).
+// Durcissement critique v26.0 (Lot 1 — C3) :
+//   • JWT Supabase vérifié (`auth.getUser`) OBLIGATOIRE sur `collect`
+//     (caller `user.id === subscriber_id` ou `platform_admin` uniquement)
+//   • Rate-limiting persistant Postgres (`server_check_rate_limit`) sur `collect` & `status`
+//   • Validation stricte préfixes Mobile Money Cameroun MTN/Orange (normalisation
+//     `00237`, rejet Camtel `2xx`/`62x` & Nexttel `66x`)
+//   • Vérification stricte devise `XAF` + montant >= tarif plan avant activation
+//   • Zéro push USSD orphelin : échec `payments.upsert` interrompt avant `PUT`
+//   • Timeouts réseau `AbortSignal.timeout(15000)` & CORS restreint (`Vary: Origin`)
 // ============================================================================
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
 
-const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
-  "Access-Control-Allow-Methods": "POST, OPTIONS",
-};
-
 const SAFE_REF_RE = /^[A-Za-z0-9._-]{6,90}$/;
+const CM_MTN_RE = /^(65[0-4]|67\d|68[0-3])\d{6}$/;
+const CM_OM_RE = /^(65[5-9]|69\d|68[6-9])\d{6}$/;
+const FETCH_TIMEOUT_MS = 15_000;
 
-function jsonResp(payload: Record<string, unknown>, status = 200): Response {
+const DEFAULT_ALLOWED_ORIGINS = [
+  "https://pharma-garde.vercel.app",
+  "https://pharmagarde.cm",
+  "https://www.pharmagarde.cm",
+  "https://pharma-garde.cm",
+  "https://www.pharma-garde.cm",
+];
+
+function getCorsHeaders(req: Request): Record<string, string> {
+  const origin = (req.headers.get("origin") || "").trim();
+  const extraOrigins = (Deno.env.get("ALLOWED_ORIGINS") || "")
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const allowed = new Set([...DEFAULT_ALLOWED_ORIGINS, ...extraOrigins]);
+  const isLocalDev = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin);
+  const isVercelPreview = /^https:\/\/pharma-garde-[a-z0-9-]+\.vercel\.app$/i.test(origin);
+
+  const allowOrigin = (origin && (allowed.has(origin) || isLocalDev || isVercelPreview))
+    ? origin
+    : DEFAULT_ALLOWED_ORIGINS[0];
+
+  return {
+    "Access-Control-Allow-Origin": allowOrigin,
+    "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+    "Access-Control-Allow-Methods": "POST, OPTIONS",
+    "Vary": "Origin",
+  };
+}
+
+function jsonResp(req: Request, payload: Record<string, unknown>, status = 200): Response {
   return new Response(JSON.stringify(payload), {
     status,
-    headers: { ...corsHeaders, "Content-Type": "application/json" },
+    headers: { ...getCorsHeaders(req), "Content-Type": "application/json" },
   });
 }
 
@@ -43,6 +70,15 @@ function isPaidStatus(st: unknown): boolean {
 function isFailedStatus(st: unknown): boolean {
   const s = String(st || "").toLowerCase();
   return s === "canceled" || s === "cancelled" || s === "failed" || s === "expired";
+}
+
+function normalizeCameroonPhone(raw: unknown): string {
+  return String(raw || "").replace(/\D/g, "").replace(/^(00)?237/, "");
+}
+
+function getClientIp(req: Request): string {
+  const fwd = req.headers.get("x-forwarded-for") || req.headers.get("x-real-ip") || req.headers.get("cf-connecting-ip") || "unknown";
+  return fwd.split(",")[0].trim().slice(0, 64) || "unknown";
 }
 
 // Grille tarifaire officielle Pharma-Garde Pro (XAF / FCFA)
@@ -74,63 +110,107 @@ const SUBSCRIPTION_PLANS: Record<string, Record<string, { amount: number; days: 
 
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") {
-    return new Response("ok", { headers: corsHeaders });
+    return new Response("ok", { headers: getCorsHeaders(req) });
   }
   if (req.method !== "POST") {
-    return jsonResp({ success: false, error: "Méthode POST requise." }, 405);
+    return jsonResp(req, { success: false, error: "Méthode POST requise." }, 405);
   }
 
   try {
     const reqData = await req.json();
     const action = String(reqData?.action || "collect");
 
-    // NotchPay Payments API utilise la clé publique dans `Authorization`
     const notchPub = (Deno.env.get("NOTCHPAY_PUBLIC_KEY") || "").replace(/^["']|["']$/g, "").trim();
     const supabaseUrl = Deno.env.get("SUPABASE_URL") ?? "";
     const supabaseServiceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
 
     if (!supabaseUrl || !supabaseServiceKey) {
-      return jsonResp({ success: false, error: "Configuration serveur Supabase manquante." }, 500);
+      return jsonResp(req, { success: false, error: "Configuration serveur Supabase manquante." }, 500);
     }
     const supabase = createClient(supabaseUrl, supabaseServiceKey);
+    const clientIp = getClientIp(req);
 
     // 1. Consultation de la grille tarifaire
     if (action === "plans") {
-      return jsonResp({ success: true, plans: SUBSCRIPTION_PLANS }, 200);
+      return jsonResp(req, { success: true, plans: SUBSCRIPTION_PLANS }, 200);
     }
 
-    // 2. Initialisation + Push USSD d'un abonnement professionnel
+    // 2. Initialisation + Push USSD d'un abonnement professionnel (JWT obligatoire)
     if (action === "collect") {
       if (!notchPub) {
-        return jsonResp({ success: false, error: "Clés API NotchPay non configurées sur le serveur." }, 503);
+        return jsonResp(req, { success: false, error: "Clés API NotchPay non configurées sur le serveur." }, 503);
       }
+
+      // C3 : Authentification JWT Supabase obligatoire
+      const authHeader = req.headers.get("authorization") || "";
+      const jwt = authHeader.toLowerCase().startsWith("bearer ") ? authHeader.slice(7).trim() : "";
+      if (!jwt) {
+        return jsonResp(req, { success: false, code: "UNAUTHENTICATED", error: "Session authentifiée requise pour souscrire à un abonnement." }, 401);
+      }
+      const { data: userData, error: userErr } = await supabase.auth.getUser(jwt);
+      if (userErr || !userData?.user?.id) {
+        return jsonResp(req, { success: false, code: "INVALID_TOKEN", error: "Session expirée ou invalide. Reconnectez-vous." }, 401);
+      }
+      const callerUid = userData.user.id;
 
       const role = String(reqData.subscriber_role || "").trim();
       const planId = String(reqData.plan_id || "").trim();
-      const subscriberId = String(reqData.subscriber_id || "").trim();
+      const requestedSubscriberId = String(reqData.subscriber_id || callerUid).trim();
       const subscriberName = String(reqData.subscriber_name || "Professionnel Pharma-Garde").trim().slice(0, 140);
-      const subscriberEmail = String(reqData.subscriber_email || "pro@pharmagarde.cm").trim().slice(0, 140);
-      const phone = String(reqData.phone || "").replace(/\D/g, "").replace(/^237/, "");
-      const method = reqData.method === "momo" ? "momo" : "om";
+      const subscriberEmail = String(userData.user.email || reqData.subscriber_email || "pro@pharmagarde.cm").trim().slice(0, 140);
+      const phone = normalizeCameroonPhone(reqData.phone);
 
       if (!Object.prototype.hasOwnProperty.call(SUBSCRIPTION_PLANS, role)) {
-        return jsonResp({ success: false, error: "Rôle d'abonnement invalide." }, 400);
+        return jsonResp(req, { success: false, error: "Rôle d'abonnement invalide." }, 400);
       }
       const rolePlans = SUBSCRIPTION_PLANS[role];
       if (!Object.prototype.hasOwnProperty.call(rolePlans, planId)) {
-        return jsonResp({ success: false, error: "Formule d'abonnement invalide pour ce rôle." }, 400);
+        return jsonResp(req, { success: false, error: "Formule d'abonnement invalide pour ce rôle." }, 400);
       }
-      if (!subscriberId || subscriberId.length > 80) {
-        return jsonResp({ success: false, error: "Identifiant professionnel (subscriber_id) invalide." }, 400);
+
+      // Vérifier que l'appelant paie pour son propre compte (ou est platform_admin)
+      let subscriberId = callerUid;
+      if (requestedSubscriberId && requestedSubscriberId !== callerUid) {
+        const { data: adminRow } = await supabase
+          .from("platform_admins")
+          .select("user_id")
+          .eq("user_id", callerUid)
+          .eq("is_active", true)
+          .maybeSingle();
+        if (!adminRow) {
+          return jsonResp(req, { success: false, code: "FORBIDDEN", error: "Vous ne pouvez souscrire un abonnement que pour votre propre compte." }, 403);
+        }
+        subscriberId = requestedSubscriberId.slice(0, 80);
       }
-      if (!/^[26]\d{8}$/.test(phone)) {
-        return jsonResp({ success: false, error: "Numéro Mobile Money camerounais invalide (9 chiffres requis)." }, 400);
+
+      const isMtn = CM_MTN_RE.test(phone);
+      const isOm = CM_OM_RE.test(phone);
+      if (!isMtn && !isOm) {
+        return jsonResp(req, {
+          success: false,
+          error: "Numéro Mobile Money invalide. Utilisez un numéro MTN MoMo (650-654, 67x, 680-683) ou Orange Money (655-659, 69x, 686-689). Les fixes Camtel (2xx/62x) et Nexttel (66x) ne sont pas pris en charge."
+        }, 400);
+      }
+      const method = isOm ? "om" : "momo";
+
+      // Rate-limit persistant anti-bombing USSD (max 6 / 5 min par utilisateur + numéro)
+      const rlCol = await supabase.rpc("server_check_rate_limit", {
+        p_key: `sub_collect:${callerUid}:${phone}`,
+        p_max: 6,
+        p_window_seconds: 300,
+        p_mode: "fail"
+      });
+      if (rlCol.data?.blocked) {
+        return jsonResp(req, {
+          success: false,
+          error: `Trop de tentatives de paiement. Réessayez dans ${rlCol.data.wait_seconds || 60} secondes.`
+        }, 429);
       }
 
       const planConfig = rolePlans[planId];
       const amount = planConfig.amount;
 
-      // Anti-double-débit simultané : si un abonnement `pending` (< 90s) existe déjà pour ce compte + plan
+      // Anti-double-débit simultané : réutilise un `pending` (< 90s)
       const recentIso = new Date(Date.now() - 90_000).toISOString();
       const { data: pendingSub } = await supabase
         .from("subscriptions")
@@ -146,7 +226,7 @@ Deno.serve(async (req: Request) => {
         .maybeSingle();
 
       if (pendingSub && pendingSub.notch_reference) {
-        return jsonResp({
+        return jsonResp(req, {
           success: true,
           reference: pendingSub.notch_reference,
           internal_reference: pendingSub.payment_reference,
@@ -188,12 +268,13 @@ Deno.serve(async (req: Request) => {
           "Accept": "application/json",
           "Content-Type": "application/json"
         },
+        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
         body: JSON.stringify(initPayload)
       });
 
       const initData = await initResponse.json().catch(() => ({}));
       if (!initResponse.ok) {
-        return jsonResp({
+        return jsonResp(req, {
           success: false,
           error: initData?.message || initData?.error || "Erreur lors de l'initialisation de l'abonnement."
         }, 502);
@@ -201,7 +282,6 @@ Deno.serve(async (req: Request) => {
 
       const txReference = String(initData?.transaction?.reference || reference).trim();
 
-      // Enregistrer l'abonnement `pending` avec liaison stricte 1-à-1 vers `notch_reference`
       const { error: subErr } = await supabase.from("subscriptions").upsert({
         subscriber_id: subscriberId,
         subscriber_role: role,
@@ -231,10 +311,10 @@ Deno.serve(async (req: Request) => {
 
       if (subErr) {
         console.error("[subscription-payment] Subscription upsert error:", subErr.message);
-        return jsonResp({ success: false, error: "Impossible d'enregistrer la souscription en base." }, 500);
+        return jsonResp(req, { success: false, error: "Impossible d'enregistrer la souscription en base." }, 500);
       }
 
-      await supabase.from("payments").upsert({
+      const { error: payErr } = await supabase.from("payments").upsert({
         reference: txReference,
         status: "PENDING",
         amount,
@@ -252,6 +332,11 @@ Deno.serve(async (req: Request) => {
         }
       }, { onConflict: "reference" });
 
+      if (payErr) {
+        console.error("[subscription-payment] Payments upsert error (aborting USSD push):", payErr.message);
+        return jsonResp(req, { success: false, error: "Impossible d'enregistrer la transaction. Aucun débit lancé." }, 500);
+      }
+
       const channel = method === "momo" ? "cm.mtn" : "cm.orange";
       const completeResponse = await fetch(`https://api.notchpay.co/payments/${encodeURIComponent(txReference)}`, {
         method: "PUT",
@@ -260,6 +345,7 @@ Deno.serve(async (req: Request) => {
           "Accept": "application/json",
           "Content-Type": "application/json"
         },
+        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
         body: JSON.stringify({
           channel,
           data: { phone: "+237" + phone }
@@ -269,7 +355,7 @@ Deno.serve(async (req: Request) => {
       const completeData = await completeResponse.json().catch(() => ({}));
 
       if (!completeResponse.ok) {
-        return jsonResp({
+        return jsonResp(req, {
           success: true,
           reference: txReference,
           internal_reference: reference,
@@ -281,7 +367,7 @@ Deno.serve(async (req: Request) => {
         }, 200);
       }
 
-      return jsonResp({
+      return jsonResp(req, {
         success: true,
         reference: txReference,
         internal_reference: reference,
@@ -293,17 +379,26 @@ Deno.serve(async (req: Request) => {
       }, 200);
     }
 
-    // 3. Vérification du statut & activation strictement liée au paiement NotchPay réel
+    // 3. Vérification du statut & activation strictement liée au paiement NotchPay réel (montant + devise XAF)
     if (action === "status") {
       if (!notchPub) {
-        return jsonResp({ success: false, error: "Clé API NotchPay manquante." }, 503);
+        return jsonResp(req, { success: false, error: "Clé API NotchPay manquante." }, 503);
       }
       const reference = String(reqData.reference || "").trim();
       if (!SAFE_REF_RE.test(reference)) {
-        return jsonResp({ success: false, error: "Référence de transaction invalide." }, 400);
+        return jsonResp(req, { success: false, error: "Référence de transaction invalide." }, 400);
       }
 
-      // Recherche sécurisée sans `.or(...)` interpolé et sans exposition de PII
+      const rlSt = await supabase.rpc("server_check_rate_limit", {
+        p_key: `sub_status:${clientIp}`,
+        p_max: 40,
+        p_window_seconds: 300,
+        p_mode: "fail"
+      });
+      if (rlSt.data?.blocked) {
+        return jsonResp(req, { success: false, error: "Trop de vérifications de statut. Patientez un instant." }, 429);
+      }
+
       const safeFields = "id, plan_id, plan_label, amount_fcfa, status, expires_at, payment_reference, notch_reference";
       let subRow: any = null;
 
@@ -324,7 +419,7 @@ Deno.serve(async (req: Request) => {
       }
 
       if (subRow && subRow.status === "active") {
-        return jsonResp({
+        return jsonResp(req, {
           success: true,
           status: "SUCCESSFUL",
           subscription: {
@@ -337,33 +432,39 @@ Deno.serve(async (req: Request) => {
         }, 200);
       }
 
-      // Interroger NotchPay avec la référence vérifiée
       const notchQueryRef = (subRow && subRow.notch_reference) ? String(subRow.notch_reference) : reference;
       const response = await fetch(`https://api.notchpay.co/payments/${encodeURIComponent(notchQueryRef)}`, {
         method: "GET",
         headers: {
           "Authorization": notchPub,
           "Accept": "application/json"
-        }
+        },
+        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
       });
 
       const data = await response.json().catch(() => ({}));
       if (!response.ok) {
-        return jsonResp({
+        return jsonResp(req, {
           success: false,
           error: data?.message || "Erreur lors de la vérification du statut NotchPay."
         }, 502);
       }
 
       const tx = data?.transaction || data?.data || {};
+      const txCurrency = String(tx?.currency || "XAF").toUpperCase();
+      if (txCurrency !== "XAF") {
+        return jsonResp(req, {
+          success: false,
+          error: `Devise invalide (${txCurrency}). Seul le FCFA (XAF) est accepté.`
+        }, 403);
+      }
+
       const rawStatus = String(tx?.status || "").toLowerCase();
       let mappedStatus = "PENDING";
       if (isPaidStatus(rawStatus)) mappedStatus = "SUCCESSFUL";
       else if (isFailedStatus(rawStatus)) mappedStatus = "FAILED";
 
       if (mappedStatus === "SUCCESSFUL") {
-        // Résoudre la souscription UNIQUEMENT via `notch_reference` ou `merchant_reference` renvoyé par NotchPay
-        // (JAMAIS via `reqData.internal_reference` envoyé par l'appelant !)
         if (!subRow) {
           const notchMerchantRef = String(tx?.merchant_reference || tx?.metadata?.internal_reference || tx?.metadata?.merchant_reference || "").trim();
           if (SAFE_REF_RE.test(notchMerchantRef) && notchMerchantRef.startsWith("sub_")) {
@@ -377,36 +478,34 @@ Deno.serve(async (req: Request) => {
         }
 
         if (!subRow) {
-          return jsonResp({
+          return jsonResp(req, {
             success: false,
             error: "Aucun abonnement correspondant à cette transaction NotchPay."
           }, 404);
         }
 
-        // Vérification stricte du montant payé vs tarif du plan en base
         const paidAmount = Number(tx?.amount || 0);
         const requiredAmount = Number(subRow.amount_fcfa || 0);
         if (requiredAmount <= 0 || paidAmount < requiredAmount) {
-          return jsonResp({
+          return jsonResp(req, {
             success: false,
             error: "Montant payé insuffisant pour activer cet abonnement."
           }, 403);
         }
 
-        // Empêcher qu'une même transaction NotchPay active plusieurs abonnements (index UNIQUE `notch_reference`)
         if (!subRow.notch_reference) {
           const { error: bindErr } = await supabase
             .from("subscriptions")
             .update({ notch_reference: notchQueryRef, updated_at: new Date().toISOString() })
             .eq("id", subRow.id);
           if (bindErr) {
-            return jsonResp({
+            return jsonResp(req, {
               success: false,
               error: "Cette référence NotchPay a déjà été utilisée pour un autre abonnement."
             }, 409);
           }
         } else if (subRow.notch_reference !== notchQueryRef) {
-          return jsonResp({
+          return jsonResp(req, {
             success: false,
             error: "Incohérence de référence de paiement sur cet abonnement."
           }, 403);
@@ -417,7 +516,7 @@ Deno.serve(async (req: Request) => {
         });
         if (rpcError || !rpcResult?.success) {
           console.error("[subscription-payment] Activation RPC error:", rpcError?.message || rpcResult?.error);
-          return jsonResp({ success: false, error: "Erreur lors de l'activation de l'abonnement." }, 500);
+          return jsonResp(req, { success: false, error: "Erreur lors de l'activation de l'abonnement." }, 500);
         }
 
         await supabase.from("payments").upsert({
@@ -431,11 +530,12 @@ Deno.serve(async (req: Request) => {
             internal_reference: subRow.payment_reference,
             merchant_reference: subRow.payment_reference,
             notch_reference: notchQueryRef,
+            currency: txCurrency,
             raw_status: rawStatus
           }
         }, { onConflict: "reference" });
 
-        return jsonResp({
+        return jsonResp(req, {
           success: true,
           status: "SUCCESSFUL",
           raw_status: rawStatus,
@@ -457,16 +557,16 @@ Deno.serve(async (req: Request) => {
           .eq("status", "pending");
       }
 
-      return jsonResp({
+      return jsonResp(req, {
         success: true,
         status: mappedStatus,
         raw_status: rawStatus
       }, 200);
     }
 
-    return jsonResp({ success: false, error: "Action non reconnue." }, 400);
+    return jsonResp(req, { success: false, error: "Action non reconnue." }, 400);
   } catch (error: unknown) {
     console.error("[subscription-payment] Unhandled error:", error instanceof Error ? error.message : String(error));
-    return jsonResp({ success: false, error: "Erreur interne du service d'abonnement." }, 500);
+    return jsonResp(req, { success: false, error: "Erreur interne du service d'abonnement." }, 500);
   }
 });

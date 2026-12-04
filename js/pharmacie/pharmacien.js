@@ -2210,11 +2210,8 @@
       const delegateIds = [...new Set(targets.map(t => t.delegate_promotions && t.delegate_promotions.delegate_id).filter(Boolean))];
       const delegateProfiles = {};
       if (delegateIds.length > 0) {
-        const { data: delegatesData } = await supabase
-          .from('delegates')
-          .select('id, first_name, last_name, phone, whatsapp, avatar_url, pro_card_number, is_verified, verification_status')
-          .in('id', delegateIds);
-        (delegatesData || []).forEach(d => { delegateProfiles[d.id] = d; });
+        const { data: delegatesData } = await supabase.rpc('get_partner_delegates_info', { p_delegate_ids: delegateIds });
+        (Array.isArray(delegatesData) ? delegatesData : []).forEach(d => { delegateProfiles[d.id] = d; });
       }
 
       container.innerHTML = targets.map(t => {
@@ -2323,8 +2320,8 @@
       const delIds = [...new Set(visits.map(v => v.delegate_id).filter(Boolean))];
       const delMap = {};
       if (delIds.length > 0) {
-        const { data: dels } = await supabase.from('delegates').select('id, first_name, last_name, phone, pro_card_number, is_verified, verification_status').in('id', delIds);
-        (dels || []).forEach(d => { delMap[d.id] = d; });
+        const { data: dels } = await supabase.rpc('get_partner_delegates_info', { p_delegate_ids: delIds });
+        (Array.isArray(dels) ? dels : []).forEach(d => { delMap[d.id] = d; });
       }
 
       container.innerHTML = visits.map(v => {
