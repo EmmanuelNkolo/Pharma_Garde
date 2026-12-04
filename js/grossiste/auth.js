@@ -1,156 +1,168 @@
 /**
- * Pharma-Garde v9.0 — Espace Grossiste : Authentification, Session & Annuaire Par Défaut
+ * Pharma-Garde v26.0 — Espace Grossiste : Authentification Supabase JWT & Annuaire Sécurisé
+ * • Zéro compte démo (Ubipharm/Laborex/Africapharm supprimés), zéro _local_pwd_hash,
+ *   zéro filtre .or() interpolé, CSPRNG via crypto.getRandomValues
+ * • Vérification JWT obligatoire (`verifyAuthSession`), `PASSWORD_RECOVERY` (`updatePassword`)
+ * • Annuaire B2B réel via RPC `get_public_wholesalers_directory` (zéro PII exposée)
  * Expose : window.GrossisteAuth
  */
 (function (window) {
   'use strict';
 
   const SESSION_KEY = 'pharmagarde_wholesaler_session';
-  const DIRECTORY_KEY = 'pharmagarde_wholesalers_directory';
-
-  // Annuaire de référence des Grossistes-Répartiteurs au Cameroun (pré-chargé + synchronisé Supabase)
-  const DEFAULT_WHOLESALERS = [
-    {
-      id: 'ws_ubipharm_dla',
-      wholesaler_code: 'GR-UBI237',
-      company_name: 'UBIPHARM CAMEROUN SA',
-      manager_name: 'Dr. Emmanuel Nkot',
-      license_number: 'DPML-GR-2018-001',
-      rccm_number: 'RC/DLA/2010/B/1420',
-      email: 'contact@ubipharm-cm.com',
-      phone: '699102030',
-      whatsapp: '699102030',
-      city: 'Douala',
-      quarter: 'Zone Industrielle Bassa',
-      address: 'Boulevard de la République, Zone Industrielle Bassa, Douala',
-      lat: 4.0485,
-      lng: 9.7442,
-      delivery_zones: ['Douala', 'Yaoundé', 'Bafoussam', 'Limbé', 'Buéa', 'Kribi', 'Edéa'],
-      min_order_amount: 50000,
-      delivery_delay_hours: 4,
-      opening_hours: '07:30 - 19:00',
-      status: 'open',
-      subscription_status: 'active',
-      subscription_plan: 'annual'
-    },
-    {
-      id: 'ws_laborex_dla',
-      wholesaler_code: 'GR-LAB884',
-      company_name: 'LABOREX CAMEROUN (CFAO Healthcare)',
-      manager_name: 'Dr. Chantal Mvondo',
-      license_number: 'DPML-GR-2016-004',
-      rccm_number: 'RC/DLA/2005/B/0892',
-      email: 'commandes@laborex-cm.com',
-      phone: '677405060',
-      whatsapp: '677405060',
-      city: 'Douala',
-      quarter: 'Bonabéri / Akwa',
-      address: 'Rue Joffre Akwa, Douala',
-      lat: 4.0532,
-      lng: 9.6985,
-      delivery_zones: ['Douala', 'Yaoundé', 'Bamenda', 'Garoua', 'Maroua', 'Ngaoundéré', 'Bafoussam'],
-      min_order_amount: 75000,
-      delivery_delay_hours: 6,
-      opening_hours: '07:00 - 18:30',
-      status: 'open',
-      subscription_status: 'active',
-      subscription_plan: 'annual'
-    },
-    {
-      id: 'ws_apharm_yde',
-      wholesaler_code: 'GR-APH512',
-      company_name: 'AFRICAPHARM DISTRIBUTION',
-      manager_name: 'Dr. Serge Atangana',
-      license_number: 'DPML-GR-2020-019',
-      rccm_number: 'RC/YAO/2019/B/2311',
-      email: 'direction@africapharm.cm',
-      phone: '694809010',
-      whatsapp: '694809010',
-      city: 'Yaoundé',
-      quarter: 'Bastos / Nlongkak',
-      address: 'Avenue Jean-Paul II, Yaoundé',
-      lat: 3.8812,
-      lng: 11.5184,
-      delivery_zones: ['Yaoundé', 'Douala', 'Bertoua', 'Ebolowa', 'Sangmélima', 'Mbalmayo'],
-      min_order_amount: 40000,
-      delivery_delay_hours: 4,
-      opening_hours: '07:30 - 19:30',
-      status: 'urgent_service',
-      subscription_status: 'active',
-      subscription_plan: 'quarterly'
-    }
+  const LEGACY_KEYS = [
+    'pharmagarde_wholesaler_session',
+    'pharmagarde_wholesalers_directory',
+    'pharmagarde_wholesaler_catalog_v9',
+    'pharmagarde_wholesaler_orders_v9',
+    'pharmagarde_wholesaler_campaigns_v9',
+    'pharmagarde_ws_credits_v11',
+    'pharmagarde_ws_bl_signatures_v11',
+    'pg_grossiste_auto_confirm_v95',
+    'pg_b2b_restock_proposals_v95'
   ];
 
-  function getDirectory() {
-    try {
-      const saved = localStorage.getItem(DIRECTORY_KEY);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
-      }
-    } catch (e) {}
-    try {
-      localStorage.setItem(DIRECTORY_KEY, JSON.stringify(DEFAULT_WHOLESALERS));
-    } catch (e) {}
-    return DEFAULT_WHOLESALERS.slice();
+  const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+  function sanitizePhone(raw) {
+    let d = String(raw || '').replace(/\D/g, '');
+    if (d.startsWith('00237')) d = d.slice(5);
+    else if (d.startsWith('237') && d.length > 9) d = d.slice(3);
+    return d.slice(0, 9);
   }
 
-  function saveToDirectory(wholesaler) {
-    const list = getDirectory();
-    const idx = list.findIndex(w => w.id === wholesaler.id || (w.email && w.email.toLowerCase() === (wholesaler.email || '').toLowerCase()));
-    if (idx >= 0) {
-      list[idx] = Object.assign({}, list[idx], wholesaler);
+  function generateCode() {
+    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    const bytes = new Uint8Array(6);
+    if (window.crypto && typeof window.crypto.getRandomValues === 'function') {
+      window.crypto.getRandomValues(bytes);
     } else {
-      list.unshift(wholesaler);
+      for (let i = 0; i < bytes.length; i++) bytes[i] = (Date.now() + i * 37) & 255;
     }
-    try {
-      localStorage.setItem(DIRECTORY_KEY, JSON.stringify(list));
-    } catch (e) {}
-    return list;
+    let s = 'GR-';
+    for (let i = 0; i < bytes.length; i++) {
+      s += chars.charAt(bytes[i] % chars.length);
+    }
+    return s;
+  }
+
+  function validatePassword(pwd) {
+    const p = String(pwd || '');
+    if (p.length < 8) return 'Le mot de passe doit comporter au moins 8 caractères.';
+    if (!/[A-Z]/.test(p)) return 'Le mot de passe doit contenir au moins 1 majuscule (A-Z).';
+    if (!/[a-z]/.test(p)) return 'Le mot de passe doit contenir au moins 1 minuscule (a-z).';
+    if (!/[0-9]/.test(p)) return 'Le mot de passe doit contenir au moins 1 chiffre (0-9).';
+    return null;
+  }
+
+  function isValidWholesalerObj(obj) {
+    if (!obj || typeof obj !== 'object') return false;
+    const id = String(obj.id || '');
+    if (!UUID_RE.test(id)) return false;
+    return true;
   }
 
   function loadSession() {
     try {
-      const raw = sessionStorage.getItem(SESSION_KEY) || localStorage.getItem(SESSION_KEY);
-      return raw ? JSON.parse(raw) : null;
+      const raw = sessionStorage.getItem(SESSION_KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      return isValidWholesalerObj(parsed) ? parsed : null;
     } catch (e) {
       return null;
     }
   }
 
-  function saveSession(wholesaler, opts) {
-    const sessionOnly = !!(opts && opts.sessionOnly);
+  function saveSession(wholesaler) {
+    if (!isValidWholesalerObj(wholesaler)) return;
     try {
-      sessionStorage.setItem(SESSION_KEY, JSON.stringify(wholesaler));
-      if (sessionOnly) localStorage.removeItem(SESSION_KEY);
-      else localStorage.setItem(SESSION_KEY, JSON.stringify(wholesaler));
+      localStorage.removeItem(SESSION_KEY);
+      sessionStorage.setItem(SESSION_KEY, JSON.stringify({
+        id: wholesaler.id,
+        wholesaler_code: wholesaler.wholesaler_code || '',
+        company_name: wholesaler.company_name || '',
+        manager_name: wholesaler.manager_name || '',
+        license_number: wholesaler.license_number || '',
+        rccm_number: wholesaler.rccm_number || '',
+        email: wholesaler.email || '',
+        phone: wholesaler.phone || '',
+        whatsapp: wholesaler.whatsapp || '',
+        city: wholesaler.city || 'Douala',
+        quarter: wholesaler.quarter || '',
+        address: wholesaler.address || '',
+        lat: Number(wholesaler.lat) || 4.0511,
+        lng: Number(wholesaler.lng) || 9.7085,
+        delivery_zones: Array.isArray(wholesaler.delivery_zones) ? wholesaler.delivery_zones : [],
+        min_order_amount: Number(wholesaler.min_order_amount) || 50000,
+        delivery_delay_hours: Number(wholesaler.delivery_delay_hours) || 12,
+        opening_hours: wholesaler.opening_hours || '07:30 - 18:30',
+        status: wholesaler.status || 'open',
+        is_verified: Boolean(wholesaler.is_verified),
+        verification_status: wholesaler.verification_status || 'pending',
+        subscription_status: wholesaler.subscription_status || 'trial',
+        subscription_plan: wholesaler.subscription_plan || 'trial',
+        trial_ends_at: wholesaler.trial_ends_at || null,
+        subscription_expires_at: wholesaler.subscription_expires_at || null
+      }));
     } catch (e) {}
-    saveToDirectory(wholesaler);
   }
 
   function clearSession() {
     try {
       sessionStorage.removeItem(SESSION_KEY);
-      localStorage.removeItem(SESSION_KEY);
+      LEGACY_KEYS.forEach((k) => {
+        try { localStorage.removeItem(k); } catch (e) {}
+      });
     } catch (e) {}
   }
 
-  function generateCode() {
-    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-    let s = 'GR-';
-    for (let i = 0; i < 6; i++) {
-      s += chars.charAt(Math.floor(Math.random() * chars.length));
+  /**
+   * Vérifie la session JWT Supabase au démarrage et recharge le profil frais depuis `wholesalers`.
+   */
+  async function verifyAuthSession() {
+    try {
+      if (!window.supabase || !window.supabase.auth) {
+        clearSession();
+        return null;
+      }
+      const { data: sessData, error: sessErr } = await window.supabase.auth.getSession();
+      const user = !sessErr && sessData && sessData.session ? sessData.session.user : null;
+      if (!user || !user.id) {
+        clearSession();
+        return null;
+      }
+
+      const { data: wsRow, error: wsErr } = await window.supabase
+        .from('wholesalers')
+        .select('*')
+        .eq('id', user.id)
+        .maybeSingle();
+
+      if (wsErr || !wsRow) {
+        clearSession();
+        return null;
+      }
+      saveSession(wsRow);
+      return wsRow;
+    } catch (e) {
+      clearSession();
+      return null;
     }
-    return s;
   }
 
-  async function hashPassword(pwd) {
-    const data = new TextEncoder().encode('PG_WS_AUTH::' + String(pwd || ''));
-    if (window.crypto && window.crypto.subtle) {
-      const buf = await window.crypto.subtle.digest('SHA-256', data);
-      return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, '0')).join('');
+  /**
+   * Récupère l'annuaire B2B des grossistes vérifiés via la RPC sécurisée (zéro PII, zéro faux grossiste).
+   */
+  async function fetchAllWholesalers() {
+    if (!window.supabase || typeof window.supabase.rpc !== 'function') return [];
+    try {
+      const { data, error } = await window.supabase.rpc('get_public_wholesalers_directory');
+      if (error) throw error;
+      return Array.isArray(data) ? data : [];
+    } catch (e) {
+      console.warn('[GrossisteAuth] fetchAllWholesalers error:', e);
+      return [];
     }
-    return String(pwd || '');
   }
 
   async function login(email, password) {
@@ -158,43 +170,124 @@
     if (!cleanEmail || !password) {
       throw new Error('Veuillez renseigner votre email professionnel et votre mot de passe.');
     }
-
-    // 1. Authentification Supabase sécurisée (vérification réelle du mot de passe)
-    if (window.supabase && window.supabase.auth) {
-      const { data: authData, error: authErr } = await window.supabase.auth.signInWithPassword({
-        email: cleanEmail,
-        password
-      });
-      if (!authErr && authData && authData.user) {
-        const { data: wsRow } = await window.supabase
-          .from('wholesalers')
-          .select('*')
-          .or(`id.eq.${authData.user.id},email.eq.${cleanEmail}`)
-          .maybeSingle();
-
-        if (wsRow) {
-          saveSession(wsRow);
-          return wsRow;
-        }
-      } else if (authErr && /invalid login/i.test(authErr.message || '')) {
-        // Ne pas contourner un mot de passe erroné sur un compte Supabase existant,
-        // vérifier uniquement les comptes locaux inscrits avec empreinte SHA-256.
-      }
+    if (!window.supabase || !window.supabase.auth) {
+      throw new Error('Service d\'authentification indisponible.');
     }
 
-    // 2. Vérification sécurisée pour les comptes inscrits localement (hors-ligne)
-    const dir = getDirectory();
-    const found = dir.find(w => (w.email || '').toLowerCase() === cleanEmail);
-    if (found && found._local_pwd_hash) {
-      const hashed = await hashPassword(password);
-      if (hashed === found._local_pwd_hash) {
-        saveSession(found);
-        return found;
-      }
-      throw new Error('Mot de passe incorrect.');
+    const { data: authData, error: authErr } = await window.supabase.auth.signInWithPassword({
+      email: cleanEmail,
+      password: String(password)
+    });
+    if (authErr || !authData || !authData.user) {
+      throw new Error('Identifiants incorrects ou compte grossiste introuvable.');
     }
 
-    throw new Error('Identifiants incorrects ou compte grossiste introuvable. Utilisez « Inscrire mon établissement » ou un compte démo.');
+    const { data: wsRow, error: wsErr } = await window.supabase
+      .from('wholesalers')
+      .select('*')
+      .eq('id', authData.user.id)
+      .maybeSingle();
+
+    if (wsErr || !wsRow) {
+      await window.supabase.auth.signOut().catch(() => {});
+      throw new Error('Aucun profil Grossiste-Répartiteur associé à ce compte. Utilisez « Inscription B2B ».');
+    }
+
+    saveSession(wsRow);
+    return wsRow;
+  }
+
+  async function register(payload) {
+    const p = payload || {};
+    const companyName = String(p.company_name || '').trim();
+    const managerName = String(p.manager_name || '').trim();
+    const licenseNumber = String(p.license_number || '').trim().toUpperCase();
+    const rccmNumber = String(p.rccm_number || '').trim();
+    const cleanEmail = String(p.email || '').trim().toLowerCase();
+    const cleanPhone = sanitizePhone(p.phone);
+    const cleanWa = sanitizePhone(p.whatsapp || p.phone);
+    const pwd = String(p.password || '');
+    const pwdConfirm = p.password_confirm !== undefined ? String(p.password_confirm || '') : pwd;
+
+    if (!companyName || !managerName || !licenseNumber || !cleanEmail || !cleanPhone) {
+      throw new Error('Veuillez remplir tous les champs obligatoires (*).');
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(cleanEmail)) {
+      throw new Error('Adresse email professionnelle invalide.');
+    }
+    if (!/^[26]\d{8}$/.test(cleanPhone)) {
+      throw new Error('Numéro de téléphone camerounais invalide (9 chiffres commençant par 6 ou 2).');
+    }
+    const pwdErr = validatePassword(pwd);
+    if (pwdErr) throw new Error(pwdErr);
+    if (pwd !== pwdConfirm) {
+      throw new Error('Les deux mots de passe ne correspondent pas.');
+    }
+    if (!p.cgu_accepted) {
+      throw new Error('Veuillez attester de votre agrément DPML/ONPC et accepter les CGU B2B.');
+    }
+    if (!window.supabase || !window.supabase.auth) {
+      throw new Error('Service d\'inscription indisponible.');
+    }
+
+    const minOrder = Math.max(0, Number(p.min_order_amount) || 50000);
+    const delayHours = Math.min(168, Math.max(1, parseInt(p.delivery_delay_hours, 10) || 12));
+    const city = String(p.city || 'Douala').trim() || 'Douala';
+    const quarter = String(p.quarter || '').trim();
+    const hubs = window.CAMEROON_DEPARTMENT_HUBS || {};
+    const hub = hubs[city] || { lat: 4.0511, lng: 9.7085 };
+
+    const { data: signUpData, error: signUpErr } = await window.supabase.auth.signUp({
+      email: cleanEmail,
+      password: pwd,
+      options: { data: { role: 'wholesaler', name: companyName } }
+    });
+    if (signUpErr) {
+      if (/already|registered|exists/i.test(signUpErr.message || '')) {
+        throw new Error('Cet email professionnel est déjà enregistré. Connectez-vous avec votre mot de passe.');
+      }
+      throw signUpErr;
+    }
+    if (!signUpData || !signUpData.user || !signUpData.user.id) {
+      throw new Error('Échec de création du compte utilisateur.');
+    }
+
+    const newWholesaler = {
+      id: signUpData.user.id,
+      wholesaler_code: generateCode(),
+      company_name: companyName,
+      manager_name: managerName,
+      license_number: licenseNumber,
+      rccm_number: rccmNumber || null,
+      email: cleanEmail,
+      phone: cleanPhone,
+      whatsapp: cleanWa || cleanPhone,
+      city,
+      quarter: quarter || null,
+      address: String(p.address || [quarter, city].filter(Boolean).join(', ')).trim(),
+      lat: Number.isFinite(Number(p.lat)) ? Number(p.lat) : hub.lat,
+      lng: Number.isFinite(Number(p.lng)) ? Number(p.lng) : hub.lng,
+      delivery_zones: Array.isArray(p.delivery_zones) && p.delivery_zones.length > 0 ? p.delivery_zones : [city],
+      min_order_amount: minOrder,
+      delivery_delay_hours: delayHours,
+      opening_hours: String(p.opening_hours || '07:30 - 18:30').trim(),
+      status: 'open',
+      cgu_accepted_at: new Date().toISOString()
+    };
+
+    const { data: inserted, error: insertErr } = await window.supabase
+      .from('wholesalers')
+      .insert([newWholesaler])
+      .select('*')
+      .single();
+
+    if (insertErr) {
+      throw new Error('Erreur d\'enregistrement du profil grossiste : ' + (insertErr.message || 'vérifiez les données saisies'));
+    }
+
+    const finalProfile = inserted || newWholesaler;
+    saveSession(finalProfile);
+    return finalProfile;
   }
 
   async function resetPassword(email) {
@@ -212,75 +305,42 @@
     return true;
   }
 
-  async function register(payload) {
-    const p = payload || {};
-    if (!p.company_name || !p.manager_name || !p.license_number || !p.email || !p.phone || !p.password) {
-      throw new Error('Veuillez remplir tous les champs obligatoires (*).');
+  async function updatePassword(newPassword, confirmPassword) {
+    const pwdErr = validatePassword(newPassword);
+    if (pwdErr) throw new Error(pwdErr);
+    if (String(newPassword) !== String(confirmPassword)) {
+      throw new Error('Les deux mots de passe ne correspondent pas.');
     }
-
-    const newWholesaler = {
-      id: 'ws_' + Date.now(),
-      wholesaler_code: generateCode(),
-      company_name: String(p.company_name).trim(),
-      manager_name: String(p.manager_name).trim(),
-      license_number: String(p.license_number).trim().toUpperCase(),
-      rccm_number: String(p.rccm_number || '').trim(),
-      email: String(p.email).trim().toLowerCase(),
-      phone: String(p.phone).replace(/\D/g, '').replace(/^237/, ''),
-      whatsapp: String(p.whatsapp || p.phone).replace(/\D/g, '').replace(/^237/, ''),
-      city: p.city || 'Douala',
-      quarter: p.quarter || '',
-      address: p.address || `${p.quarter || ''}, ${p.city || 'Douala'}`,
-      lat: Number(p.lat) || (window.CAMEROON_DEPARTMENT_HUBS && window.CAMEROON_DEPARTMENT_HUBS[p.city] ? window.CAMEROON_DEPARTMENT_HUBS[p.city].lat : 4.0511),
-      lng: Number(p.lng) || (window.CAMEROON_DEPARTMENT_HUBS && window.CAMEROON_DEPARTMENT_HUBS[p.city] ? window.CAMEROON_DEPARTMENT_HUBS[p.city].lng : 9.7085),
-      delivery_zones: Array.isArray(p.delivery_zones) && p.delivery_zones.length > 0 ? p.delivery_zones : [p.city || 'Douala', 'Yaoundé'],
-      min_order_amount: Number(p.min_order_amount) || 50000,
-      delivery_delay_hours: Number(p.delivery_delay_hours) || 12,
-      opening_hours: p.opening_hours || '07:30 - 18:30',
-      status: 'open',
-      subscription_status: 'trial',
-      subscription_plan: 'trial',
-      trial_ends_at: new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString(),
-      subscription_expires_at: new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString(),
-      created_at: new Date().toISOString()
-    };
-
-    if (window.supabase) {
-      try {
-        if (window.supabase.auth) {
-          const { data: signUpData } = await window.supabase.auth.signUp({
-            email: newWholesaler.email,
-            password: p.password
-          });
-          if (signUpData && signUpData.user && signUpData.user.id) {
-            newWholesaler.id = signUpData.user.id;
-          }
-        }
-        const { data: inserted } = await window.supabase
-          .from('wholesalers')
-          .upsert(newWholesaler, { onConflict: 'email' })
-          .select('*')
-          .maybeSingle();
-        if (inserted) Object.assign(newWholesaler, inserted);
-      } catch (e) {}
+    if (!window.supabase || !window.supabase.auth) {
+      throw new Error('Service d\'authentification indisponible.');
     }
+    const { error } = await window.supabase.auth.updateUser({ password: String(newPassword) });
+    if (error) throw error;
+    await window.supabase.auth.signOut().catch(() => {});
+    clearSession();
+    return true;
+  }
 
-    newWholesaler._local_pwd_hash = await hashPassword(p.password);
-    saveSession(newWholesaler);
-    return newWholesaler;
+  async function signOut() {
+    clearSession();
+    if (window.supabase && window.supabase.auth) {
+      try { await window.supabase.auth.signOut(); } catch (e) {}
+    }
   }
 
   window.GrossisteAuth = {
-    DEFAULT_WHOLESALERS,
-    getDirectory,
-    fetchAllWholesalers: async () => getDirectory(),
-    saveToDirectory,
+    getDirectory: () => [],
+    fetchAllWholesalers,
+    verifyAuthSession,
     loadSession,
     saveSession,
     clearSession,
     login,
     register,
-    resetPassword
+    resetPassword,
+    updatePassword,
+    signOut,
+    validatePassword,
+    sanitizePhone
   };
 })(window);
-

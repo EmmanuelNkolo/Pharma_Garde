@@ -14,20 +14,25 @@
   <link rel="icon" type="image/svg+xml" href="icon.svg">
   <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
 
-  <!-- Fonts & Pinned CDNs -->
+  <!-- Open Graph -->
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Pharma-Garde — Espace Grossiste-Répartiteur B2B">
+  <meta property="og:description" content="Portail B2B de distribution pharmaceutique : catalogue, commandes officines, arrivages et facturation Pro-Forma.">
+  <meta property="og:image" content="https://pharma-garde.vercel.app/icon-512.png">
+
+  <!-- Fonts & Styles (Leaflet / Chart.js / html2pdf / admin-portal chargés à la demande) -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
-  <link rel="stylesheet" href="css/design-system.css?v=12.0">
-  <link rel="stylesheet" href="css/pro.css?v=12.0">
-  <link rel="stylesheet" href="css/pharma-auth.css?v=15.1">
-  <link rel="stylesheet" href="css/espace-pharmacie-v2.css?v=12.0">
-  <link rel="stylesheet" href="css/pg-connect.css?v=12.0">
-  <link rel="stylesheet" href="css/pg-share.css?v=12.0">
-  <link rel="stylesheet" href="css/grossiste.css?v=15.1">
-  <link rel="stylesheet" href="css/admin-portal.css?v=12.0">
-  <link rel="stylesheet" href="css/wellness-v12.css?v=12.0">
-  <link rel="stylesheet" href="css/pro-polish-v15.css?v=18.1">
+  <link rel="stylesheet" href="css/design-system.css?v=26.0">
+  <link rel="stylesheet" href="css/pro.css?v=26.0">
+  <link rel="stylesheet" href="css/pharma-auth.css?v=26.0">
+  <link rel="stylesheet" href="css/espace-pharmacie-v2.css?v=26.0">
+  <link rel="stylesheet" href="css/pg-connect.css?v=26.0">
+  <link rel="stylesheet" href="css/pg-share.css?v=26.0">
+  <link rel="stylesheet" href="css/grossiste.css?v=26.0">
+  <link rel="stylesheet" href="css/wellness-v12.css?v=26.0">
+  <link rel="stylesheet" href="css/pro-polish-v15.css?v=26.0">
 </head>
 <body>
   <div class="app-container">
@@ -36,7 +41,7 @@
     <div id="g-login-screen" class="pa-screen">
       <div class="pa-wrap">
         <div class="pa-topbar">
-          <a href="index.html" class="btn btn--ghost btn--sm" onclick="try{sessionStorage.removeItem('pharmagarde_wholesaler_session');localStorage.removeItem('pharmagarde_wholesaler_session');}catch(e){}">
+          <a href="index.html" id="btn-g-home-login" class="btn btn--ghost btn--sm" aria-label="Retour à l'accueil">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="15 18 9 12 15 6"/></svg>
             <span data-i18n="back">Retour à l'accueil</span>
           </a>
@@ -47,12 +52,12 @@
         </div>
 
         <div class="pa-auth-tabs" role="tablist" aria-label="Mode d'accès Grossiste">
-          <button type="button" class="pa-auth-tab active" data-g-view="login" data-g-tab="login">🔐 Connexion</button>
-          <button type="button" class="pa-auth-tab" data-g-view="register" data-g-tab="register">📝 Inscription B2B</button>
+          <button type="button" class="pa-auth-tab active" role="tab" aria-selected="true" data-g-view="login" data-g-tab="login">🔐 Connexion</button>
+          <button type="button" class="pa-auth-tab" role="tab" aria-selected="false" data-g-view="register" data-g-tab="register">📝 Inscription B2B</button>
         </div>
 
         <!-- ─────────── CONNEXION GROSSISTE ─────────── -->
-        <form id="g-login-form" class="glass-card pa-card" novalidate onsubmit="return false;">
+        <form id="g-login-form" class="glass-card pa-card" novalidate>
           <div class="pa-head">
             <div class="pa-icon">🏭</div>
             <h1 class="pa-title" style="color:#fbbf24;">Connexion Grossiste-Répartiteur</h1>
@@ -61,44 +66,23 @@
 
           <div class="form-group">
             <label class="pa-label" for="g-login-email">Email professionnel <span class="req">*</span></label>
-            <input type="email" id="g-login-email" class="form-input" placeholder="Ex : contact@ubipharm-cm.com" autocomplete="email">
+            <input type="email" id="g-login-email" class="form-input" placeholder="Ex : commandes@grossiste.cm" autocomplete="email" required>
           </div>
           <div class="form-group">
             <label class="pa-label" for="g-login-password">Mot de passe <span class="req">*</span></label>
-            <input type="password" id="g-login-password" class="form-input" placeholder="••••••••" autocomplete="current-password">
+            <input type="password" id="g-login-password" class="form-input" placeholder="••••••••" autocomplete="current-password" required>
           </div>
 
           <div style="text-align: right; margin-top: 4px;">
             <button type="button" class="pa-forgot" data-g-view="reset">Mot de passe oublié ?</button>
           </div>
 
-          <button type="button" id="btn-g-login" class="btn btn--primary btn--block" style="margin-top: 12px;">
+          <button type="submit" id="btn-g-login" class="btn btn--primary btn--block" style="margin-top: 12px;">
             Se connecter à l'Espace Grossiste
           </button>
 
-          <!-- Accès rapide comptes certifiés / démo -->
-          <div style="margin-top:18px;padding-top:14px;border-top:1px solid rgba(255,255,255,0.08);">
-            <div style="font-size:11px;font-weight:800;color:#94a3b8;text-transform:uppercase;margin-bottom:8px;text-align:center;">
-              ⚡ Accès Rapide Distributeurs Agréés (Démo / Test)
-            </div>
-            <div style="display:flex;flex-direction:column;gap:8px;">
-              <button type="button" class="btn btn--secondary btn--sm pg-demo-btn" data-demo-ws="ws_ubipharm_dla">
-                <span>🏭 UBIPHARM CAMEROUN SA (Douala)</span>
-                <span style="color:#fbbf24;font-weight:800;">GR-UBI237 →</span>
-              </button>
-              <button type="button" class="btn btn--secondary btn--sm pg-demo-btn" data-demo-ws="ws_laborex_dla">
-                <span>🏭 LABOREX CAMEROUN (CFAO)</span>
-                <span style="color:#34d399;font-weight:800;">GR-LAB884 →</span>
-              </button>
-              <button type="button" class="btn btn--secondary btn--sm pg-demo-btn" data-demo-ws="ws_apharm_yde">
-                <span>🏭 AFRICAPHARM DISTRIBUTION (Yaoundé)</span>
-                <span style="color:#60a5fa;font-weight:800;">GR-APH512 →</span>
-              </button>
-            </div>
-          </div>
-
           <div class="pa-switch-link" style="margin-top:16px;">
-            <span style="font-size: 13px; color: var(--text-muted);">Nouveau distributeur agréé ?</span>
+            <span style="font-size: 13px; color: #cbd5e1;">Nouveau distributeur agréé ?</span>
             <button type="button" class="btn btn--ghost" data-g-view="register" style="font-size: 14px; color: var(--emerald-400); font-weight: 700;">
               Inscrire mon établissement →
             </button>
@@ -106,30 +90,30 @@
         </form>
 
         <!-- ─────────── INSCRIPTION GROSSISTE ─────────── -->
-        <form id="g-register-form" class="glass-card pa-card hidden" novalidate onsubmit="return false;">
+        <form id="g-register-form" class="glass-card pa-card hidden" style="display:none;" novalidate>
           <div class="pa-head">
             <div class="pa-icon">🏢</div>
             <h2 class="pa-title" style="color:#fbbf24;">Inscription Grossiste-Répartiteur</h2>
-            <p class="pa-subtitle">Enregistrez votre société de distribution pharmaceutique (14 jours d'essai Pro inclus).</p>
+            <p class="pa-subtitle">Enregistrez votre société de distribution pharmaceutique agréée DPML (14 jours d'essai Pro inclus).</p>
           </div>
 
           <div class="pa-section">
             <div class="pa-section__title"><span class="pa-section__num">1</span> Identité &amp; Agrément DPML / ONPC</div>
             <div class="form-group">
-              <label class="pa-label">Raison sociale du Grossiste <span class="req">*</span></label>
-              <input type="text" id="g-reg-company" class="form-input" placeholder="Ex : UBIPHARM CAMEROUN SA">
+              <label class="pa-label" for="g-reg-company">Raison sociale du Grossiste <span class="req">*</span></label>
+              <input type="text" id="g-reg-company" class="form-input" placeholder="Ex : DISTRIBUTION PHARMA CAMEROUN SA" required>
             </div>
             <div class="form-group">
-              <label class="pa-label">Pharmacien Responsable / Directeur <span class="req">*</span></label>
-              <input type="text" id="g-reg-manager" class="form-input" placeholder="Ex : Dr Emmanuel Nkot">
+              <label class="pa-label" for="g-reg-manager">Pharmacien Responsable / Directeur <span class="req">*</span></label>
+              <input type="text" id="g-reg-manager" class="form-input" placeholder="Ex : Dr Nom Prénom" required>
             </div>
             <div class="pa-grid-2">
               <div class="form-group">
-                <label class="pa-label">N° Agrément DPML / ONPC <span class="req">*</span></label>
-                <input type="text" id="g-reg-license" class="form-input" placeholder="Ex : DPML-GR-2024-012" style="text-transform:uppercase;">
+                <label class="pa-label" for="g-reg-license">N° Agrément DPML / ONPC <span class="req">*</span></label>
+                <input type="text" id="g-reg-license" class="form-input" placeholder="Ex : DPML-GR-2026-012" style="text-transform:uppercase;" required>
               </div>
               <div class="form-group">
-                <label class="pa-label">N° RCCM</label>
+                <label class="pa-label" for="g-reg-rccm">N° RCCM</label>
                 <input type="text" id="g-reg-rccm" class="form-input" placeholder="Ex : RC/DLA/2020/B/1420">
               </div>
             </div>
@@ -139,7 +123,7 @@
             <div class="pa-section__title"><span class="pa-section__num">2</span> Siège Logistique &amp; Zones de Livraison</div>
             <div class="pa-grid-2">
               <div class="form-group">
-                <label class="pa-label">Ville du dépôt principal (Chef-lieu de département) <span class="req">*</span></label>
+                <label class="pa-label" for="g-reg-city">Ville du dépôt principal <span class="req">*</span></label>
                 <select id="g-reg-city" class="form-input form-select" data-all-depts="1">
                   <optgroup label="Région : Littoral (4 dép.)">
                     <option value="Douala" selected>Douala (Wouri)</option>
@@ -223,23 +207,23 @@
                 </select>
               </div>
               <div class="form-group">
-                <label class="pa-label">Quartier / Zone Industrielle <span class="req">*</span></label>
-                <input type="text" id="g-reg-quarter" class="form-input" placeholder="Ex : Zone Industrielle Bassa">
+                <label class="pa-label" for="g-reg-quarter">Quartier / Zone Industrielle <span class="req">*</span></label>
+                <input type="text" id="g-reg-quarter" class="form-input" placeholder="Ex : Zone Industrielle Bassa" required>
               </div>
             </div>
 
             <div class="pa-grid-2">
               <div class="form-group">
-                <label class="pa-label">Minimum de commande (FCFA)</label>
-                <input type="number" id="g-reg-min-order" class="form-input" value="50000" step="5000">
+                <label class="pa-label" for="g-reg-min-order">Minimum de commande (FCFA)</label>
+                <input type="number" id="g-reg-min-order" class="form-input" value="50000" min="0" step="5000">
               </div>
               <div class="form-group">
-                <label class="pa-label">Délai moyen de livraison (heures)</label>
-                <input type="number" id="g-reg-delay" class="form-input" value="6" min="1" max="72">
+                <label class="pa-label" for="g-reg-delay">Délai moyen de livraison (heures)</label>
+                <input type="number" id="g-reg-delay" class="form-input" value="6" min="1" max="168">
               </div>
             </div>
 
-            <label class="pa-label">Villes desservies par votre flotte</label>
+            <span class="pa-label">Villes desservies par votre flotte</span>
             <div class="pa-chips">
               <label class="pa-chip"><input type="checkbox" class="g-reg-zone" value="Douala" checked><span>Douala</span></label>
               <label class="pa-chip"><input type="checkbox" class="g-reg-zone" value="Yaoundé" checked><span>Yaoundé</span></label>
@@ -251,28 +235,39 @@
           </div>
 
           <div class="pa-section">
-            <div class="pa-section__title"><span class="pa-section__num">3</span> Contacts &amp; Identifiants</div>
+            <div class="pa-section__title"><span class="pa-section__num">3</span> Contacts, Sécurité &amp; Agrément</div>
             <div class="pa-grid-2">
               <div class="form-group">
-                <label class="pa-label">Téléphone Standard / Commandes <span class="req">*</span></label>
-                <input type="tel" id="g-reg-phone" class="form-input" placeholder="699 10 20 30">
+                <label class="pa-label" for="g-reg-phone">Téléphone Standard / Commandes <span class="req">*</span></label>
+                <input type="tel" id="g-reg-phone" class="form-input" placeholder="699 10 20 30" autocomplete="tel-national" required>
               </div>
               <div class="form-group">
-                <label class="pa-label">WhatsApp Commercial B2B</label>
-                <input type="tel" id="g-reg-whatsapp" class="form-input" placeholder="699 10 20 30">
+                <label class="pa-label" for="g-reg-whatsapp">WhatsApp Commercial B2B</label>
+                <input type="tel" id="g-reg-whatsapp" class="form-input" placeholder="699 10 20 30" autocomplete="tel-national">
               </div>
             </div>
             <div class="form-group">
-              <label class="pa-label">Email professionnel <span class="req">*</span></label>
-              <input type="email" id="g-reg-email" class="form-input" placeholder="commandes@grossiste.cm">
+              <label class="pa-label" for="g-reg-email">Email professionnel <span class="req">*</span></label>
+              <input type="email" id="g-reg-email" class="form-input" placeholder="commandes@grossiste.cm" autocomplete="email" required>
             </div>
-            <div class="form-group">
-              <label class="pa-label">Mot de passe <span class="req">*</span></label>
-              <input type="password" id="g-reg-password" class="form-input" placeholder="Minimum 8 caractères">
+            <div class="pa-grid-2">
+              <div class="form-group">
+                <label class="pa-label" for="g-reg-password">Mot de passe (8+ car., A-z, 0-9) <span class="req">*</span></label>
+                <input type="password" id="g-reg-password" class="form-input" placeholder="Minimum 8 caractères" autocomplete="new-password" required>
+              </div>
+              <div class="form-group">
+                <label class="pa-label" for="g-reg-password-confirm">Confirmer le mot de passe <span class="req">*</span></label>
+                <input type="password" id="g-reg-password-confirm" class="form-input" placeholder="Retapez le mot de passe" autocomplete="new-password" required>
+              </div>
             </div>
+
+            <label for="g-reg-cgu" style="display:flex;align-items:flex-start;gap:8px;font-size:12px;color:#cbd5e1;cursor:pointer;line-height:1.45;margin-top:8px;">
+              <input type="checkbox" id="g-reg-cgu" style="margin-top:3px;" required>
+              <span>J'atteste disposer d'un agrément de grossiste-répartiteur DPML / MINSANTE valide et j'accepte les <a href="#" data-g-action="open-legal" style="color:#34d399;text-decoration:underline;">CGU B2B &amp; la Politique de Confidentialité</a> (vérification agrément/RCCM).</span>
+            </label>
           </div>
 
-          <button type="button" id="btn-g-register" class="btn btn--primary btn--block" style="margin-top: 14px;">
+          <button type="submit" id="btn-g-register" class="btn btn--primary btn--block" style="margin-top: 14px;">
             Créer mon Espace Grossiste B2B
           </button>
 
@@ -284,7 +279,7 @@
         </form>
 
         <!-- ─────────── RÉINITIALISATION MOT DE PASSE GROSSISTE ─────────── -->
-        <form id="g-reset-form" class="glass-card pa-card hidden" novalidate onsubmit="return false;">
+        <form id="g-reset-form" class="glass-card pa-card hidden" style="display:none;" novalidate>
           <div class="pa-head">
             <div class="pa-icon">🔑</div>
             <h2 class="pa-title" style="color:#fbbf24;">Mot de passe oublié</h2>
@@ -292,9 +287,30 @@
           </div>
           <div class="form-group">
             <label class="pa-label" for="g-reset-email">Email professionnel <span class="req">*</span></label>
-            <input type="email" id="g-reset-email" class="form-input" placeholder="Ex : contact@ubipharm-cm.com" autocomplete="email">
+            <input type="email" id="g-reset-email" class="form-input" placeholder="Ex : commandes@grossiste.cm" autocomplete="email" required>
           </div>
-          <button type="button" id="btn-g-reset" class="btn btn--primary btn--block" style="margin-top: 12px;">Envoyer le lien</button>
+          <button type="submit" id="btn-g-reset" class="btn btn--primary btn--block" style="margin-top: 12px;">Envoyer le lien</button>
+          <div class="pa-switch-link" style="margin-top: 14px;">
+            <button type="button" class="btn btn--ghost" data-g-view="login" style="font-size: 13px; color: var(--emerald-400);">← Retour à la connexion</button>
+          </div>
+        </form>
+
+        <!-- ─────────── NOUVEAU MOT DE PASSE (PASSWORD_RECOVERY) ─────────── -->
+        <form id="g-new-password-form" class="glass-card pa-card hidden" style="display:none;" novalidate>
+          <div class="pa-head">
+            <div class="pa-icon">🔒</div>
+            <h2 class="pa-title" style="color:#fbbf24;">Nouveau mot de passe</h2>
+            <p class="pa-subtitle">Définissez un nouveau mot de passe (8 car. min., majuscule, minuscule et chiffre).</p>
+          </div>
+          <div class="form-group">
+            <label class="pa-label" for="g-new-pwd-1">Nouveau mot de passe <span class="req">*</span></label>
+            <input type="password" id="g-new-pwd-1" class="form-input" placeholder="••••••••" autocomplete="new-password" required>
+          </div>
+          <div class="form-group">
+            <label class="pa-label" for="g-new-pwd-2">Confirmer le mot de passe <span class="req">*</span></label>
+            <input type="password" id="g-new-pwd-2" class="form-input" placeholder="••••••••" autocomplete="new-password" required>
+          </div>
+          <button type="submit" id="btn-g-save-new-pwd" class="btn btn--primary btn--block" style="margin-top: 12px;">Enregistrer le nouveau mot de passe</button>
           <div class="pa-switch-link" style="margin-top: 14px;">
             <button type="button" class="btn btn--ghost" data-g-view="login" style="font-size: 13px; color: var(--emerald-400);">← Retour à la connexion</button>
           </div>
@@ -308,7 +324,7 @@
       <!-- Header Grossiste -->
       <header class="grossiste-header">
         <div class="grossiste-header__left">
-          <a href="index.html" class="pg-home" title="Retour à l'accueil" onclick="try{sessionStorage.removeItem('pharmagarde_wholesaler_session');localStorage.removeItem('pharmagarde_wholesaler_session');}catch(e){}">
+          <a href="index.html" id="btn-g-home-header" class="pg-home" title="Retour à l'accueil" aria-label="Retour à l'accueil">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="15 18 9 12 15 6"/></svg>
           </a>
           <div class="pg-logo"><div class="cross"></div></div>
@@ -319,118 +335,115 @@
         </div>
 
         <div class="grossiste-header__center">
-          <span id="grossiste-header-name" class="grossiste-gold-title">UBIPHARM CAMEROUN SA</span>
-          <span id="grossiste-header-code" class="grossiste-code-pill">GR-UBI237</span>
+          <span id="grossiste-header-name" class="grossiste-gold-title">GROSSISTE B2B</span>
+          <span id="grossiste-header-code" class="grossiste-code-pill">GR-PRO</span>
         </div>
 
-        <div class="pharm-header__status-group">
-          <button type="button" id="g-status-open" class="header-status-btn status-open active" onclick="GrossisteApp.toggleStatus('open')">
+        <div class="pharm-header__status-group" role="group" aria-label="Statut logistique">
+          <button type="button" id="g-status-open" class="header-status-btn status-open active" data-g-action="toggle-status" data-status="open">
             <span class="dot-status dot-open"></span> <span>Livraisons Actives</span>
           </button>
-          <button type="button" id="g-status-urgent_service" class="header-status-btn status-guard" onclick="GrossisteApp.toggleStatus('urgent_service')">
+          <button type="button" id="g-status-urgent_service" class="header-status-btn status-guard" data-g-action="toggle-status" data-status="urgent_service">
             <span class="dot-status dot-guard"></span> <span>Urgences / Garde</span>
           </button>
-          <button type="button" id="g-status-closed" class="header-status-btn status-closed" onclick="GrossisteApp.toggleStatus('closed')">
+          <button type="button" id="g-status-closed" class="header-status-btn status-closed" data-g-action="toggle-status" data-status="closed">
             <span class="dot-status dot-closed"></span> <span>Fermé</span>
           </button>
         </div>
 
-        <div style="display:flex;align-items:center;gap:8px;">
-          <!-- Badge Abonnement Pro -->
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
           <div id="grossiste-sub-badge-slot" data-pg-sub-badge="true"></div>
-
-          <!-- Sélecteur de langue FR / EN -->
           <div class="lang-switch">
             <button type="button" class="lang-switch__btn active" data-lang="fr">FR</button>
             <button type="button" class="lang-switch__btn" data-lang="en">EN</button>
           </div>
-
-          <button type="button" class="btn btn--icon" id="btn-g-fullscreen" title="Plein écran">
+          <button type="button" class="btn btn--icon" id="btn-g-fullscreen" title="Plein écran" aria-label="Basculer en plein écran">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg>
           </button>
-          <button type="button" class="pg-icon-btn" title="Assistance Développeur (+237 694 929 909)" onclick="PGConnect && PGConnect.openSupport('Espace Grossiste')">
-            🛟
-          </button>
-          <button type="button" class="btn btn--icon" id="g-settings-open" title="Paramètres du Grossiste">
-            ⚙️
-          </button>
+          <button type="button" class="pg-icon-btn" data-g-action="open-support" title="Assistance Pharma-Garde" aria-label="Contacter l'assistance Pharma-Garde">🛟</button>
+          <button type="button" class="btn btn--icon" id="g-settings-open" title="Paramètres du Grossiste" aria-label="Ouvrir les paramètres du grossiste">⚙️</button>
         </div>
       </header>
 
-      <!-- Navigation Principale des 5 Pôles Grossiste -->
-      <nav class="grossiste-nav" aria-label="Pôles Grossiste B2B">
-        <button type="button" class="grossiste-tab active" id="gtab-catalog" onclick="GrossisteApp.switchTab('catalog')">
+      <!-- Navigation Principale des 6 Pôles Grossiste -->
+      <nav class="grossiste-nav" role="tablist" aria-label="Pôles Grossiste B2B">
+        <button type="button" class="grossiste-tab active" id="gtab-catalog" role="tab" aria-selected="true" aria-controls="gpanel-catalog" data-g-action="switch-tab" data-tab="catalog">
           <span class="grossiste-tab__icon">📦</span>
           <div>
             <div>Catalogue &amp; Stocks</div>
-            <div style="font-size:10.5px;opacity:0.75;font-weight:600;">Tarifs Cession &amp; CSV</div>
+            <div style="font-size:10.5px;opacity:0.8;font-weight:600;">Tarifs Cession &amp; CSV</div>
           </div>
-          <span class="grossiste-tab__badge" id="tab-badge-catalog">10</span>
+          <span class="grossiste-tab__badge" id="tab-badge-catalog">0</span>
         </button>
 
-        <button type="button" class="grossiste-tab" id="gtab-orders" onclick="GrossisteApp.switchTab('orders')">
+        <button type="button" class="grossiste-tab" id="gtab-orders" role="tab" aria-selected="false" aria-controls="gpanel-orders" data-g-action="switch-tab" data-tab="orders">
           <span class="grossiste-tab__icon">🛒</span>
           <div>
             <div>Commandes Officines</div>
-            <div style="font-size:10.5px;opacity:0.75;font-weight:600;">Traitement &amp; BL PDF</div>
+            <div style="font-size:10.5px;opacity:0.8;font-weight:600;">Traitement &amp; BL PDF</div>
           </div>
-          <span class="grossiste-tab__badge" id="tab-badge-orders">1</span>
+          <span class="grossiste-tab__badge" id="tab-badge-orders">0</span>
         </button>
 
-        <button type="button" class="grossiste-tab" id="gtab-campaigns" onclick="GrossisteApp.switchTab('campaigns')">
+        <button type="button" class="grossiste-tab" id="gtab-campaigns" role="tab" aria-selected="false" aria-controls="gpanel-campaigns" data-g-action="switch-tab" data-tab="campaigns">
           <span class="grossiste-tab__icon">📢</span>
           <div>
             <div>Arrivages &amp; Ruptures</div>
-            <div style="font-size:10.5px;opacity:0.75;font-weight:600;">Promos &amp; Alertes Officines</div>
+            <div style="font-size:10.5px;opacity:0.8;font-weight:600;">Promos &amp; Alertes</div>
           </div>
-          <span class="grossiste-tab__badge" id="tab-badge-campaigns">2</span>
+          <span class="grossiste-tab__badge" id="tab-badge-campaigns">0</span>
         </button>
 
-        <button type="button" class="grossiste-tab" id="gtab-network" onclick="GrossisteApp.switchTab('network')">
+        <button type="button" class="grossiste-tab" id="gtab-network" role="tab" aria-selected="false" aria-controls="gpanel-network" data-g-action="switch-tab" data-tab="network">
           <span class="grossiste-tab__icon">🤝</span>
           <div>
             <div>Réseau B2B &amp; Carte</div>
-            <div style="font-size:10.5px;opacity:0.75;font-weight:600;">Pharmacies &amp; Délégués</div>
+            <div style="font-size:10.5px;opacity:0.8;font-weight:600;">Officines &amp; Délégués</div>
           </div>
         </button>
 
-        <button type="button" class="grossiste-tab" id="gtab-stats" onclick="GrossisteApp.switchTab('stats')">
+        <button type="button" class="grossiste-tab" id="gtab-stats" role="tab" aria-selected="false" aria-controls="gpanel-stats" data-g-action="switch-tab" data-tab="stats">
           <span class="grossiste-tab__icon">📊</span>
           <div>
             <div>Stats Pro &amp; Rapports</div>
-            <div style="font-size:10.5px;opacity:0.75;font-weight:600;">Graphiques, PDF &amp; CSV</div>
+            <div style="font-size:10.5px;opacity:0.8;font-weight:600;">Graphiques, PDF &amp; CSV</div>
+          </div>
+        </button>
+
+        <button type="button" class="grossiste-tab" id="gtab-finance" role="tab" aria-selected="false" aria-controls="gpanel-finance" data-g-action="switch-tab" data-tab="finance">
+          <span class="grossiste-tab__icon">💳</span>
+          <div>
+            <div>Finance &amp; BL SHA-256</div>
+            <div style="font-size:10.5px;opacity:0.8;font-weight:600;">Pro-Forma, Encours</div>
           </div>
         </button>
       </nav>
 
       <!-- Contenu Principal -->
       <main class="grossiste-main">
+        <!-- Bannière de validation agrément DPML en attente -->
+        <div id="g-dpml-pending-banner" style="display:none;margin-bottom:14px;padding:12px 16px;border-radius:12px;background:rgba(245,158,11,0.12);border:1px solid rgba(245,158,11,0.4);color:#fde68a;font-size:13px;line-height:1.5;">
+          ⏳ <strong>Vérification agrément DPML / ONPC en cours :</strong> Vous pouvez déjà préparer votre catalogue B2B. Votre société apparaîtra dans l'annuaire des pharmacies et délégués dès validation administrative.
+        </div>
+
         <!-- Bannière de rappel d'échéance J-7 / J-3 / J-1 -->
         <div id="grossiste-reminder-banner"></div>
 
-        <!-- ════════════════════════════════════════════════════════
-             PÔLE 1 : CATALOGUE & STOCKS B2B
-             ════════════════════════════════════════════════════════ -->
-        <section id="gpanel-catalog">
+        <!-- PÔLE 1 : CATALOGUE & STOCKS B2B -->
+        <section id="gpanel-catalog" role="tabpanel" aria-labelledby="gtab-catalog">
           <div class="grossiste-pole-header">
             <div>
               <h2 class="grossiste-pole-title">📦 Catalogue des Références &amp; Tarifs de Cession B2B</h2>
               <p class="grossiste-pole-desc">
-                Gérez vos stocks en temps réel, vos prix de cession HT, vos offres promotionnelles (10+1, remises) et vos imports/exports CSV sécurisés.
+                Gérez vos stocks en temps réel sur Supabase, vos prix de cession HT, vos offres promotionnelles et vos imports/exports CSV sécurisés.
               </p>
             </div>
             <div style="display:flex;gap:8px;flex-wrap:wrap;">
-              <input type="file" id="g-catalog-csv-input" accept=".csv" style="display:none;" onchange="GrossisteCatalog.importCatalogCsv(this, GrossisteApp.getCurrentWholesaler())">
-              <button type="button" class="btn btn--secondary btn--sm" onclick="document.getElementById('g-catalog-csv-input').click()">
-                📂 Importer CSV Stock
-              </button>
-              <button type="button" class="btn btn--secondary btn--sm" onclick="GrossisteCatalog.exportCatalogCSV(GrossisteApp.getCurrentWholesaler())">
-                📥 Exporter CSV
-              </button>
-              <button type="button" class="btn btn--secondary btn--sm" onclick="GrossisteCatalog.exportCatalogPDF(GrossisteApp.getCurrentWholesaler())">
-                📄 Tarif PDF
-              </button>
-              <button type="button" class="btn btn--primary btn--sm" style="background:linear-gradient(135deg,#10b981,#059669);font-weight:800;" onclick="GrossisteCatalog.openEditModal(null)">
+              <input type="file" id="g-catalog-csv-input" accept=".csv" style="display:none;">
+              <button type="button" class="btn btn--secondary btn--sm" data-g-action="cat-import">📂 Importer CSV Stock</button>
+              <button type="button" class="btn btn--secondary btn--sm" data-g-action="cat-export-csv">📥 Exporter CSV</button>
+              <button type="button" class="btn btn--secondary btn--sm" data-g-action="cat-export-pdf">📄 Tarif PDF</button>
+              <button type="button" class="btn btn--primary btn--sm" style="background:linear-gradient(135deg,#10b981,#059669);font-weight:800;" data-g-action="cat-add">
                 + Ajouter une Référence
               </button>
             </div>
@@ -438,16 +451,16 @@
 
           <div class="grossiste-card">
             <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px;">
-              <input type="text" class="form-input" style="max-width:360px;" placeholder="🔍 Rechercher par nom, DCI, code CIP ou laboratoire..." oninput="GrossisteCatalog.setFilter('query', this.value)">
+              <input type="text" id="g-catalog-search" class="form-input" style="max-width:360px;" placeholder="🔍 Rechercher par nom, DCI, code CIP ou laboratoire..." aria-label="Rechercher dans le catalogue">
               <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
-                <select class="form-input form-select" style="width:auto;min-width:160px;" onchange="GrossisteCatalog.setFilter('stockStatus', this.value)">
+                <select id="g-catalog-status-filter" class="form-input form-select" style="width:auto;min-width:160px;" aria-label="Filtrer par statut de stock">
                   <option value="all">Tous les statuts</option>
                   <option value="in_stock">🟢 En stock uniquement</option>
                   <option value="low_stock">🟠 Stock faible / Seuil</option>
                   <option value="rupture">🔴 En rupture (0)</option>
                   <option value="promoted">🎁 En promotion B2B</option>
                 </select>
-                <span id="catalog-count-label" style="font-size:12px;color:#94a3b8;font-weight:700;"></span>
+                <span id="catalog-count-label" style="font-size:12px;color:#cbd5e1;font-weight:700;"></span>
               </div>
             </div>
 
@@ -470,101 +483,73 @@
           </div>
         </section>
 
-        <!-- ════════════════════════════════════════════════════════
-             PÔLE 2 : COMMANDES OFFICINES (B2B)
-             ════════════════════════════════════════════════════════ -->
-        <section id="gpanel-orders" style="display:none;">
+        <!-- PÔLE 2 : COMMANDES OFFICINES (B2B) -->
+        <section id="gpanel-orders" role="tabpanel" aria-labelledby="gtab-orders" style="display:none;">
           <div class="grossiste-pole-header">
             <div>
               <h2 class="grossiste-pole-title">🛒 Commandes de Réapprovisionnement des Officines</h2>
               <p class="grossiste-pole-desc">
-                Traitez les commandes B2B émises par les pharmacies partenaires, éditez les Bons de Livraison PDF et vérifiez l'identité &amp; la position GPS exacte de chaque officine.
+                Traitez les commandes B2B émises par les pharmacies partenaires, éditez les Bons de Livraison PDF et consultez la fiche GPS de chaque officine.
               </p>
             </div>
             <div style="display:flex;gap:8px;flex-wrap:wrap;" id="grossiste-order-filters">
-              <button type="button" class="time-pill-btn active" data-status="all" onclick="GrossisteOrders.setStatusFilter('all')">Toutes</button>
-              <button type="button" class="time-pill-btn" data-status="pending" onclick="GrossisteOrders.setStatusFilter('pending')">⏳ En attente</button>
-              <button type="button" class="time-pill-btn" data-status="confirmed" onclick="GrossisteOrders.setStatusFilter('confirmed')">📋 Confirmées</button>
-              <button type="button" class="time-pill-btn" data-status="shipped" onclick="GrossisteOrders.setStatusFilter('shipped')">🚚 En livraison</button>
-              <button type="button" class="time-pill-btn" data-status="delivered" onclick="GrossisteOrders.setStatusFilter('delivered')">✅ Livrées</button>
-            </div>
-          </div>
-
-          <!-- Barre d'Automatisation Intelligente B2B -->
-          <div class="grossiste-card" style="padding:12px 16px;margin-bottom:14px;border-color:rgba(16,185,129,0.35);background:linear-gradient(135deg,rgba(16,185,129,0.10),rgba(15,23,42,0.85));display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
-            <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
-              <span style="background:rgba(16,185,129,0.2);color:#34d399;padding:4px 10px;border-radius:999px;font-size:11px;font-weight:900;">🤖 AUTOMATISATION B2B</span>
-              <label style="display:flex;align-items:center;gap:8px;font-size:12.5px;color:#e2e8f0;font-weight:700;cursor:pointer;">
-                <input type="checkbox" id="g-auto-confirm-toggle" checked onchange="GrossisteOrders.toggleAutoConfirm(this.checked)" style="accent-color:#10b981;width:16px;height:16px;">
-                Validation automatique des commandes entrantes lorsque le stock catalogue est suffisant
-              </label>
-            </div>
-            <div style="display:flex;gap:8px;flex-wrap:wrap;">
-              <button type="button" class="btn btn--primary btn--sm" style="background:linear-gradient(135deg,#10b981,#059669);font-weight:800;" onclick="GrossisteOrders.autoConfirmAllPending()">
-                ⚡ Confirmer Toutes les Commandes en Attente (1-Clic)
-              </button>
-              <button type="button" class="btn btn--secondary btn--sm" onclick="GrossisteOrders.autoAdvanceConfirmedToShipped()">
-                🚚 Expédier Toutes les Commandes Confirmées
-              </button>
+              <button type="button" class="time-pill-btn active" data-status="all" data-g-action="ord-filter">Toutes</button>
+              <button type="button" class="time-pill-btn" data-status="pending" data-g-action="ord-filter">⏳ En attente</button>
+              <button type="button" class="time-pill-btn" data-status="confirmed" data-g-action="ord-filter">📋 Confirmées</button>
+              <button type="button" class="time-pill-btn" data-status="shipped" data-g-action="ord-filter">🚚 En livraison</button>
+              <button type="button" class="time-pill-btn" data-status="delivered" data-g-action="ord-filter">✅ Livrées</button>
             </div>
           </div>
 
           <div id="grossiste-orders-list"></div>
         </section>
 
-        <!-- ════════════════════════════════════════════════════════
-             PÔLE 3 : CAMPAGNES, ARRIVAGES & ALERTES RUPTURES
-             ════════════════════════════════════════════════════════ -->
-        <section id="gpanel-campaigns" style="display:none;">
+        <!-- PÔLE 3 : CAMPAGNES, ARRIVAGES & ALERTES RUPTURES -->
+        <section id="gpanel-campaigns" role="tabpanel" aria-labelledby="gtab-campaigns" style="display:none;">
           <div class="grossiste-pole-header">
             <div>
               <h2 class="grossiste-pole-title">📢 Diffusion d'Arrivages B2B &amp; Alertes Ruptures Officines</h2>
               <p class="grossiste-pole-desc">
-                Informez instantanément les Pharmacies et les Délégués Médicaux de vos nouveaux arrivages et répondez automatiquement aux ruptures critiques.
+                Publiez vos nouveaux arrivages pour les Pharmacies et Délégués Médicaux, et contactez directement les officines en rupture de stock.
               </p>
             </div>
             <div style="display:flex;gap:8px;flex-wrap:wrap;">
-              <button type="button" class="btn btn--secondary btn--sm" style="border-color:rgba(96,165,250,0.45);color:#60a5fa;font-weight:800;" onclick="GrossisteCampaigns.notifyDelegatesLowStock(GrossisteApp.getCurrentWholesaler())">
-                🤝 Alerter Délégués Médicaux (Stocks sous Seuil)
+              <button type="button" class="btn btn--secondary btn--sm" style="border-color:rgba(96,165,250,0.45);color:#93c5fd;font-weight:800;" data-g-action="camp-notify-low">
+                🤝 Alerter Délégués (Stocks sous Seuil)
               </button>
-              <button type="button" class="btn btn--secondary btn--sm" style="border-color:rgba(16,185,129,0.45);color:#34d399;font-weight:800;" onclick="GrossisteCampaigns.autoProposeAllRestocks(GrossisteApp.getCurrentWholesaler())">
-                ⚡ Répondre Auto à Toutes les Ruptures (1-Clic)
-              </button>
-              <button type="button" class="btn btn--primary btn--sm" style="background:linear-gradient(135deg,#fbbf24,#d97706);color:#0f172a;font-weight:900;border:none;" onclick="GrossisteCampaigns.openNewCampaignModal(GrossisteApp.getCurrentWholesaler())">
+              <button type="button" class="btn btn--primary btn--sm" style="background:linear-gradient(135deg,#fbbf24,#d97706);color:#0f172a;font-weight:900;border:none;" data-g-action="camp-new">
                 📢 Publier un Arrivage / Offre B2B
               </button>
             </div>
           </div>
 
-          <div style="display:grid;grid-template-columns:1.2fr 1fr;gap:18px;">
+          <div class="grossiste-split-grid">
             <div>
               <h3 style="font-size:14px;font-weight:800;color:#34d399;text-transform:uppercase;margin-bottom:10px;">
-                🎁 Mes Campagnes &amp; Arrivages Diffusés (Pharmacies &amp; Délégués)
+                🎁 Mes Campagnes &amp; Arrivages Diffusés
               </h3>
               <div id="grossiste-campaigns-list"></div>
             </div>
             <div>
               <h3 style="font-size:14px;font-weight:800;color:#f87171;text-transform:uppercase;margin-bottom:10px;">
-                🚨 Alertes Ruptures des Officines du Secteur
+                🚨 Alertes Ruptures des Officines
               </h3>
               <div id="grossiste-rupture-alerts-list"></div>
             </div>
           </div>
         </section>
 
-        <!-- ════════════════════════════════════════════════════════
-             PÔLE 4 : RÉSEAU B2B (CARTE PHARMACIES PAR RAYON & DÉLÉGUÉS)
-             ════════════════════════════════════════════════════════ -->
-        <section id="gpanel-network" style="display:none;">
+        <!-- PÔLE 4 : RÉSEAU B2B (CARTE PHARMACIES PAR RAYON & DÉLÉGUÉS) -->
+        <section id="gpanel-network" role="tabpanel" aria-labelledby="gtab-network" style="display:none;">
           <div class="grossiste-pole-header">
             <div>
-              <h2 class="grossiste-pole-title">🤝 Radar Géolocalisé des Pharmacies par Rayon &amp; Réseau Délégués</h2>
+              <h2 class="grossiste-pole-title">🤝 Radar Géolocalisé des Pharmacies Inscrites &amp; Réseau Délégués</h2>
               <p class="grossiste-pole-desc">
-                Géolocalisez les pharmacies dans un rayon précis (2 km à 50 km ou National), consultez leur identité certifiée ONPC et lancez l'itinéraire de livraison en 1 clic.
+                Visualisez les pharmacies inscrites sur Pharma-Garde par rayon géographique et les délégués médicaux vérifiés.
               </p>
             </div>
             <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
-              <button type="button" class="btn btn--secondary btn--sm" style="border-color:rgba(16,185,129,0.45);color:#34d399;font-weight:800;" onclick="GrossisteStats.centerOnMyGPS()">
+              <button type="button" class="btn btn--secondary btn--sm" style="border-color:rgba(16,185,129,0.45);color:#34d399;font-weight:800;" data-g-action="net-gps">
                 📡 Centrer sur ma Position GPS
               </button>
               <span id="grossiste-radius-summary-badge" style="background:rgba(251,191,36,0.16);border:1px solid rgba(251,191,36,0.4);color:#fbbf24;padding:5px 12px;border-radius:999px;font-size:12px;font-weight:800;">
@@ -573,157 +558,145 @@
             </div>
           </div>
 
-          <!-- Barre de Contrôle du Rayon Géographique & Filtres -->
           <div class="grossiste-card" style="padding:14px 16px;margin-bottom:16px;border-color:rgba(59,130,246,0.35);">
             <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
               <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-                <span style="font-size:12px;font-weight:900;color:#93c5fd;text-transform:uppercase;">📏 Rayon de Couverture :</span>
+                <span style="font-size:12px;font-weight:900;color:#93c5fd;text-transform:uppercase;">📏 Rayon :</span>
                 <div style="display:flex;gap:6px;flex-wrap:wrap;" id="grossiste-radius-pills">
-                  <button type="button" class="time-pill-btn" data-radius="2" onclick="GrossisteStats.setRadiusKm(2)">2 km</button>
-                  <button type="button" class="time-pill-btn" data-radius="5" onclick="GrossisteStats.setRadiusKm(5)">5 km</button>
-                  <button type="button" class="time-pill-btn" data-radius="10" onclick="GrossisteStats.setRadiusKm(10)">10 km</button>
-                  <button type="button" class="time-pill-btn active" data-radius="15" onclick="GrossisteStats.setRadiusKm(15)">15 km</button>
-                  <button type="button" class="time-pill-btn" data-radius="25" onclick="GrossisteStats.setRadiusKm(25)">25 km</button>
-                  <button type="button" class="time-pill-btn" data-radius="50" onclick="GrossisteStats.setRadiusKm(50)">50 km</button>
-                  <button type="button" class="time-pill-btn" data-radius="0" onclick="GrossisteStats.setRadiusKm(0)">🌍 National (Toutes)</button>
+                  <button type="button" class="time-pill-btn" data-radius="2" data-g-action="net-radius">2 km</button>
+                  <button type="button" class="time-pill-btn" data-radius="5" data-g-action="net-radius">5 km</button>
+                  <button type="button" class="time-pill-btn" data-radius="10" data-g-action="net-radius">10 km</button>
+                  <button type="button" class="time-pill-btn active" data-radius="15" data-g-action="net-radius">15 km</button>
+                  <button type="button" class="time-pill-btn" data-radius="25" data-g-action="net-radius">25 km</button>
+                  <button type="button" class="time-pill-btn" data-radius="50" data-g-action="net-radius">50 km</button>
+                  <button type="button" class="time-pill-btn" data-radius="0" data-g-action="net-radius">🌍 National</button>
                 </div>
               </div>
               <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-                <select id="grossiste-net-city-hub" class="form-input form-select" data-all-depts="1" style="width:auto;min-width:225px;padding:6px 10px;font-size:12px;" onchange="GrossisteStats.setHubCity(this.value)">
+                <select id="grossiste-net-city-hub" class="form-input form-select" data-all-depts="1" aria-label="Sélectionner la ville centre" style="width:auto;min-width:200px;padding:6px 10px;font-size:12px;">
                   <option value="auto">📍 Hub : Siège / GPS Actuel</option>
-                  <optgroup label="Région : Littoral (4 départements)">
-                    <option value="Douala">📍 Hub : Douala — Dép. Wouri</option>
-                    <option value="Édéa">📍 Hub : Édéa — Dép. Sanaga-Maritime</option>
-                    <option value="Nkongsamba">📍 Hub : Nkongsamba — Dép. Moungo</option>
-                    <option value="Yabassi">📍 Hub : Yabassi — Dép. Nkam</option>
+                  <optgroup label="Région : Littoral">
+                    <option value="Douala">📍 Douala — Wouri</option>
+                    <option value="Édéa">📍 Édéa — Sanaga-Maritime</option>
+                    <option value="Nkongsamba">📍 Nkongsamba — Moungo</option>
+                    <option value="Yabassi">📍 Yabassi — Nkam</option>
                   </optgroup>
-                  <optgroup label="Région : Centre (10 départements)">
-                    <option value="Yaoundé">📍 Hub : Yaoundé — Dép. Mfoundi</option>
-                    <option value="Akonolinga">📍 Hub : Akonolinga — Dép. Nyong-et-Mfoumou</option>
-                    <option value="Bafia">📍 Hub : Bafia — Dép. Mbam-et-Inoubou</option>
-                    <option value="Éséka">📍 Hub : Éséka — Dép. Nyong-et-Kéllé</option>
-                    <option value="Mbalmayo">📍 Hub : Mbalmayo — Dép. Nyong-et-So'o</option>
-                    <option value="Mfou">📍 Hub : Mfou — Dép. Méfou-et-Afamba</option>
-                    <option value="Monatélé">📍 Hub : Monatélé — Dép. Lékié</option>
-                    <option value="Nanga-Eboko">📍 Hub : Nanga-Eboko — Dép. Haute-Sanaga</option>
-                    <option value="Ngoumou">📍 Hub : Ngoumou — Dép. Méfou-et-Akono</option>
-                    <option value="Ntui">📍 Hub : Ntui — Dép. Mbam-et-Kim</option>
+                  <optgroup label="Région : Centre">
+                    <option value="Yaoundé">📍 Yaoundé — Mfoundi</option>
+                    <option value="Akonolinga">📍 Akonolinga</option>
+                    <option value="Bafia">📍 Bafia</option>
+                    <option value="Éséka">📍 Éséka</option>
+                    <option value="Mbalmayo">📍 Mbalmayo</option>
+                    <option value="Mfou">📍 Mfou</option>
+                    <option value="Monatélé">📍 Monatélé</option>
+                    <option value="Nanga-Eboko">📍 Nanga-Eboko</option>
+                    <option value="Ngoumou">📍 Ngoumou</option>
+                    <option value="Ntui">📍 Ntui</option>
                   </optgroup>
-                  <optgroup label="Région : Ouest (8 départements)">
-                    <option value="Bafoussam">📍 Hub : Bafoussam — Dép. Mifi</option>
-                    <option value="Bafang">📍 Hub : Bafang — Dép. Haut-Nkam</option>
-                    <option value="Baham">📍 Hub : Baham — Dép. Hauts-Plateaux</option>
-                    <option value="Bandjoun">📍 Hub : Bandjoun — Dép. Koung-Khi</option>
-                    <option value="Bangangté">📍 Hub : Bangangté — Dép. Ndé</option>
-                    <option value="Dschang">📍 Hub : Dschang — Dép. Menoua</option>
-                    <option value="Foumban">📍 Hub : Foumban — Dép. Noun</option>
-                    <option value="Mbouda">📍 Hub : Mbouda — Dép. Bamboutos</option>
+                  <optgroup label="Région : Ouest">
+                    <option value="Bafoussam">📍 Bafoussam — Mifi</option>
+                    <option value="Bafang">📍 Bafang</option>
+                    <option value="Baham">📍 Baham</option>
+                    <option value="Bandjoun">📍 Bandjoun</option>
+                    <option value="Bangangté">📍 Bangangté</option>
+                    <option value="Dschang">📍 Dschang</option>
+                    <option value="Foumban">📍 Foumban</option>
+                    <option value="Mbouda">📍 Mbouda</option>
                   </optgroup>
-                  <optgroup label="Région : Nord (4 départements)">
-                    <option value="Garoua">📍 Hub : Garoua — Dép. Bénoué</option>
-                    <option value="Guider">📍 Hub : Guider — Dép. Mayo-Louti</option>
-                    <option value="Poli">📍 Hub : Poli — Dép. Faro</option>
-                    <option value="Tcholliré">📍 Hub : Tcholliré — Dép. Mayo-Rey</option>
+                  <optgroup label="Région : Nord &amp; Extrême-Nord">
+                    <option value="Garoua">📍 Garoua</option>
+                    <option value="Guider">📍 Guider</option>
+                    <option value="Poli">📍 Poli</option>
+                    <option value="Tcholliré">📍 Tcholliré</option>
+                    <option value="Maroua">📍 Maroua</option>
+                    <option value="Kaélé">📍 Kaélé</option>
+                    <option value="Kousséri">📍 Kousséri</option>
+                    <option value="Mokolo">📍 Mokolo</option>
+                    <option value="Mora">📍 Mora</option>
+                    <option value="Yagoua">📍 Yagoua</option>
                   </optgroup>
-                  <optgroup label="Région : Extrême-Nord (6 départements)">
-                    <option value="Maroua">📍 Hub : Maroua — Dép. Diamaré</option>
-                    <option value="Kaélé">📍 Hub : Kaélé — Dép. Mayo-Kani</option>
-                    <option value="Kousséri">📍 Hub : Kousséri — Dép. Logone-et-Chari</option>
-                    <option value="Mokolo">📍 Hub : Mokolo — Dép. Mayo-Tsanaga</option>
-                    <option value="Mora">📍 Hub : Mora — Dép. Mayo-Sava</option>
-                    <option value="Yagoua">📍 Hub : Yagoua — Dép. Mayo-Danay</option>
+                  <optgroup label="Région : Adamaoua">
+                    <option value="Ngaoundéré">📍 Ngaoundéré</option>
+                    <option value="Banyo">📍 Banyo</option>
+                    <option value="Meiganga">📍 Meiganga</option>
+                    <option value="Tibati">📍 Tibati</option>
+                    <option value="Tignère">📍 Tignère</option>
                   </optgroup>
-                  <optgroup label="Région : Adamaoua (5 départements)">
-                    <option value="Ngaoundéré">📍 Hub : Ngaoundéré — Dép. Vina</option>
-                    <option value="Banyo">📍 Hub : Banyo — Dép. Mayo-Banyo</option>
-                    <option value="Meiganga">📍 Hub : Meiganga — Dép. Mbéré</option>
-                    <option value="Tibati">📍 Hub : Tibati — Dép. Djérem</option>
-                    <option value="Tignère">📍 Hub : Tignère — Dép. Faro-et-Déo</option>
+                  <optgroup label="Région : Nord-Ouest &amp; Sud-Ouest">
+                    <option value="Bamenda">📍 Bamenda</option>
+                    <option value="Fundong">📍 Fundong</option>
+                    <option value="Kumbo">📍 Kumbo</option>
+                    <option value="Mbengwi">📍 Mbengwi</option>
+                    <option value="Ndop">📍 Ndop</option>
+                    <option value="Nkambé">📍 Nkambé</option>
+                    <option value="Wum">📍 Wum</option>
+                    <option value="Limbé">📍 Limbé</option>
+                    <option value="Buéa">📍 Buéa</option>
+                    <option value="Bangem">📍 Bangem</option>
+                    <option value="Kumba">📍 Kumba</option>
+                    <option value="Mamfé">📍 Mamfé</option>
+                    <option value="Menji">📍 Menji</option>
+                    <option value="Mundemba">📍 Mundemba</option>
                   </optgroup>
-                  <optgroup label="Région : Nord-Ouest (7 départements)">
-                    <option value="Bamenda">📍 Hub : Bamenda — Dép. Mezam</option>
-                    <option value="Fundong">📍 Hub : Fundong — Dép. Boyo</option>
-                    <option value="Kumbo">📍 Hub : Kumbo — Dép. Bui</option>
-                    <option value="Mbengwi">📍 Hub : Mbengwi — Dép. Momo</option>
-                    <option value="Ndop">📍 Hub : Ndop — Dép. Ngoketunjia</option>
-                    <option value="Nkambé">📍 Hub : Nkambé — Dép. Donga-Mantung</option>
-                    <option value="Wum">📍 Hub : Wum — Dép. Menchum</option>
-                  </optgroup>
-                  <optgroup label="Région : Sud-Ouest (6 départements)">
-                    <option value="Limbé">📍 Hub : Limbé — Dép. Fako</option>
-                    <option value="Buéa">📍 Hub : Buéa — Dép. Fako (Chef-lieu Région)</option>
-                    <option value="Bangem">📍 Hub : Bangem — Dép. Koupé-Manengouba</option>
-                    <option value="Kumba">📍 Hub : Kumba — Dép. Meme</option>
-                    <option value="Mamfé">📍 Hub : Mamfé — Dép. Manyu</option>
-                    <option value="Menji">📍 Hub : Menji — Dép. Lebialem</option>
-                    <option value="Mundemba">📍 Hub : Mundemba — Dép. Ndian</option>
-                  </optgroup>
-                  <optgroup label="Région : Sud (4 départements)">
-                    <option value="Ebolowa">📍 Hub : Ebolowa — Dép. Mvila</option>
-                    <option value="Ambam">📍 Hub : Ambam — Dép. Vallée-du-Ntem</option>
-                    <option value="Kribi">📍 Hub : Kribi — Dép. Océan</option>
-                    <option value="Sangmélima">📍 Hub : Sangmélima — Dép. Dja-et-Lobo</option>
-                  </optgroup>
-                  <optgroup label="Région : Est (4 départements)">
-                    <option value="Bertoua">📍 Hub : Bertoua — Dép. Lom-et-Djérem</option>
-                    <option value="Abong-Mbang">📍 Hub : Abong-Mbang — Dép. Haut-Nyong</option>
-                    <option value="Batouri">📍 Hub : Batouri — Dép. Kadey</option>
-                    <option value="Yokadouma">📍 Hub : Yokadouma — Dép. Boumba-et-Ngoko</option>
+                  <optgroup label="Région : Sud &amp; Est">
+                    <option value="Ebolowa">📍 Ebolowa</option>
+                    <option value="Ambam">📍 Ambam</option>
+                    <option value="Kribi">📍 Kribi</option>
+                    <option value="Sangmélima">📍 Sangmélima</option>
+                    <option value="Bertoua">📍 Bertoua</option>
+                    <option value="Abong-Mbang">📍 Abong-Mbang</option>
+                    <option value="Batouri">📍 Batouri</option>
+                    <option value="Yokadouma">📍 Yokadouma</option>
                   </optgroup>
                 </select>
-                <select id="grossiste-net-status-filter" class="form-input form-select" style="width:auto;min-width:145px;padding:6px 10px;font-size:12px;" onchange="GrossisteStats.setStatusFilter(this.value)">
+                <select id="grossiste-net-status-filter" class="form-input form-select" aria-label="Filtrer par statut officine" style="width:auto;min-width:140px;padding:6px 10px;font-size:12px;">
                   <option value="all">🏥 Tous statuts</option>
                   <option value="open">🟢 Ouvertes</option>
                   <option value="guard">🌙 De Garde</option>
                 </select>
-                <input type="text" id="grossiste-net-search" class="form-input" style="max-width:210px;padding:6px 10px;font-size:12px;" placeholder="🔍 Nom, quartier, titulaire..." oninput="GrossisteStats.setSearchQuery(this.value)">
+                <input type="text" id="grossiste-net-search" class="form-input" style="max-width:200px;padding:6px 10px;font-size:12px;" placeholder="🔍 Nom, quartier..." aria-label="Rechercher une pharmacie">
               </div>
             </div>
           </div>
 
-          <div style="display:grid;grid-template-columns:1.3fr 1fr;gap:16px;">
+          <div class="grossiste-network-grid">
             <div class="grossiste-card">
               <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;flex-wrap:wrap;gap:8px;">
-                <h4 style="font-size:14px;font-weight:800;color:#34d399;margin:0;">🗺️ Carte Logistique Interactive &amp; Cercle de Rayon</h4>
+                <h3 style="font-size:14px;font-weight:800;color:#34d399;margin:0;">🗺️ Carte Logistique Interactive</h3>
                 <span id="grossiste-map-counter" style="font-size:11.5px;color:#cbd5e1;font-weight:700;"></span>
               </div>
               <div id="grossiste-network-map"></div>
             </div>
             <div style="display:flex;flex-direction:column;gap:16px;">
               <div class="grossiste-card" style="margin-bottom:0;max-height:340px;overflow-y:auto;">
-                <h4 style="font-size:14px;font-weight:800;color:#34d399;margin:0 0 8px;">🏥 Pharmacies dans le Rayon Sélectionné</h4>
+                <h3 style="font-size:14px;font-weight:800;color:#34d399;margin:0 0 8px;">🏥 Pharmacies dans le Rayon</h3>
                 <div id="grossiste-partner-pharmacies-list"></div>
               </div>
               <div class="grossiste-card" style="margin-bottom:0;max-height:280px;overflow-y:auto;">
-                <h4 style="font-size:14px;font-weight:800;color:#fbbf24;margin:0 0 8px;">💼 Délégués Médicaux &amp; Laboratoires Partenaires</h4>
+                <h3 style="font-size:14px;font-weight:800;color:#fbbf24;margin:0 0 8px;">💼 Délégués Médicaux Vérifiés</h3>
                 <div id="grossiste-partner-delegates-list"></div>
               </div>
             </div>
           </div>
         </section>
 
-        <!-- ════════════════════════════════════════════════════════
-             PÔLE 5 : STATISTIQUES PRO & RAPPORTS PDF / CSV
-             ════════════════════════════════════════════════════════ -->
-        <section id="gpanel-stats" style="display:none;">
+        <!-- PÔLE 5 : STATISTIQUES PRO & RAPPORTS PDF / CSV -->
+        <section id="gpanel-stats" role="tabpanel" aria-labelledby="gtab-stats" style="display:none;">
           <div class="grossiste-pole-header">
             <div>
-              <h2 class="grossiste-pole-title">📊 Pilotage B2B, Indicateurs de Performance &amp; Rapports Certifiés</h2>
+              <h2 class="grossiste-pole-title">📊 Pilotage B2B, Indicateurs Réels &amp; Rapports Certifiés</h2>
               <p class="grossiste-pole-desc">
-                Analysez votre chiffre d'affaires B2B, votre taux de service officine et téléchargez vos rapports PDF et CSV.
+                Analysez votre chiffre d'affaires B2B réel, votre taux de service officine et téléchargez vos rapports PDF et CSV.
               </p>
             </div>
             <div style="display:flex;gap:8px;flex-wrap:wrap;">
-              <button type="button" class="btn btn--secondary btn--sm" onclick="GrossisteStats.exportOrdersCSV(GrossisteApp.getCurrentWholesaler())">
-                📥 Exporter Commandes (.CSV)
-              </button>
-              <button type="button" class="btn btn--primary btn--sm" style="background:linear-gradient(135deg,#10b981,#059669);font-weight:800;" onclick="GrossisteStats.exportFullReportPDF(GrossisteApp.getCurrentWholesaler())">
+              <button type="button" class="btn btn--secondary btn--sm" data-g-action="stats-export-csv">📥 Exporter Commandes (.CSV)</button>
+              <button type="button" class="btn btn--primary btn--sm" style="background:linear-gradient(135deg,#10b981,#059669);font-weight:800;" data-g-action="stats-export-pdf">
                 📄 Générer Rapport Complet (.PDF)
               </button>
             </div>
           </div>
 
-          <!-- 4 KPI Cards -->
           <div class="grossiste-kpi-grid">
             <div class="grossiste-kpi-card">
               <div class="grossiste-kpi-val" style="color:#34d399;" id="gkpi-revenue">0 F</div>
@@ -734,7 +707,7 @@
               <div class="grossiste-kpi-lbl">Commandes Officines</div>
             </div>
             <div class="grossiste-kpi-card">
-              <div class="grossiste-kpi-val" style="color:#60a5fa;" id="gkpi-service-rate">96%</div>
+              <div class="grossiste-kpi-val" style="color:#60a5fa;" id="gkpi-service-rate">—</div>
               <div class="grossiste-kpi-lbl">Taux de Service Livraison</div>
             </div>
             <div class="grossiste-kpi-card">
@@ -743,16 +716,15 @@
             </div>
           </div>
 
-          <!-- Graphiques Chart.js -->
           <div class="grossiste-charts-grid">
             <div class="grossiste-card">
-              <h4 style="font-size:14px;font-weight:800;color:#34d399;margin:0 0 12px;">📈 Évolution Hebdomadaire du CA B2B &amp; Volume Commandes</h4>
+              <h3 style="font-size:14px;font-weight:800;color:#34d399;margin:0 0 12px;">📈 Évolution 7 jours du CA B2B &amp; Commandes</h3>
               <div class="grossiste-chart-box">
                 <canvas id="grossiste-chart-revenue"></canvas>
               </div>
             </div>
             <div class="grossiste-card">
-              <h4 style="font-size:14px;font-weight:800;color:#fbbf24;margin:0 0 12px;">🎯 Répartition des Commandes par Statut</h4>
+              <h3 style="font-size:14px;font-weight:800;color:#fbbf24;margin:0 0 12px;">🎯 Répartition des Commandes par Statut</h3>
               <div class="grossiste-chart-box">
                 <canvas id="grossiste-chart-status"></canvas>
               </div>
@@ -760,12 +732,15 @@
           </div>
 
           <div class="grossiste-card">
-            <h4 style="font-size:14px;font-weight:800;color:#60a5fa;margin:0 0 12px;">🏆 Top Références les Plus Commandées par les Officines</h4>
+            <h3 style="font-size:14px;font-weight:800;color:#60a5fa;margin:0 0 12px;">🏆 Top Références les Plus Commandées</h3>
             <div class="grossiste-chart-box" style="height:240px;">
               <canvas id="grossiste-chart-top-products"></canvas>
             </div>
           </div>
         </section>
+
+        <!-- PÔLE 6 : FINANCE, PRO-FORMA, ENCOURS CRÉDIT & BL SHA-256 -->
+        <section id="gpanel-finance" role="tabpanel" aria-labelledby="gtab-finance" style="display:none;"></section>
 
       </main>
     </div>
@@ -773,21 +748,21 @@
     <!-- ════════════════════ MODALES GROSSISTE B2B ════════════════════ -->
 
     <!-- 1. Modale Ajout / Édition Référence Catalogue -->
-    <div id="grossiste-product-modal" class="modal-overlay">
+    <div id="grossiste-product-modal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="gprod-modal-title">
       <div class="modal-content" style="max-width:520px;">
         <div class="modal-header">
-          <h3 id="gprod-modal-title" style="color:#fbbf24;font-weight:800;">➕ Nouvelle Référence Catalogue B2B</h3>
-          <button type="button" class="btn btn--icon" onclick="document.getElementById('grossiste-product-modal').classList.remove('active')">✕</button>
+          <h3 id="gprod-modal-title" style="color:#fbbf24;font-weight:800;margin:0;">➕ Nouvelle Référence Catalogue B2B</h3>
+          <button type="button" class="btn btn--icon" data-g-action="close-modal" data-target="grossiste-product-modal" aria-label="Fermer">✕</button>
         </div>
         <div class="modal-body">
           <input type="hidden" id="gprod-id">
           <div class="pa-grid-2">
             <div class="form-group">
-              <label class="form-label">Code CIP / SKU</label>
+              <label class="form-label" for="gprod-code">Code CIP / SKU</label>
               <input type="text" id="gprod-code" class="form-input" placeholder="CIP-34009301">
             </div>
             <div class="form-group">
-              <label class="form-label">Classe Thérapeutique</label>
+              <label class="form-label" for="gprod-cat">Classe Thérapeutique</label>
               <select id="gprod-cat" class="form-input form-select">
                 <option value="Antibiotique">Antibiotique</option>
                 <option value="Antipaludéen">Antipaludéen</option>
@@ -801,48 +776,48 @@
             </div>
           </div>
           <div class="form-group">
-            <label class="form-label">Nom commercial &amp; Dosage *</label>
+            <label class="form-label" for="gprod-name">Nom commercial &amp; Dosage *</label>
             <input type="text" id="gprod-name" class="form-input" placeholder="Ex : Augmentin 1g Adultes (Boîte de 8)">
           </div>
           <div class="pa-grid-2">
             <div class="form-group">
-              <label class="form-label">DCI (Molécule)</label>
+              <label class="form-label" for="gprod-dci">DCI (Molécule)</label>
               <input type="text" id="gprod-dci" class="form-input" placeholder="Ex : Amoxicilline / Ac. Clavulanique">
             </div>
             <div class="form-group">
-              <label class="form-label">Laboratoire Fabricant</label>
+              <label class="form-label" for="gprod-lab">Laboratoire Fabricant</label>
               <input type="text" id="gprod-lab" class="form-input" placeholder="Ex : GSK, Sanofi, Novartis...">
             </div>
           </div>
           <div class="pa-grid-2">
             <div class="form-group">
-              <label class="form-label" style="color:#34d399;">Prix Cession Grossiste HT (FCFA) *</label>
-              <input type="number" id="gprod-wprice" class="form-input" placeholder="Ex : 4950">
+              <label class="form-label" for="gprod-wprice" style="color:#34d399;">Prix Cession Grossiste HT (FCFA) *</label>
+              <input type="number" id="gprod-wprice" class="form-input" min="1" placeholder="Ex : 4950">
             </div>
             <div class="form-group">
-              <label class="form-label">Prix Public Officine (FCFA)</label>
-              <input type="number" id="gprod-pprice" class="form-input" placeholder="Ex : 6500">
+              <label class="form-label" for="gprod-pprice">Prix Public Officine (FCFA)</label>
+              <input type="number" id="gprod-pprice" class="form-input" min="0" placeholder="Ex : 6500">
             </div>
           </div>
-          <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;">
+          <div class="grossiste-grid-3">
             <div class="form-group">
-              <label class="form-label">Stock Disponible</label>
-              <input type="number" id="gprod-stock" class="form-input" value="100">
+              <label class="form-label" for="gprod-stock">Stock Disponible</label>
+              <input type="number" id="gprod-stock" class="form-input" value="100" min="0">
             </div>
             <div class="form-group">
-              <label class="form-label">Seuil Alerte</label>
-              <input type="number" id="gprod-threshold" class="form-input" value="30">
+              <label class="form-label" for="gprod-threshold">Seuil Alerte</label>
+              <input type="number" id="gprod-threshold" class="form-input" value="30" min="0">
             </div>
             <div class="form-group">
-              <label class="form-label">Qté Min. Cmd</label>
-              <input type="number" id="gprod-minqty" class="form-input" value="5">
+              <label class="form-label" for="gprod-minqty">Qté Min. Cmd</label>
+              <input type="number" id="gprod-minqty" class="form-input" value="5" min="1">
             </div>
           </div>
           <div class="form-group">
-            <label class="form-label" style="color:#fbbf24;">Offre Promotionnelle / Gratuités (optionnel)</label>
+            <label class="form-label" for="gprod-promo" style="color:#fbbf24;">Offre Promotionnelle / Gratuités (optionnel)</label>
             <input type="text" id="gprod-promo" class="form-input" placeholder="Ex : 10+1 gratuit ou -12% dès 20 boîtes">
           </div>
-          <button type="button" class="btn btn--primary btn--block" style="margin-top:12px;" onclick="GrossisteCatalog.saveFromModal(GrossisteApp.getCurrentWholesaler())">
+          <button type="button" class="btn btn--primary btn--block" style="margin-top:12px;" data-g-action="cat-save-modal">
             💾 Enregistrer la Référence
           </button>
         </div>
@@ -850,30 +825,30 @@
     </div>
 
     <!-- 2. Modale Nouvelle Campagne / Arrivage B2B -->
-    <div id="grossiste-campaign-modal" class="modal-overlay">
+    <div id="grossiste-campaign-modal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="gcamp-modal-title">
       <div class="modal-content" style="max-width:480px;">
         <div class="modal-header">
-          <h3 style="color:#fbbf24;font-weight:800;">📢 Diffuser un Arrivage ou Offre B2B</h3>
-          <button type="button" class="btn btn--icon" onclick="document.getElementById('grossiste-campaign-modal').classList.remove('active')">✕</button>
+          <h3 id="gcamp-modal-title" style="color:#fbbf24;font-weight:800;margin:0;">📢 Diffuser un Arrivage ou Offre B2B</h3>
+          <button type="button" class="btn btn--icon" data-g-action="close-modal" data-target="grossiste-campaign-modal" aria-label="Fermer">✕</button>
         </div>
         <div class="modal-body">
           <div class="form-group">
-            <label class="form-label">Titre de l'annonce *</label>
-            <input type="text" id="gcamp-title" class="form-input" placeholder="Ex : Nouvel Arrivage Antibiotiques & Insulines">
+            <label class="form-label" for="gcamp-title">Titre de l'annonce *</label>
+            <input type="text" id="gcamp-title" class="form-input" placeholder="Ex : Nouvel Arrivage Antibiotiques">
           </div>
           <div class="pa-grid-2">
             <div class="form-group">
-              <label class="form-label">Produit(s) vedette(s) *</label>
+              <label class="form-label" for="gcamp-product">Produit(s) vedette(s) *</label>
               <input type="text" id="gcamp-product" class="form-input" placeholder="Ex : Augmentin 1g">
             </div>
             <div class="form-group">
-              <label class="form-label">Laboratoire</label>
+              <label class="form-label" for="gcamp-lab">Laboratoire</label>
               <input type="text" id="gcamp-lab" class="form-input" placeholder="Ex : GSK">
             </div>
           </div>
           <div class="pa-grid-2">
             <div class="form-group">
-              <label class="form-label">Type d'offre</label>
+              <label class="form-label" for="gcamp-type">Type d'offre</label>
               <select id="gcamp-type" class="form-input form-select">
                 <option value="arrivage">🚢 Nouvel Arrivage</option>
                 <option value="gratuites">🎁 Unités Gratuites (ex: 10+2)</option>
@@ -882,7 +857,7 @@
               </select>
             </div>
             <div class="form-group">
-              <label class="form-label">Destinataires</label>
+              <label class="form-label" for="gcamp-audience">Destinataires</label>
               <select id="gcamp-audience" class="form-input form-select">
                 <option value="both">🏥 Pharmacies &amp; 💼 Délégués</option>
                 <option value="pharmacies">🏥 Pharmacies uniquement</option>
@@ -892,91 +867,98 @@
           </div>
           <div class="pa-grid-2">
             <div class="form-group">
-              <label class="form-label">Prix Cession Unitaire HT (FCFA)</label>
-              <input type="number" id="gcamp-price" class="form-input" placeholder="Ex : 4950">
+              <label class="form-label" for="gcamp-price">Prix Cession Unitaire HT (FCFA)</label>
+              <input type="number" id="gcamp-price" class="form-input" min="0" placeholder="Ex : 4950">
             </div>
             <div class="form-group">
-              <label class="form-label">Quantité minimale</label>
-              <input type="number" id="gcamp-minqty" class="form-input" value="10">
+              <label class="form-label" for="gcamp-minqty">Quantité minimale</label>
+              <input type="number" id="gcamp-minqty" class="form-input" value="10" min="1">
             </div>
           </div>
           <div class="form-group">
-            <label class="form-label">Détails &amp; Conditions de livraison</label>
+            <label class="form-label" for="gcamp-details">Détails &amp; Conditions de livraison</label>
             <textarea id="gcamp-details" class="form-input" rows="3" placeholder="Ex : 10 achetés = +2 gratuits, livraison en 4h sur Douala et Yaoundé."></textarea>
           </div>
-          <button type="button" class="btn btn--primary btn--block" style="margin-top:12px;" onclick="GrossisteCampaigns.saveCampaignFromModal(GrossisteApp.getCurrentWholesaler())">
+          <button type="button" class="btn btn--primary btn--block" style="margin-top:12px;" data-g-action="camp-save-modal">
             🚀 Diffuser maintenant
           </button>
         </div>
       </div>
     </div>
 
+    <!-- 3. Modale CGU B2B & Agrément DPML -->
+    <div id="g-legal-modal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="g-legal-title">
+      <div class="modal-content" style="max-width:560px;">
+        <div class="modal-header">
+          <h3 id="g-legal-title" style="color:var(--emerald-400);font-weight:800;margin:0;">🛡️ CGU B2B &amp; Conformité DPML / ONPC</h3>
+          <button type="button" class="btn btn--icon" data-g-action="close-modal" data-target="g-legal-modal" aria-label="Fermer">✕</button>
+        </div>
+        <div class="modal-body" style="font-size:13px;color:#e2e8f0;line-height:1.65;max-height:68vh;overflow-y:auto;">
+          <p><strong>1. Agrément Réglementaire :</strong> L'accès à l'Espace Grossiste-Répartiteur Pharma-Garde est réservé aux établissements pharmaceutiques disposant d'un agrément DPML / MINSANTE valide et placés sous la responsabilité d'un Pharmacien Responsable inscrit à l'ONPC.</p>
+          <p><strong>2. Confidentialité des Données Commerciales :</strong> Votre email professionnel, votre N° RCCM, vos encours crédits officines et vos commandes B2B sont protégés par isolation RLS côté serveur. Seules les informations commerciales publiques nécessaires aux officines sont exposées après validation.</p>
+          <p><strong>3. Fiabilité des Tarifs &amp; Stocks :</strong> Les prix de cession HT, quantités disponibles et délais de livraison publiés engagent l'établissement grossiste vis-à-vis des pharmacies clientes.</p>
+        </div>
+      </div>
+    </div>
+
     <!-- Panneau Latéral Paramètres Grossiste -->
-    <div id="g-settings-panel" style="display:none;position:fixed;top:0;right:0;bottom:0;width:100%;max-width:400px;background:var(--bg-card);border-left:1px solid var(--border-default);z-index:2000;box-shadow:-8px 0 40px rgba(0,0,0,0.45);overflow-y:auto;padding:24px;">
+    <aside id="g-settings-panel" role="dialog" aria-modal="true" aria-labelledby="g-settings-title" style="display:none;position:fixed;top:0;right:0;bottom:0;width:100%;max-width:400px;background:var(--bg-card);border-left:1px solid var(--border-default);z-index:2000;box-shadow:-8px 0 40px rgba(0,0,0,0.45);overflow-y:auto;padding:24px;">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:20px;">
-        <h3 style="font-size:18px;font-weight:800;color:#fbbf24;">⚙️ Paramètres Grossiste</h3>
-        <button type="button" class="btn btn--icon" id="g-settings-close">✕</button>
+        <h3 id="g-settings-title" style="font-size:18px;font-weight:800;color:#fbbf24;margin:0;">⚙️ Paramètres Grossiste</h3>
+        <button type="button" class="btn btn--icon" id="g-settings-close" aria-label="Fermer les paramètres">✕</button>
       </div>
       <div class="form-group">
-        <label class="form-label">Raison Sociale</label>
+        <label class="form-label" for="g-set-company">Raison Sociale</label>
         <input type="text" id="g-set-company" class="form-input">
       </div>
       <div class="form-group">
-        <label class="form-label">Pharmacien Responsable</label>
+        <label class="form-label" for="g-set-manager">Pharmacien Responsable</label>
         <input type="text" id="g-set-manager" class="form-input">
       </div>
       <div class="form-group">
-        <label class="form-label">Téléphone Commandes</label>
-        <input type="text" id="g-set-phone" class="form-input">
+        <label class="form-label" for="g-set-phone">Téléphone Commandes</label>
+        <input type="tel" id="g-set-phone" class="form-input">
       </div>
       <div class="form-group">
-        <label class="form-label">Minimum de Commande Franco (FCFA)</label>
-        <input type="number" id="g-set-minorder" class="form-input">
+        <label class="form-label" for="g-set-minorder">Minimum de Commande Franco (FCFA)</label>
+        <input type="number" id="g-set-minorder" class="form-input" min="0">
       </div>
       <button type="button" id="g-settings-save" class="btn btn--primary btn--block" style="margin-top:12px;">💾 Enregistrer</button>
       <hr style="border-color:var(--border-default);margin:20px 0;">
-      <button type="button" class="btn btn--secondary btn--block" style="margin-bottom:10px;" onclick="PGSubscription && PGSubscription.openPaywallModal(GrossisteApp.getCurrentWholesaler(), 'wholesaler')">
+      <button type="button" class="btn btn--secondary btn--block" style="margin-bottom:10px;" data-g-action="open-sub">
         💎 Gérer mon Abonnement Pro
       </button>
-      <button type="button" class="btn btn--secondary btn--block" style="margin-bottom:10px;" onclick="PharmaShare && PharmaShare.openModal('share')">
+      <button type="button" class="btn btn--secondary btn--block" style="margin-bottom:10px;" data-g-action="open-share">
         🔗 Partager l'application &amp; QR Code
       </button>
       <button type="button" id="btn-g-logout" class="btn btn--secondary btn--block" style="color:#f87171;">Déconnexion</button>
-    </div>
+    </aside>
 
     <!-- Toast -->
-    <div class="toast-container">
+    <div class="toast-container" role="status" aria-live="polite" aria-atomic="true">
       <div id="toast" class="toast toast--success"><span id="toast-message"></span></div>
     </div>
 
   </div>
 
-  <!-- Scripts (Versions CDN figées + Modules Partagés + Modules Grossiste) -->
-  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
-  <script src="js/core/supabaseClient.js?v=12.0"></script>
-  <script src="js/data/pharmacies.js?v=12.0"></script>
-  <script src="js/core/core.js?v=18.0"></script>
-  <script src="js/core/i18n.js?v=15.0"></script>
-  <script src="js/shared/network.js?v=12.0"></script>
-  <script src="js/shared/subscription.js?v=20.0"></script>
-  <script src="js/shared/charts.js?v=12.0"></script>
-  <script src="js/shared/reports.js?v=12.0"></script>
-  <script src="js/shared/pro-geolocation.js?v=15.1"></script>
-  <script src="js/client/location-intel.js?v=12.0"></script>
-  <script src="js/shared/pg-connect.js?v=12.0"></script>
-  <script src="js/shared/pg-share.js?v=12.0"></script>
-  <script src="js/grossiste/auth.js?v=18.1"></script>
-  <script src="js/grossiste/catalog.js?v=12.0"></script>
-  <script src="js/grossiste/orders.js?v=12.0"></script>
-  <script src="js/grossiste/campaigns.js?v=12.0"></script>
-  <script src="js/grossiste/stats.js?v=18.0"></script>
-  <script src="js/shared/push-notifications.js?v=18.0"></script>
-  <script src="js/shared/admin-portal.js?v=20.0"></script>
-  <script src="js/grossiste/app.js?v=18.1"></script>
-  <script src="js/grossiste/wholesaler-pro.js?v=16.0"></script>
+  <!-- Scripts (Supabase SRI SHA-384 + Modules Grossiste ; Leaflet / Chart.js / html2pdf / reports / admin-portal lazy-loadés) -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js" integrity="sha384-GFr3yTh5lJznCbZfpTtXnwboFsxqtTQoeTZCRHhE0579KrRmlCzen5AA8ohaB5ug" crossorigin="anonymous"></script>
+  <script src="js/core/supabaseClient.js?v=26.0"></script>
+  <script src="js/core/core.js?v=26.0"></script>
+  <script src="js/core/i18n.js?v=26.0"></script>
+  <script src="js/shared/network.js?v=26.0"></script>
+  <script src="js/shared/subscription.js?v=26.0"></script>
+  <script src="js/shared/pro-geolocation.js?v=26.0"></script>
+  <script src="js/client/location-intel.js?v=26.0"></script>
+  <script src="js/shared/pg-connect.js?v=26.0"></script>
+  <script src="js/shared/pg-share.js?v=26.0"></script>
+  <script src="js/grossiste/auth.js?v=26.0"></script>
+  <script src="js/grossiste/catalog.js?v=26.0"></script>
+  <script src="js/grossiste/orders.js?v=26.0"></script>
+  <script src="js/grossiste/campaigns.js?v=26.0"></script>
+  <script src="js/grossiste/stats.js?v=26.0"></script>
+  <script src="js/shared/push-notifications.js?v=26.0"></script>
+  <script src="js/grossiste/app.js?v=26.0"></script>
+  <script src="js/grossiste/wholesaler-pro.js?v=26.0"></script>
 </body>
 </html>
-

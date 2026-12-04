@@ -51,10 +51,10 @@
     : window.PGLoadHtml2Pdf().then(() => loadScriptOnce('js/shared/reports.js?v=23.0')));
   window.PGLoadWholesalerModules = () => (window.GrossisteCatalog && window.GrossisteOrders
     ? Promise.resolve(true)
-    : loadScriptOnce('js/grossiste/auth.js?v=23.0')
-        .then(() => loadScriptOnce('js/grossiste/catalog.js?v=23.0'))
-        .then(() => loadScriptOnce('js/grossiste/orders.js?v=23.0'))
-        .then(() => loadScriptOnce('js/grossiste/campaigns.js?v=23.0')));
+    : loadScriptOnce('js/grossiste/auth.js?v=26.0')
+        .then(() => loadScriptOnce('js/grossiste/catalog.js?v=26.0'))
+        .then(() => loadScriptOnce('js/grossiste/orders.js?v=26.0'))
+        .then(() => loadScriptOnce('js/grossiste/campaigns.js?v=26.0')));
   window.PGLoadPatientDmp = () => (window.PGPatientDMP
     ? Promise.resolve(true)
     : loadScriptOnce('js/shared/patient-dmp.js?v=23.0'));

@@ -170,11 +170,7 @@ for (const page of htmlPages) {
   }
   assert(dups.length === 0, `${page} has no duplicate IDs (found: ${dups.join(', ')})`);
   assert(html.includes('js/core/i18n.js'), `${page} loads i18n.js`);
-  if (page === 'index.html' || page === 'pharmacien.html' || page === 'medecin.html' || page === 'etablissement.html' || page === 'delegue.html') {
-    assert(!html.includes('js/shared/admin-portal.js'), `${page} defers admin-portal.js (lazy-loaded on demand only)`);
-  } else {
-    assert(html.includes('js/shared/admin-portal.js'), `${page} loads admin-portal.js`);
-  }
+  assert(!html.includes('js/shared/admin-portal.js'), `${page} defers admin-portal.js (lazy-loaded on demand only)`);
   assert(html.includes('js/shared/push-notifications.js'), `${page} loads push-notifications.js`);
   assert(html.includes('css/pro-polish-v15.css'), `${page} loads pro-polish-v15.css`);
 }
@@ -551,13 +547,14 @@ console.log('▶ Suite 8 : Rotation PWA, Anti-Coupure UI & Connexions Comptes (6
   facEls['btn-fac-logout'].click();
   assert(!facEls['fac-login-screen'].classList.contains('hidden') && facEls['fac-dashboard'].classList.contains('hidden'), 'Facility logout keeps Connexion/Inscription screen visible');
 
-  // Test clic Ubipharm Grossiste + Déconnexion
+  // Test Espace Grossiste : Connexion/Inscription + zéro démo 1-clic en prod + Déconnexion
   const wsEls = {
     'g-login-screen': makeEl('g-login-screen', ['pa-screen']),
     'g-dashboard': makeEl('g-dashboard', ['hidden']),
     'g-login-form': makeEl('g-login-form'),
     'g-register-form': makeEl('g-register-form', ['hidden']),
     'g-reset-form': makeEl('g-reset-form', ['hidden']),
+    'g-new-password-form': makeEl('g-new-password-form', ['hidden']),
     'grossiste-header-name': makeEl('grossiste-header-name'),
     'grossiste-header-code': makeEl('grossiste-header-code'),
     'gpanel-catalog': makeEl('gpanel-catalog'),
@@ -565,22 +562,35 @@ console.log('▶ Suite 8 : Rotation PWA, Anti-Coupure UI & Connexions Comptes (6
     'toast': makeEl('toast'),
     'toast-message': makeEl('toast-message'),
   };
-  const demoWsBtn = makeEl('btn-demo-ws');
-  demoWsBtn.setAttribute('data-demo-ws', 'ws_ubipharm_dla');
-  const wsCtx = makeSandbox();
+  const wsTabLogin = makeEl('tab-ws-login', ['active']);
+  wsTabLogin.setAttribute('data-g-view', 'login');
+  wsTabLogin.setAttribute('data-g-tab', 'login');
+  const wsTabReg = makeEl('tab-ws-reg');
+  wsTabReg.setAttribute('data-g-view', 'register');
+  wsTabReg.setAttribute('data-g-tab', 'register');
+  const wsCtx = makeSandbox({
+    supabase: {
+      auth: {
+        getSession: async () => ({ data: { session: null }, error: null }),
+        onAuthStateChange: () => ({ data: { subscription: { unsubscribe: () => {} } } }),
+        signOut: async () => ({ error: null })
+      }
+    }
+  });
   wsCtx.scrollTo = () => {};
   wsCtx.document.getElementById = (id) => wsEls[id] || null;
-  wsCtx.document.querySelectorAll = (sel) => (sel === '[data-demo-ws]' ? [demoWsBtn] : []);
+  wsCtx.document.querySelectorAll = (sel) => (sel === '[data-g-view]' || sel === '[data-g-tab]' ? [wsTabLogin, wsTabReg] : []);
   vm.runInContext(fs.readFileSync(path.join(ROOT, 'js/grossiste/auth.js'), 'utf8'), wsCtx);
   vm.runInContext(fs.readFileSync(path.join(ROOT, 'js/grossiste/app.js'), 'utf8'), wsCtx);
   wsCtx.document.dispatchEvent(new wsCtx.CustomEvent('DOMContentLoaded'));
-  demoWsBtn.click();
-  assert(wsEls['g-login-screen'].classList.contains('hidden') && wsEls['g-login-screen'].style.display === 'none', 'Clicking Ubipharm hides g-login-screen completely');
-  assert(!wsEls['g-dashboard'].classList.contains('hidden'), 'Clicking Ubipharm opens g-dashboard');
-  assert(wsEls['grossiste-header-name'].textContent.includes('UBIPHARM'), `Wholesaler dashboard displays UBIPHARM ("${wsEls['grossiste-header-name'].textContent}")`);
-  assert(wsCtx.localStorage.getItem('pharmagarde_wholesaler_session') === null, 'Demo wholesaler login uses sessionStorage only');
+  assert(!wsEls['g-login-screen'].classList.contains('hidden') && !wsEls['g-login-form'].classList.contains('hidden'), 'Wholesaler opens cleanly on Login form');
+  wsTabReg.click();
+  assert(!wsEls['g-register-form'].classList.contains('hidden') && wsEls['g-login-form'].classList.contains('hidden'), 'Clicking Inscription B2B tab shows wholesaler registration form');
+  wsTabLogin.click();
+  assert(!wsEls['g-login-form'].classList.contains('hidden') && wsEls['g-register-form'].classList.contains('hidden'), 'Clicking Connexion tab shows wholesaler login form');
+  assert(wsCtx.GrossisteAuth.loadSession() === null, 'GrossisteAuth.loadSession() stays null without verified Supabase JWT session');
   wsEls['btn-g-logout'].click();
-  assert(!wsEls['g-login-screen'].classList.contains('hidden') && wsEls['g-dashboard'].classList.contains('hidden'), 'Wholesaler logout returns immediately to Connexion/Inscription screen');
+  assert(!wsEls['g-login-screen'].classList.contains('hidden') && wsEls['g-dashboard'].classList.contains('hidden'), 'Wholesaler logout keeps Connexion/Inscription screen visible');
 }
 
 // ════════════════════════════════════════════════════════════════
@@ -588,10 +598,10 @@ console.log('▶ Suite 8 : Rotation PWA, Anti-Coupure UI & Connexions Comptes (6
 // ════════════════════════════════════════════════════════════════
 console.log('▶ Suite 9 : Audit Sécurité v19.0 (RLS SQL, CSPRNG, Edge Functions, CSP & SW)');
 {
-  // 1. Service Worker v25.0 : couverture 100% CSS + JS, allSettled, fallback HTML strict
+  // 1. Service Worker v26.0 : couverture 100% CSS + JS, allSettled, fallback HTML strict
   const swText = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
-  assert(swText.includes('Service Worker v25.0') && !swText.includes('Service Worker v6'), 'sw.js header version matches v25.0 (no stale v6 comment)');
-  assert(swText.includes("const CACHE_NAME = 'pharma-garde-v25.0'"), 'sw.js CACHE_NAME is pharma-garde-v25.0');
+  assert(swText.includes('Service Worker v26.0') && !swText.includes('Service Worker v6'), 'sw.js header version matches v26.0 (no stale v6 comment)');
+  assert(swText.includes("const CACHE_NAME = 'pharma-garde-v26.0'"), 'sw.js CACHE_NAME is pharma-garde-v26.0');
   assert(swText.includes('Promise.allSettled('), 'sw.js uses Promise.allSettled for resilient precaching');
   assert(swText.includes('isNavigation') && swText.includes('status: 503'), 'sw.js restricts /index.html offline fallback to HTML navigations only');
 
@@ -1226,6 +1236,65 @@ console.log('▶ Suite 16 : Durcissement Délégués & Abonnements v26.0 (SQL, P
   assert(typeof delCtx.DelegateApp.adminEnter === 'undefined' && typeof delCtx.DelegateApp.getLoadedPharmacies === 'function', 'DelegateApp removes adminEnter and exposes getLoadedPharmacies');
   delTabReg.click();
   assert(!delEls['register-form'].classList.contains('hidden') && delEls['login-form'].classList.contains('hidden'), 'delegue.js switches cleanly to Inscription tab');
+
+  // 8. Lot 3 — Espace Grossiste-Répartiteur & pro-geolocation.js (v26.0)
+  const gHtml = fs.readFileSync(path.join(ROOT, 'grossiste.html'), 'utf8');
+  assert(!gHtml.includes('data-demo-ws=') && !/\bon(click|change|input|submit)\s*=/i.test(gHtml), 'grossiste.html removes all 3 demo buttons and has ZERO inline event handlers');
+  assert(gHtml.includes('integrity="sha384-GFr3yTh5lJznCbZfpTtXnwboFsxqtTQoeTZCRHhE0579KrRmlCzen5AA8ohaB5ug"'), 'grossiste.html locks Supabase JS with SHA-384 SRI');
+  assert(!gHtml.includes('leaflet.js') && !gHtml.includes('chart.umd.min.js') && !gHtml.includes('html2pdf.bundle.min.js') && !gHtml.includes('js/data/pharmacies.js') && !gHtml.includes('admin-portal.js'), 'grossiste.html lazy-loads Leaflet/Chart.js/html2pdf/admin-portal and drops pharmacies.js');
+  assert(gHtml.includes('id="g-reg-cgu"') && gHtml.includes('id="g-legal-modal"') && gHtml.includes('id="g-new-password-form"') && gHtml.includes('id="g-dpml-pending-banner"') && gHtml.includes('aria-live="polite"'), 'grossiste.html includes DPML CGU, legal modal, recovery form, pending banner & accessible toast');
+  assert(!gHtml.includes('UBIPHARM CAMEROUN SA') && !gHtml.includes('694 929 909') && !gHtml.includes('autoConfirmAllPending'), 'grossiste.html removes hardcoded Ubipharm, admin phone & simulated 1-click automations');
+
+  for (const rel of [
+    'js/grossiste/auth.js',
+    'js/grossiste/app.js',
+    'js/grossiste/catalog.js',
+    'js/grossiste/orders.js',
+    'js/grossiste/campaigns.js',
+    'js/grossiste/stats.js',
+    'js/grossiste/wholesaler-pro.js',
+    'js/shared/pro-geolocation.js'
+  ]) {
+    const code = fs.readFileSync(path.join(ROOT, rel), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*/g, '');
+    assert(!/\sonclick\s*=\s*["']/i.test(code), `${rel} has ZERO inline onclick handlers`);
+    assert(!code.includes('function adminEnter') && !code.includes('DEFAULT_WHOLESALERS') && !code.includes('DEFAULT_CATALOG') && !code.includes('DEFAULT_ORDERS') && !code.includes('DEFAULT_CAMPAIGNS') && !code.includes('DEFAULT_RUPTURE_ALERTS'), `${rel} removes adminEnter and all fake seed datasets`);
+  }
+
+  const stripComments = (s) => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*/g, '');
+
+  const wsAuthSrc = stripComments(fs.readFileSync(path.join(ROOT, 'js/grossiste/auth.js'), 'utf8'));
+  assert(!wsAuthSrc.includes('_local_pwd_hash') && !wsAuthSrc.includes('.or(') && wsAuthSrc.includes("rpc('get_public_wholesalers_directory'") && wsAuthSrc.includes('cgu_accepted_at') && wsAuthSrc.includes('getRandomValues'), 'grossiste/auth.js removes local password hash & .or(), uses secure RPC, CGU & CSPRNG');
+
+  const wsAppSrc = stripComments(fs.readFileSync(path.join(ROOT, 'js/grossiste/app.js'), 'utf8'));
+  assert(wsAppSrc.includes('verifyAuthSession') && wsAppSrc.includes('PASSWORD_RECOVERY') && wsAppSrc.includes('removeChannel(') && wsAppSrc.includes('PGLoadLeaflet') && wsAppSrc.includes('PGLoadChartJs'), 'grossiste/app.js verifies JWT, supports PASSWORD_RECOVERY, cleans Realtime & lazy-loads Leaflet/Chart.js');
+
+  const wsOrdSrc = stripComments(fs.readFileSync(path.join(ROOT, 'js/grossiste/orders.js'), 'utf8'));
+  assert(wsOrdSrc.includes('pharmacy_id: pharmacyId') && !wsOrdSrc.includes('autoConfirmAllPending') && wsOrdSrc.includes('getRandomValues'), 'grossiste/orders.js persists pharmacy_id, removes fake batch auto-confirm & uses CSPRNG');
+
+  const wsCampSrc = stripComments(fs.readFileSync(path.join(ROOT, 'js/grossiste/campaigns.js'), 'utf8'));
+  assert(wsCampSrc.includes('alert_threshold') && !wsCampSrc.includes('min_threshold') && !wsCampSrc.includes('autoProposeAllRestocks'), 'grossiste/campaigns.js fixes alert_threshold & removes fake restock simulator');
+
+  const wsStatSrc = stripComments(fs.readFileSync(path.join(ROOT, 'js/grossiste/stats.js'), 'utf8'));
+  assert(!wsStatSrc.includes('[420, 580') && !wsStatSrc.includes('Dr. Jean-Paul Ndi') && !wsStatSrc.includes('encodeURIComponent(JSON.stringify') && wsStatSrc.includes("rpc('get_verified_delegates_directory'"), 'grossiste/stats.js removes fake charts/delegates & JSON onclick XSS, uses verified delegates RPC');
+
+  const wsProSrc = stripComments(fs.readFileSync(path.join(ROOT, 'js/grossiste/wholesaler-pro.js'), 'utf8'));
+  assert(!wsProSrc.includes('api.qrserver.com') && !wsProSrc.includes('3500000') && wsProSrc.includes('stock_quantity') && wsProSrc.includes('product_name') && wsProSrc.includes("digest('SHA-256'"), 'grossiste/wholesaler-pro.js removes api.qrserver.com & fake 14.5M credits, fixes stock_quantity/product_name & uses WebCrypto SHA-256');
+
+  // 9. Runtime E2E : alignement Export -> Import CSV (9 colonnes) & computeClassAlerts (stock_quantity)
+  const catProCtx = makeSandbox();
+  vm.runInContext(fs.readFileSync(path.join(ROOT, 'js/shared/network.js'), 'utf8'), catProCtx);
+  vm.runInContext(fs.readFileSync(path.join(ROOT, 'js/grossiste/catalog.js'), 'utf8'), catProCtx);
+  vm.runInContext(fs.readFileSync(path.join(ROOT, 'js/grossiste/wholesaler-pro.js'), 'utf8'), catProCtx);
+  const sampleCsv = 'Code CIP;Produit;DCI;Laboratoire;Categorie;Prix Cession HT (FCFA);Prix Officine (FCFA);Stock;Offre Promo\r\nCIP-991;Amoxicilline 500mg;Amoxicilline;GSK;Antibiotique;2500;3400;120;10+1\r\n';
+  const parsedCsv = catProCtx.GrossisteCatalog.parseCatalogCsvRows(sampleCsv, '11111111-1111-4111-8111-111111111111');
+  assert(parsedCsv.length === 1 && parsedCsv[0].product_name === 'Amoxicilline 500mg' && parsedCsv[0].wholesale_price === 2500 && parsedCsv[0].pharmacy_price === 3400 && parsedCsv[0].stock_quantity === 120 && parsedCsv[0].promo_offer === '10+1', 'GrossisteCatalog.parseCatalogCsvRows round-trips 9-column export CSV accurately');
+  catProCtx.GrossisteCatalog.getCatalog = () => [
+    { id: '1', product_name: 'Med A', category: 'Antibiotique', stock_quantity: 120, alert_threshold: 20 },
+    { id: '2', product_name: 'Med B', category: 'Antibiotique', stock_quantity: 10, alert_threshold: 20 },
+    { id: '3', product_name: 'Med C', category: 'Antibiotique', stock_quantity: 0, alert_threshold: 20 }
+  ];
+  const classAlerts = catProCtx.PGWholesalerPro.computeClassAlerts();
+  assert(classAlerts.length === 1 && classAlerts[0].total === 3 && classAlerts[0].out === 1 && classAlerts[0].low === 1 && classAlerts[0].items.includes('Med B') && classAlerts[0].items.includes('Med C'), 'PGWholesalerPro.computeClassAlerts accurately reads stock_quantity and product_name');
 }
 
 console.log('\n════════════════════════════════════════════════════════════════');
