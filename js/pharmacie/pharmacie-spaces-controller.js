@@ -86,7 +86,7 @@
   // ═════════════════════════════════════════════════════════
   function switchSpace(spaceName) {
     currentSpace = spaceName;
-    ['clients', 'delegates', 'management', 'wholesalers'].forEach((s) => {
+    ['clients', 'delegates', 'management', 'wholesalers', 'erp'].forEach((s) => {
       const btn = document.getElementById('tab-space-' + s);
       const panel = document.getElementById('space-' + s);
       if (btn) btn.classList.toggle('active', s === spaceName);
@@ -105,6 +105,10 @@
     } else if (spaceName === 'wholesalers') {
       switchWholesalerSubtab(currentWholesalerSubtab);
       loadWholesalersHub();
+    } else if (spaceName === 'erp') {
+      if (window.PGPharmacyERP && typeof window.PGPharmacyERP.mountAndRefresh === 'function') {
+        window.PGPharmacyERP.mountAndRefresh();
+      }
     }
   }
 

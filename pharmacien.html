@@ -10,7 +10,7 @@
   <title>Pharma-Garde — Espace Pharmacie</title>
 
   <!-- PWA & Mobile App Icons -->
-  <link rel="manifest" href="manifest.json?v=29.0">
+  <link rel="manifest" href="manifest.json?v=30.0">
   <link rel="icon" type="image/png" sizes="64x64" href="favicon.png">
   <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
   <link rel="icon" type="image/svg+xml" href="icon.svg">
@@ -33,14 +33,14 @@
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha384-sHL9NAb7lN7rfvG5lfHpm643Xkcjzp4jFvuavGOndn6pjVqS6ny56CAt3nsEVT4H" crossorigin="anonymous">
-  <link rel="stylesheet" href="css/design-system.css?v=29.0">
-  <link rel="stylesheet" href="css/pro.css?v=29.0">
-  <link rel="stylesheet" href="css/pharma-auth.css?v=29.0">
-  <link rel="stylesheet" href="css/pg-connect.css?v=29.0">
-  <link rel="stylesheet" href="css/pg-share.css?v=29.0">
-  <link rel="stylesheet" href="css/espace-pharmacie-v2.css?v=29.0">
-  <link rel="stylesheet" href="css/wellness-v12.css?v=29.0">
-  <link rel="stylesheet" href="css/pro-polish-v15.css?v=29.0">
+  <link rel="stylesheet" href="css/design-system.css?v=30.0">
+  <link rel="stylesheet" href="css/pro.css?v=30.0">
+  <link rel="stylesheet" href="css/pharma-auth.css?v=30.0">
+  <link rel="stylesheet" href="css/pg-connect.css?v=30.0">
+  <link rel="stylesheet" href="css/pg-share.css?v=30.0">
+  <link rel="stylesheet" href="css/espace-pharmacie-v2.css?v=30.0">
+  <link rel="stylesheet" href="css/wellness-v12.css?v=30.0">
+  <link rel="stylesheet" href="css/pro-polish-v15.css?v=30.0">
 </head>
 <body>
   <div class="app-container">
@@ -409,6 +409,16 @@
             <div style="font-size:11px; font-weight:600; opacity:0.8;">Catalogues, Commandes &amp; Arrivages</div>
           </div>
           <span class="pharm-space-tab__badge" id="space-badge-wholesalers" style="background:rgba(16,185,129,0.2); color:#34d399; border-color:rgba(16,185,129,0.4);">B2B</span>
+        </button>
+
+        <!-- 5. Espace Caisse POS & ERP Officine (v30.0) -->
+        <button type="button" class="pharm-space-tab" id="tab-space-erp" data-ph-action="switch-space" data-space="erp">
+          <span class="pharm-space-tab__icon">🧾</span>
+          <div style="text-align:left; line-height:1.2;">
+            <div>Caisse POS &amp; ERP</div>
+            <div style="font-size:11px; font-weight:600; opacity:0.8;">Ventes FEFO, Tiers-Payant, Z &amp; Réappro</div>
+          </div>
+          <span class="pharm-space-tab__badge" id="space-badge-erp" style="background:rgba(56,189,248,0.2); color:#7dd3fc; border-color:rgba(56,189,248,0.45);">ERP</span>
         </button>
       </nav>
 
@@ -936,6 +946,11 @@
         </div>
 
         <!-- ════════════════════════════════════════════════════════════════
+             ESPACE 5 : CAISSE POS, TIERS-PAYANT & ERP OFFICINE (v30.0)
+             ════════════════════════════════════════════════════════════════ -->
+        <div id="space-erp" class="pharm-space-content" style="display:none;"></div>
+
+        <!-- ════════════════════════════════════════════════════════════════
              ESPACE 4 : ESPACE GROSSISTES-RÉPARTITEURS & COMMANDES B2B
              ════════════════════════════════════════════════════════════════ -->
         <div id="space-wholesalers" class="pharm-space-content" style="display:none;">
@@ -1240,20 +1255,21 @@
   <!-- Scripts (SRI SHA-384 sur CDN critiques ; Chart.js, html2pdf, grossiste/*, patient-dmp & admin-portal chargés à la demande) -->
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha384-cxOPjt7s7Iz04uaHJceBmS+qpjv2JkIHNVcuOrM+YHwZOmJGBXI00mdUXEq65HTH" crossorigin="anonymous"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js" integrity="sha384-GFr3yTh5lJznCbZfpTtXnwboFsxqtTQoeTZCRHhE0579KrRmlCzen5AA8ohaB5ug" crossorigin="anonymous"></script>
-  <script src="js/data/medicines.js?v=29.0"></script>
-  <script src="js/core/supabaseClient.js?v=29.0"></script>
-  <script src="js/core/core.js?v=29.0"></script>
-  <script src="js/core/i18n.js?v=29.0"></script>
-  <script src="js/core/geolocation.js?v=29.0"></script>
-  <script src="js/shared/pg-connect.js?v=29.0"></script>
-  <script src="js/shared/pg-share.js?v=29.0"></script>
-  <script src="js/shared/network.js?v=29.0"></script>
-  <script src="js/shared/subscription.js?v=29.0"></script>
-  <script src="js/shared/pro-geolocation.js?v=29.0"></script>
-  <script src="js/shared/push-notifications.js?v=29.0"></script>
-  <script src="js/shared/pg-messaging.js?v=29.0"></script>
-  <script src="js/pharmacie/pharmacien.js?v=29.0"></script>
-  <script src="js/pharmacie/pharmacie-spaces-controller.js?v=29.0"></script>
-  <script src="js/pharmacie/pharmacy-pro.js?v=29.0"></script>
+  <script src="js/data/medicines.js?v=30.0"></script>
+  <script src="js/core/supabaseClient.js?v=30.0"></script>
+  <script src="js/core/core.js?v=30.0"></script>
+  <script src="js/core/i18n.js?v=30.0"></script>
+  <script src="js/core/geolocation.js?v=30.0"></script>
+  <script src="js/shared/pg-connect.js?v=30.0"></script>
+  <script src="js/shared/pg-share.js?v=30.0"></script>
+  <script src="js/shared/network.js?v=30.0"></script>
+  <script src="js/shared/subscription.js?v=30.0"></script>
+  <script src="js/shared/pro-geolocation.js?v=30.0"></script>
+  <script src="js/shared/push-notifications.js?v=30.0"></script>
+  <script src="js/shared/pg-messaging.js?v=30.0"></script>
+  <script src="js/pharmacie/pharmacien.js?v=30.0"></script>
+  <script src="js/pharmacie/pharmacie-spaces-controller.js?v=30.0"></script>
+  <script src="js/pharmacie/pharmacy-pro.js?v=30.0"></script>
+  <script src="js/pharmacie/pharmacy-erp.js?v=30.0"></script>
 </body>
 </html>

@@ -472,6 +472,7 @@
             <div class="form-group">
               <label class="form-label" for="lab-exam-order-code">Bon d'Examen Médecin (optionnel)</label>
               <input type="hidden" id="lab-exam-order-id" value="">
+              <input type="hidden" id="lab-specimen-code" value="">
               <input type="text" id="lab-exam-order-code" class="form-input" placeholder="Ex : EXM-2026-XXXXXX" style="text-transform:uppercase; font-family:monospace;">
             </div>
           </div>
@@ -641,6 +642,7 @@
       const orderCode = `LAB-${new Date().getFullYear()}-${randomHex(4)}`;
       const examOrderId = (document.getElementById('lab-exam-order-id')?.value || '').trim();
       const examOrderCode = (document.getElementById('lab-exam-order-code')?.value || '').trim().toUpperCase();
+      const specimenCode = (document.getElementById('lab-specimen-code')?.value || '').trim().toUpperCase();
       const res = await publishViaRpc(facility, {
         order_code: orderCode,
         patient_code: patientCode,
@@ -657,6 +659,12 @@
         validator_license: facility.license_number || '',
         source_system: 'web_portal'
       });
+
+      if (specimenCode && res && res.order_id && window.supabase) {
+        try {
+          await window.supabase.from('lab_analysis_orders').update({ specimen_code: specimenCode }).eq('id', res.order_id);
+        } catch (e) {}
+      }
 
       await syncOrdersFromCloud(facility);
       toast(initStatus === 'published'

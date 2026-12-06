@@ -549,11 +549,11 @@ const App = (() => {
         if (!document.querySelector('link[href*="admin-portal.css"]')) {
           const l = document.createElement('link');
           l.rel = 'stylesheet';
-          l.href = 'css/admin-portal.css?v=29.0';
+          l.href = 'css/admin-portal.css?v=30.0';
           document.head.appendChild(l);
         }
         const s = document.createElement('script');
-        s.src = 'js/shared/admin-portal.js?v=29.0';
+        s.src = 'js/shared/admin-portal.js?v=30.0';
         s.onload = () => resolve(window.PGAdmin || null);
         s.onerror = () => { adminPortalPromise = null; resolve(null); };
         document.head.appendChild(s);

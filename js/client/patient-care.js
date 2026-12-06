@@ -79,7 +79,7 @@
     if (kind === 'medecin' && window.MedecinStore) return Promise.resolve(window.MedecinStore);
     if (kind === 'facility' && window.FacilityStore) return Promise.resolve(window.FacilityStore);
     if (!storePromises[kind]) {
-      const src = kind === 'medecin' ? 'js/medecin/store.js?v=29.0' : 'js/etablissement/store.js?v=29.0';
+      const src = kind === 'medecin' ? 'js/medecin/store.js?v=30.0' : 'js/etablissement/store.js?v=30.0';
       storePromises[kind] = new Promise((resolve) => {
         const s = document.createElement('script');
         s.src = src;

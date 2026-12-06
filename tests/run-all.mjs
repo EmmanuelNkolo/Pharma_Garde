@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Pharma-Garde v29.0 — Suite de Tests Automatisés Complète (19 Suites, Zéro Dépendance)
+ * Pharma-Garde v30.0 — Suite de Tests Automatisés Complète (20 Suites, Zéro Dépendance)
  * ────────────────────────────────────────────────────────────────────────────────────
  * Exécutable localement (`node tests/run-all.mjs`) et dans GitHub Actions CI.
  */
@@ -117,7 +117,7 @@ function makeSandbox(extra = {}) {
   return vm.createContext(win);
 }
 
-console.log('🧪 Pharma-Garde v29.0 — Suite de Tests Automatisés (19 Suites)\n');
+console.log('🧪 Pharma-Garde v30.0 — Suite de Tests Automatisés (20 Suites)\n');
 
 // ════════════════════════════════════════════════════════════════
 // SUITE 1 — Syntaxe JS de tous les scripts du dépôt
@@ -607,10 +607,10 @@ console.log('▶ Suite 8 : Rotation PWA, Anti-Coupure UI & Connexions Comptes (6
 // ════════════════════════════════════════════════════════════════
 console.log('▶ Suite 9 : Audit Sécurité v19.0 (RLS SQL, CSPRNG, Edge Functions, CSP & SW)');
 {
-  // 1. Service Worker v29.0 : couverture 100% CSS + JS, allSettled, fallback HTML strict
+  // 1. Service Worker v30.0 : couverture 100% CSS + JS, allSettled, fallback HTML strict
   const swText = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
-  assert(swText.includes('Service Worker v29.0') && !swText.includes('Service Worker v6'), 'sw.js header version matches v29.0 (no stale v6 comment)');
-  assert(swText.includes("const CACHE_NAME = 'pharma-garde-v29.0'"), 'sw.js CACHE_NAME is pharma-garde-v29.0');
+  assert(swText.includes('Service Worker v30.0') && !swText.includes('Service Worker v6'), 'sw.js header version matches v30.0 (no stale v6 comment)');
+  assert(swText.includes("const CACHE_NAME = 'pharma-garde-v30.0'"), 'sw.js CACHE_NAME is pharma-garde-v30.0');
   assert(swText.includes('Promise.allSettled('), 'sw.js uses Promise.allSettled for resilient precaching');
   assert(swText.includes('isNavigation') && swText.includes('status: 503'), 'sw.js restricts /index.html offline fallback to HTML navigations only');
 
@@ -1402,7 +1402,7 @@ console.log('▶ Suite 17 : Audit v27.0 (Interconnexions, Alertes Realtime, Géo
   assert(!delJs17.includes('zoom=10') && delJs17.includes('PGLocation.reverse') && delJs17.includes('CAMEROON_DEPARTMENT_HUBS'), 'delegue.js uses exact quarter reverse geocoding and 58 Cameroon departments');
   assert(wsStatV27.includes('lookupCityHub') && phJs.includes('lookupCityHub'), 'grossiste/stats.js & pharmacien.js resolve all 58 Cameroon department hubs via PGProGeo');
   assert(coreV27.includes('coarseWait') && coreV27.includes('zoom=18'), 'core.js implements 2-stage GPS (fast coarse + GNSS) and zoom=18 quarter reverse');
-  assert(swV27.includes("CACHE_NAME = 'pharma-garde-v29.0'"), 'sw.js CACHE_NAME bumped to pharma-garde-v29.0');
+  assert(swV27.includes("CACHE_NAME = 'pharma-garde-v30.0'"), 'sw.js CACHE_NAME bumped to pharma-garde-v30.0');
 }
 
 // ════════════════════════════════════════════════════════════════
@@ -1543,12 +1543,12 @@ console.log('▶ Suite 19 : Audit v29.0 (Messagerie Unifiée, Tickets Support & 
   assert(msgCtx.PGMessaging && typeof msgCtx.PGMessaging.openInbox === 'function' && typeof msgCtx.PGMessaging.openThread === 'function', 'PGMessaging runtime loads cleanly with openInbox & openThread');
   assert(typeof msgCtx.PGMessaging.openSupportTicketModal === 'function' && typeof msgCtx.PGMessaging.startInboxWatch === 'function' && typeof msgCtx.PGMessaging.cleanup === 'function', 'PGMessaging exposes openSupportTicketModal, startInboxWatch & cleanup');
 
-  // 4. All 6 HTML pages mount pg-messaging.js?v=29.0, inbox button, and zero stale ?v=28.0
+  // 4. All 6 HTML pages mount pg-messaging.js, inbox button, and zero stale ?v=28.0/?v=29.0
   for (const htmlFile of ['index.html', 'pharmacien.html', 'medecin.html', 'etablissement.html', 'delegue.html', 'grossiste.html']) {
     const htmlTxt = fs.readFileSync(path.join(ROOT, htmlFile), 'utf8');
-    assert(htmlTxt.includes('js/shared/pg-messaging.js?v=29.0'), `${htmlFile} loads js/shared/pg-messaging.js?v=29.0`);
+    assert(htmlTxt.includes('js/shared/pg-messaging.js?v=30.0'), `${htmlFile} loads js/shared/pg-messaging.js?v=30.0`);
     assert(htmlTxt.includes('data-pgm-open-inbox'), `${htmlFile} mounts unified messaging inbox button`);
-    assert(!htmlTxt.includes('?v=28.0'), `${htmlFile} has zero stale ?v=28.0 asset query strings`);
+    assert(!htmlTxt.includes('?v=28.0') && !htmlTxt.includes('?v=29.0'), `${htmlFile} has zero stale ?v=28.0/?v=29.0 asset query strings`);
   }
 
   // 5. Chain 1 (ORD-* Ordonnance Sécurisée + Anti-Double-Dispensation + Chat Médecin)
@@ -1591,6 +1591,96 @@ console.log('▶ Suite 19 : Audit v29.0 (Messagerie Unifiée, Tickets Support & 
     wsApp19.includes('PGMessaging.startInboxWatch') && wsApp19.includes('PGMessaging.cleanup'),
     'All 6 spaces wire PGMessaging.startInboxWatch and all 5 pro spaces clean up on logout'
   );
+}
+
+// ════════════════════════════════════════════════════════════════
+// SUITE 20 — v30.0 : Gestion Intégrale Pharmacie (ERP) & Laboratoire (SIL)
+//            (POS FEFO, Tiers-Payant CNPS, Ordonnancier, Clôture Z, Réappro,
+//             Prélèvements Code-39 Local, Double Validation N1→N2, Facturation)
+// ════════════════════════════════════════════════════════════════
+console.log('▶ Suite 20 : Audit v30.0 (ERP Pharmacie POS/FEFO/Z/Ordonnancier/Réappro & SIL Laboratoire Pré-Analytique/N1→N2/Facturation)');
+{
+  const stripC = (s) => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*/g, '');
+
+  // 1. SQL v30.0 : 6 tables + RLS + Immuabilité ordonnancier + 9 RPCs + Realtime
+  const sqlV30Path = path.join(ROOT, 'supabase/sql/supabase_schema_v30_pharmacy_erp_lab_sil.sql');
+  assert(fs.existsSync(sqlV30Path), 'SQL v30.0 Pharmacy ERP & Lab SIL migration exists');
+  const sqlV30 = fs.readFileSync(sqlV30Path, 'utf8');
+  for (const tbl of ['pharmacy_cash_sessions', 'pharmacy_sales', 'pharmacy_stock_movements', 'pharmacy_narcotics_register', 'lab_specimens', 'lab_invoices']) {
+    assert(sqlV30.includes(`CREATE TABLE IF NOT EXISTS public.${tbl}`), `SQL v30.0 creates table public.${tbl}`);
+    assert(sqlV30.includes(`ALTER TABLE public.${tbl} ENABLE ROW LEVEL SECURITY`), `SQL v30.0 enables RLS on public.${tbl}`);
+  }
+  assert(!/CREATE POLICY[^\n]*ON public\.pharmacy_narcotics_register[\s\S]{0,120}FOR (UPDATE|DELETE|ALL)/i.test(sqlV30), 'SQL v30.0 enforces immutable pharmacy_narcotics_register (no UPDATE/DELETE RLS policies)');
+  for (const rpc of [
+    'pharmacy_open_cash_session', 'pharmacy_close_cash_session', 'pharmacy_record_pos_sale',
+    'pharmacy_get_replenishment_suggestions', 'pharmacy_get_third_party_bordereau',
+    'lab_register_specimen', 'lab_update_specimen_status', 'lab_validate_stage', 'lab_create_invoice'
+  ]) {
+    assert(sqlV30.includes(`FUNCTION public.${rpc}`), `SQL v30.0 defines RPC public.${rpc}`);
+  }
+
+  // 2. ERP Pharmacie (pharmacy-erp.js) : zéro onclick, runtime VM POS/FEFO/CNPS/Z/CSV
+  const erpRaw = fs.readFileSync(path.join(ROOT, 'js/pharmacie/pharmacy-erp.js'), 'utf8');
+  const erpCode = stripC(erpRaw);
+  assert(!/\sonclick\s*=\s*["']/i.test(erpCode) && !/\sonchange\s*=\s*["']/i.test(erpCode), 'js/pharmacie/pharmacy-erp.js has ZERO inline onclick/onchange handlers');
+  assert(erpCode.includes('pharmacy_record_pos_sale') && erpCode.includes('pharmacy_close_cash_session') && erpCode.includes('pharmacy_get_replenishment_suggestions') && erpCode.includes('pharmacy_get_third_party_bordereau') && erpCode.includes('create_b2b_order'), 'pharmacy-erp.js connects all 5 ERP RPCs including 1-click B2B replenishment');
+
+  const erpCtx = makeSandbox();
+  vm.runInContext(erpRaw, erpCtx);
+  assert(erpCtx.PGPharmacyERP && typeof erpCtx.PGPharmacyERP.computePosTotals === 'function', 'PGPharmacyERP loads cleanly in VM runtime');
+  const posCalc = erpCtx.PGPharmacyERP.computePosTotals(
+    [
+      { product_name: 'Amoxicilline 1g', qty: 2, unit_price: 2500, is_controlled: false, tva_rate: 0 },
+      { product_name: 'Tramadol 50mg', qty: 1, unit_price: 5000, is_controlled: true, tva_rate: 0 }
+    ],
+    { discount_fcfa: 0, insurer_name: 'CNPS', coverage_rate: 80, payment_method: 'cash', amount_tendered_fcfa: 5000 }
+  );
+  assert(posCalc.subtotal === 10000 && posCalc.insurancePart === 8000 && posCalc.patientDue === 2000 && posCalc.change === 3000 && posCalc.hasControlled === true, 'PGPharmacyERP.computePosTotals calculates CNPS 80% split, change & controlled flag accurately');
+  assert(erpCtx.PGPharmacyERP.csvSafeCell('=SUM(A1:A5)').startsWith("'=") && erpCtx.PGPharmacyERP.csvSafeCell('=HYPERLINK("http://evil")').includes("'=HYPERLINK"), 'PGPharmacyERP.csvSafeCell neutralizes CWE-1236 CSV formula injection');
+  const receiptHtml = erpCtx.PGPharmacyERP.buildReceiptHtml({
+    sale_number: 'VNT-2026-ABC123', subtotal_fcfa: 10000, discount_fcfa: 0, insurance_part_fcfa: 8000,
+    patient_due_fcfa: 2000, payment_method: 'cash', amount_tendered_fcfa: 5000, change_given_fcfa: 3000,
+    insurer_name: 'CNPS', coverage_rate: 80, items_json: [{ product_name: 'Test', qty: 1, unit_price: 10000, line_total: 10000 }],
+    fefo_allocations: [{ product_name: 'Test', batch_no: 'LOT-01', expiry_date: '2027-01-01', qty_taken: 1 }]
+  }, { name: 'Pharmacie Test' }, '80mm');
+  assert(receiptHtml.includes('VNT-2026-ABC123') && receiptHtml.includes('LOT-01') && !/\sonclick\s*=/i.test(receiptHtml), 'PGPharmacyERP.buildReceiptHtml renders FEFO trace with zero inline onclick');
+
+  // 3. SIL Laboratoire (lab-sil-pro.js) : zéro onclick, Code-39 SVG local, Double Validation N1->N2, Facturation
+  const silRaw = fs.readFileSync(path.join(ROOT, 'js/etablissement/lab-sil-pro.js'), 'utf8');
+  const silCode = stripC(silRaw);
+  assert(!/\sonclick\s*=\s*["']/i.test(silCode) && !/\sonchange\s*=\s*["']/i.test(silCode), 'js/etablissement/lab-sil-pro.js has ZERO inline onclick/onchange handlers');
+  assert(silCode.includes('lab_register_specimen') && silCode.includes('lab_update_specimen_status') && silCode.includes('lab_validate_stage') && silCode.includes('lab_create_invoice'), 'lab-sil-pro.js connects all 4 SIL RPCs');
+
+  const silCtx = makeSandbox();
+  vm.runInContext(silRaw, silCtx);
+  assert(silCtx.PGLabSIL && typeof silCtx.PGLabSIL.buildCode39Svg === 'function', 'PGLabSIL loads cleanly in VM runtime');
+  const bcSvg = silCtx.PGLabSIL.buildCode39Svg('ECH-2026-99AA11');
+  assert(bcSvg.startsWith('<svg') && bcSvg.includes('<rect') && bcSvg.includes('ECH-2026-99AA11') && !bcSvg.includes('<img') && !bcSvg.includes('qrserver'), 'PGLabSIL.buildCode39Svg generates pure local offline Code-39 SVG barcode');
+  const invCalc = silCtx.PGLabSIL.computeInvoiceTotals(
+    [{ name: 'NFS', qty: 1, unit_price: 5000 }, { name: 'Glycémie', qty: 1, unit_price: 3000 }],
+    'Ascoma Santé', 75, 1000
+  );
+  assert(invCalc.subtotal === 8000 && invCalc.insPart === 6000 && invCalc.patDue === 2000 && invCalc.balance === 1000, 'PGLabSIL.computeInvoiceTotals computes insurer split & partial balance accurately');
+  const repHtml = silCtx.PGLabSIL.buildMultiParamReportHtml({
+    order_code: 'LAB-2026-XYZ', patient_name: 'Patient Test', exam_name: 'Bilan Complet',
+    tech_validator_name: 'Tech N1', bio_validator_name: 'Dr Bio N2', verification_code: 'VER-123456',
+    parameters_json: [{ name: 'Hb', value: '13.2', unit: 'g/dL', ref_range: '12-16', flag: 'normal' }]
+  }, { name: 'Labo Test' });
+  assert(repHtml.includes('Tech N1') && repHtml.includes('Dr Bio N2') && repHtml.includes('VER-123456') && !/\sonclick\s*=/i.test(repHtml), 'PGLabSIL.buildMultiParamReportHtml renders 2-level signatures & local barcode with zero inline onclick');
+
+  // 4. Intégration HTML, Contrôleurs & Logout Cleanup
+  const phHtml20 = fs.readFileSync(path.join(ROOT, 'pharmacien.html'), 'utf8');
+  const phSp20 = stripC(fs.readFileSync(path.join(ROOT, 'js/pharmacie/pharmacie-spaces-controller.js'), 'utf8'));
+  const phJs20 = stripC(fs.readFileSync(path.join(ROOT, 'js/pharmacie/pharmacien.js'), 'utf8'));
+  const facHtml20 = fs.readFileSync(path.join(ROOT, 'etablissement.html'), 'utf8');
+  const facApp20 = stripC(fs.readFileSync(path.join(ROOT, 'js/etablissement/app.js'), 'utf8'));
+  const sw20 = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
+
+  assert(phHtml20.includes('id="tab-space-erp"') && phHtml20.includes('id="space-erp"') && phHtml20.includes('js/pharmacie/pharmacy-erp.js?v=30.0'), 'pharmacien.html mounts ERP space & loads pharmacy-erp.js?v=30.0');
+  assert(phSp20.includes("spaceName === 'erp'") && phJs20.includes('PGPharmacyERP.cleanup'), 'Pharmacy space controller mounts ERP & logout cleans up ERP state');
+  assert(facHtml20.includes('id="ftab-sil"') && facHtml20.includes('id="ftab-billing"') && facHtml20.includes('js/etablissement/lab-sil-pro.js?v=30.0'), 'etablissement.html mounts SIL & Billing tabs and loads lab-sil-pro.js?v=30.0');
+  assert(facApp20.includes('PGLabSIL.mountSilTab') && facApp20.includes('PGLabSIL.mountBillingTab') && facApp20.includes('PGLabSIL.cleanup'), 'Facility controller wires SIL/Billing tabs & logout cleanup');
+  assert(sw20.includes("'/js/pharmacie/pharmacy-erp.js'") && sw20.includes("'/js/etablissement/lab-sil-pro.js'"), 'sw.js precaches pharmacy-erp.js and lab-sil-pro.js');
 }
 
 console.log('\n════════════════════════════════════════════════════════════════');
