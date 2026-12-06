@@ -75,21 +75,21 @@
     : loadScriptOnce(
         'https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js',
         'sha384-NrKB+u6Ts6AtkIhwPixiKTzgSKNblyhlk0Sohlgar9UHUBzai/sgnNNWWd291xqt'
-      ).then(() => loadScriptOnce('js/shared/charts.js?v=28.0')));
+      ).then(() => loadScriptOnce('js/shared/charts.js?v=29.0')));
 
   window.PGLoadReports = () => (window.PGReports
     ? Promise.resolve(true)
-    : loadScriptOnce('js/shared/reports.js?v=28.0'));
+    : loadScriptOnce('js/shared/reports.js?v=29.0'));
 
   function loadAdminPortalOnDemand() {
     if (window.PGAdmin) return Promise.resolve(true);
     if (!document.querySelector('link[href*="admin-portal.css"]')) {
       const l = document.createElement('link');
       l.rel = 'stylesheet';
-      l.href = 'css/admin-portal.css?v=28.0';
+      l.href = 'css/admin-portal.css?v=29.0';
       document.head.appendChild(l);
     }
-    return loadScriptOnce('js/shared/admin-portal.js?v=28.0');
+    return loadScriptOnce('js/shared/admin-portal.js?v=29.0');
   }
 
   try {
@@ -1178,6 +1178,9 @@
     if (window.PGSubscription && typeof window.PGSubscription.unsubscribeReminders === 'function') {
       window.PGSubscription.unsubscribeReminders();
     }
+    if (window.PGMessaging && typeof window.PGMessaging.cleanup === 'function') {
+      window.PGMessaging.cleanup();
+    }
   }
 
   function destroyCharts() {
@@ -1347,6 +1350,9 @@
     }
 
     subscribeToDelegateUpdates();
+    if (window.PGMessaging && typeof window.PGMessaging.startInboxWatch === 'function') {
+      window.PGMessaging.startInboxWatch({ myRole: 'delegate' });
+    }
 
     // Default to Douala coordinates if not yet set
     if (!userLat || !userLng) {

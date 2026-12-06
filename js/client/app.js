@@ -515,6 +515,11 @@ const App = (() => {
     
     // Load active requests for patient
     loadActiveRequests();
+
+    // v29.0 : Veille Messagerie Unifiée (réservations anonymisées & retours pro)
+    if (window.PGMessaging && typeof window.PGMessaging.startInboxWatch === 'function') {
+      window.PGMessaging.startInboxWatch({ myRole: 'patient', sessionId: getPatientSessionId() });
+    }
   }
 
   // ── Chargement différé à la demande : html2pdf (905 Ko, SRI SHA-384) & Portail Admin ──
@@ -544,11 +549,11 @@ const App = (() => {
         if (!document.querySelector('link[href*="admin-portal.css"]')) {
           const l = document.createElement('link');
           l.rel = 'stylesheet';
-          l.href = 'css/admin-portal.css?v=28.0';
+          l.href = 'css/admin-portal.css?v=29.0';
           document.head.appendChild(l);
         }
         const s = document.createElement('script');
-        s.src = 'js/shared/admin-portal.js?v=28.0';
+        s.src = 'js/shared/admin-portal.js?v=29.0';
         s.onload = () => resolve(window.PGAdmin || null);
         s.onerror = () => { adminPortalPromise = null; resolve(null); };
         document.head.appendChild(s);
@@ -1556,6 +1561,31 @@ const App = (() => {
       }
       if (action === 'confirm-all-res') {
         confirmAllReservations();
+        return;
+      }
+      if (action === 'chat-res') {
+        if (window.PGMessaging && typeof window.PGMessaging.openThread === 'function') {
+          const pid = actionEl.getAttribute('data-pid') || '';
+          const pname = actionEl.getAttribute('data-pname') || 'Pharmacie';
+          const code = actionEl.getAttribute('data-code') || '';
+          window.PGMessaging.openThread({
+            contextType: 'reservation',
+            contextRef: code,
+            title: 'Réservation ' + code,
+            myRole: 'patient',
+            peerRole: 'pharmacy',
+            peerActorId: pid,
+            peerName: pname,
+            sessionId: getPatientSessionId(),
+            quickReplies: [
+              'Bonjour, j\'arrive dans 15 minutes pour retirer le code ' + code + '.',
+              'Acceptez-vous le paiement Mobile Money (OM/MoMo) au comptoir ?',
+              'Un équivalent générique DCI est-il disponible si besoin ?'
+            ]
+          });
+        } else {
+          showToast('Messagerie patient indisponible.', 'error');
+        }
         return;
       }
       if (action === 'new-search') {
@@ -2724,7 +2754,7 @@ const App = (() => {
         '</div>' +
         '<div style="background:rgba(0,0,0,0.2);padding:10px;border-radius:8px;margin-bottom:12px;">' + medsHtml + '</div>' +
         '<div class="reservation-confirm-timer" data-expires="' + expiresIso + '" style="color:var(--gold-500);font-size:13px;margin-bottom:12px;">⏱️ ' + (remMin > 0 ? ('Expire dans <strong>' + remMin + ' min</strong>') : '<strong style="color:var(--red-400)">Expirée</strong>') + '</div>' +
-        '<div style="display:flex;gap:8px;flex-wrap:wrap;">' + phoneBtn + waBtn + '<button type="button" class="btn btn-route" data-action="route-pid" data-pid="' + escapeHtml(pid) + '">🗺️ Y aller</button></div></div>';
+        '<div style="display:flex;gap:8px;flex-wrap:wrap;">' + (pid ? '<button type="button" class="btn" data-action="chat-res" data-pid="' + escapeHtml(pid) + '" data-pname="' + escapeHtml(data.name || 'Pharmacie') + '" data-code="' + code + '" style="background:rgba(16,185,129,0.18);color:#34d399;border:1px solid rgba(16,185,129,0.5);font-weight:800;">💬 Chat Pharmacie (Anonyme)</button>' : '') + phoneBtn + waBtn + '<button type="button" class="btn btn-route" data-action="route-pid" data-pid="' + escapeHtml(pid) + '">🗺️ Y aller</button></div></div>';
     }).join('');
 
     var listEl = $('#pharmacy-list');

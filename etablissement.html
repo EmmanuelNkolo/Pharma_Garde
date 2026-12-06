@@ -1,15 +1,17 @@
 <!DOCTYPE html>
 <html lang="fr">
+
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <meta name="description" content="Pharma-Garde — Espace Laboratoires d'Analyses Médicales, Hôpitaux & Cliniques au Cameroun. Géolocalisation patient, services, examens et bilans.">
+  <meta name="description"
+    content="Pharma-Garde — Espace Laboratoires d'Analyses Médicales, Hôpitaux & Cliniques au Cameroun. Géolocalisation patient, services, examens et bilans.">
   <meta name="robots" content="noindex, nofollow">
   <link rel="canonical" href="https://pharma-garde.vercel.app/etablissement.html">
   <meta name="theme-color" content="#07141f">
   <title>Pharma-Garde — Laboratoires, Hôpitaux &amp; Cliniques</title>
 
-  <link rel="manifest" href="manifest.json?v=28.0">
+  <link rel="manifest" href="manifest.json?v=29.0">
   <link rel="icon" type="image/png" sizes="64x64" href="favicon.png">
   <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
   <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
@@ -17,7 +19,8 @@
   <meta property="og:type" content="website">
   <meta property="og:title" content="Pharma-Garde — Laboratoires, Hôpitaux & Cliniques">
   <meta property="og:url" content="https://pharma-garde.vercel.app/etablissement.html">
-  <meta property="og:description" content="Portail MINSANTE pour Laboratoires, Hôpitaux et Cliniques : résultats d'analyses DMP, passerelle SIL/SIH HL7/FHIR et réservations patients.">
+  <meta property="og:description"
+    content="Portail MINSANTE pour Laboratoires, Hôpitaux et Cliniques : résultats d'analyses DMP, passerelle SIL/SIH HL7/FHIR et réservations patients.">
   <meta property="og:image" content="https://pharma-garde.vercel.app/icon-512.png">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:image" content="https://pharma-garde.vercel.app/icon-512.png">
@@ -25,13 +28,15 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/design-system.css?v=28.0">
-  <link rel="stylesheet" href="css/pro.css?v=28.0">
-  <link rel="stylesheet" href="css/pharma-auth.css?v=28.0">
-  <link rel="stylesheet" href="css/grossiste.css?v=28.0">
-  <link rel="stylesheet" href="css/pro-polish-v15.css?v=28.0">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap"
+    rel="stylesheet">
+  <link rel="stylesheet" href="css/design-system.css?v=29.0">
+  <link rel="stylesheet" href="css/pro.css?v=29.0">
+  <link rel="stylesheet" href="css/pharma-auth.css?v=29.0">
+  <link rel="stylesheet" href="css/grossiste.css?v=29.0">
+  <link rel="stylesheet" href="css/pro-polish-v15.css?v=29.0">
 </head>
+
 <body>
   <div class="app-container">
 
@@ -49,34 +54,44 @@
         </div>
 
         <div class="pa-auth-tabs" role="tablist" aria-label="Mode d'accès Établissement">
-          <button type="button" role="tab" aria-selected="true" class="pa-auth-tab active" data-fac-view="login" data-fac-tab="login">🔐 Connexion</button>
-          <button type="button" role="tab" aria-selected="false" class="pa-auth-tab" data-fac-view="register" data-fac-tab="register">📝 Inscription</button>
+          <button type="button" role="tab" aria-selected="true" class="pa-auth-tab active" data-fac-view="login"
+            data-fac-tab="login">🔐 Connexion</button>
+          <button type="button" role="tab" aria-selected="false" class="pa-auth-tab" data-fac-view="register"
+            data-fac-tab="register">📝 Inscription</button>
         </div>
 
         <form id="fac-login-form" class="glass-card pa-card" novalidate>
           <div class="pa-head">
             <div class="pa-icon" style="font-size:32px;">🔬</div>
             <h1 class="pa-title" style="color:#fbbf24;">Laboratoires, Hôpitaux &amp; Cliniques</h1>
-            <p class="pa-subtitle">Publiez vos examens, connectez votre SIL/SIH et recevez les réservations patients.</p>
+            <p class="pa-subtitle">Publiez vos examens, connectez votre SIL/SIH et recevez les réservations patients.
+            </p>
           </div>
           <div class="form-group">
             <label class="pa-label" for="fac-login-email">Email professionnel <span class="req">*</span></label>
-            <input type="email" id="fac-login-email" class="form-input" placeholder="contact@labo-clinique.cm" autocomplete="email">
+            <input type="email" id="fac-login-email" class="form-input" placeholder="contact@labo-clinique.cm"
+              autocomplete="email">
           </div>
           <div class="form-group">
             <label class="pa-label" for="fac-login-password">Mot de passe <span class="req">*</span></label>
-            <input type="password" id="fac-login-password" class="form-input" placeholder="••••••••" autocomplete="current-password">
+            <input type="password" id="fac-login-password" class="form-input" placeholder="••••••••"
+              autocomplete="current-password">
           </div>
           <button type="button" class="pa-forgot" data-fac-view="reset">Mot de passe oublié ?</button>
-          <button type="button" id="btn-fac-login" class="btn btn--primary btn--block" style="margin-top:12px;">Se connecter à l'Espace Établissement</button>
+          <button type="button" id="btn-fac-login" class="btn btn--primary btn--block" style="margin-top:12px;">Se
+            connecter à l'Espace Établissement</button>
 
-          <div style="margin-top:14px; padding:10px 12px; border-radius:10px; background:rgba(196,181,253,0.08); border:1px solid rgba(196,181,253,0.25); font-size:11.5px; color:#cbd5e1; line-height:1.5;">
-            🔒 Accès réservé aux établissements agréés MINSANTE. En cas d'urgence vitale, contacter immédiatement le <strong>SAMU 119 / Pompiers 118</strong>.
+          <div
+            style="margin-top:14px; padding:10px 12px; border-radius:10px; background:rgba(196,181,253,0.08); border:1px solid rgba(196,181,253,0.25); font-size:11.5px; color:#cbd5e1; line-height:1.5;">
+            🔒 Accès réservé aux établissements agréés MINSANTE. En cas d'urgence vitale, contacter immédiatement le
+            <strong>SAMU 119 / Pompiers 118</strong>.
           </div>
 
           <div class="pa-switch-link" style="margin-top:16px;">
             <span style="font-size:13px; color:var(--text-muted);">Nouvel établissement ?</span>
-            <button type="button" class="btn btn--ghost" data-fac-view="register" style="font-size:14px; color:var(--emerald-400); font-weight:700;">Inscrire mon Laboratoire / Hôpital →</button>
+            <button type="button" class="btn btn--ghost" data-fac-view="register"
+              style="font-size:14px; color:var(--emerald-400); font-weight:700;">Inscrire mon Laboratoire / Hôpital
+              →</button>
           </div>
         </form>
 
@@ -84,7 +99,8 @@
           <div class="pa-head">
             <div class="pa-icon" style="font-size:32px;">🏥</div>
             <h2 class="pa-title" style="color:#fbbf24;">Inscription Établissement de Santé</h2>
-            <p class="pa-subtitle">Laboratoire d'analyses, Hôpital, Clinique ou Centre d'imagerie (14 jours d'essai gratuit).</p>
+            <p class="pa-subtitle">Laboratoire d'analyses, Hôpital, Clinique ou Centre d'imagerie (14 jours d'essai
+              gratuit).</p>
           </div>
           <div class="pa-grid-2">
             <div class="form-group">
@@ -98,41 +114,68 @@
             </div>
             <div class="form-group">
               <label class="pa-label" for="fac-reg-license">N° Agrément MINSANTE <span class="req">*</span></label>
-              <input type="text" id="fac-reg-license" class="form-input" placeholder="Ex : MINSANTE-LAB-2024-051" style="text-transform:uppercase;">
+              <input type="text" id="fac-reg-license" class="form-input" placeholder="Ex : MINSANTE-LAB-2024-051"
+                style="text-transform:uppercase;">
             </div>
           </div>
           <div class="pa-grid-2">
-            <div class="form-group"><label class="pa-label" for="fac-reg-name">Nom de l'établissement <span class="req">*</span></label><input type="text" id="fac-reg-name" class="form-input" placeholder="Ex : Laboratoire BioSanté"></div>
-            <div class="form-group"><label class="pa-label" for="fac-reg-director">Directeur / Biologiste Responsable</label><input type="text" id="fac-reg-director" class="form-input" placeholder="Ex : Dr Paul Essomba"></div>
+            <div class="form-group"><label class="pa-label" for="fac-reg-name">Nom de l'établissement <span
+                  class="req">*</span></label><input type="text" id="fac-reg-name" class="form-input"
+                placeholder="Ex : Laboratoire BioSanté"></div>
+            <div class="form-group"><label class="pa-label" for="fac-reg-director">Directeur / Biologiste
+                Responsable</label><input type="text" id="fac-reg-director" class="form-input"
+                placeholder="Ex : Dr Paul Essomba"></div>
           </div>
           <div class="pa-grid-2">
-            <div class="form-group"><label class="pa-label" for="fac-reg-city">Ville <span class="req">*</span></label><input type="text" id="fac-reg-city" class="form-input" value="Douala"></div>
-            <div class="form-group"><label class="pa-label" for="fac-reg-quarter">Quartier</label><input type="text" id="fac-reg-quarter" class="form-input" placeholder="Ex : Akwa"></div>
+            <div class="form-group"><label class="pa-label" for="fac-reg-city">Ville <span
+                  class="req">*</span></label><input type="text" id="fac-reg-city" class="form-input" value="Douala">
+            </div>
+            <div class="form-group"><label class="pa-label" for="fac-reg-quarter">Quartier</label><input type="text"
+                id="fac-reg-quarter" class="form-input" placeholder="Ex : Akwa"></div>
           </div>
           <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:flex-end; margin-bottom:12px;">
-            <div class="form-group" style="flex:1; min-width:110px; margin:0;"><label class="pa-label" for="fac-reg-lat">Latitude</label><input type="text" id="fac-reg-lat" class="form-input" placeholder="4.0511"></div>
-            <div class="form-group" style="flex:1; min-width:110px; margin:0;"><label class="pa-label" for="fac-reg-lng">Longitude</label><input type="text" id="fac-reg-lng" class="form-input" placeholder="9.7085"></div>
-            <button type="button" id="btn-fac-gps" class="btn btn--secondary btn--sm" style="min-height:46px;">📡 GPS</button>
+            <div class="form-group" style="flex:1; min-width:110px; margin:0;"><label class="pa-label"
+                for="fac-reg-lat">Latitude</label><input type="text" id="fac-reg-lat" class="form-input"
+                placeholder="4.0511"></div>
+            <div class="form-group" style="flex:1; min-width:110px; margin:0;"><label class="pa-label"
+                for="fac-reg-lng">Longitude</label><input type="text" id="fac-reg-lng" class="form-input"
+                placeholder="9.7085"></div>
+            <button type="button" id="btn-fac-gps" class="btn btn--secondary btn--sm" style="min-height:46px;">📡
+              GPS</button>
           </div>
           <div class="pa-grid-2">
-            <div class="form-group"><label class="pa-label" for="fac-reg-phone">Téléphone <span class="req">*</span></label><input type="tel" id="fac-reg-phone" class="form-input" placeholder="699 22 01 40"></div>
-            <div class="form-group"><label class="pa-label" for="fac-reg-hours">Horaires</label><input type="text" id="fac-reg-hours" class="form-input" value="07:00 - 19:00"></div>
+            <div class="form-group"><label class="pa-label" for="fac-reg-phone">Téléphone <span
+                  class="req">*</span></label><input type="tel" id="fac-reg-phone" class="form-input"
+                placeholder="699 22 01 40"></div>
+            <div class="form-group"><label class="pa-label" for="fac-reg-hours">Horaires</label><input type="text"
+                id="fac-reg-hours" class="form-input" value="07:00 - 19:00"></div>
           </div>
           <div style="display:flex; gap:14px; flex-wrap:wrap; margin:8px 0 12px;">
-            <label for="fac-reg-emerg" style="display:flex; align-items:center; gap:6px; font-size:12.5px;"><input type="checkbox" id="fac-reg-emerg"> 🚨 Urgences 24h/24</label>
-            <label for="fac-reg-home" style="display:flex; align-items:center; gap:6px; font-size:12.5px;"><input type="checkbox" id="fac-reg-home" checked> 🏠 Prélèvement à domicile</label>
+            <label for="fac-reg-emerg" style="display:flex; align-items:center; gap:6px; font-size:12.5px;"><input
+                type="checkbox" id="fac-reg-emerg"> 🚨 Urgences 24h/24</label>
+            <label for="fac-reg-home" style="display:flex; align-items:center; gap:6px; font-size:12.5px;"><input
+                type="checkbox" id="fac-reg-home" checked> 🏠 Prélèvement à domicile</label>
           </div>
           <div class="pa-grid-2">
-            <div class="form-group"><label class="pa-label" for="fac-reg-email">Email professionnel <span class="req">*</span></label><input type="email" id="fac-reg-email" class="form-input" placeholder="contact@etablissement.cm" autocomplete="email"></div>
-            <div class="form-group"><label class="pa-label" for="fac-reg-password">Mot de passe <span class="req">*</span></label><input type="password" id="fac-reg-password" class="form-input" placeholder="Minimum 8 caractères" autocomplete="new-password"></div>
+            <div class="form-group"><label class="pa-label" for="fac-reg-email">Email professionnel <span
+                  class="req">*</span></label><input type="email" id="fac-reg-email" class="form-input"
+                placeholder="contact@etablissement.cm" autocomplete="email"></div>
+            <div class="form-group"><label class="pa-label" for="fac-reg-password">Mot de passe <span
+                  class="req">*</span></label><input type="password" id="fac-reg-password" class="form-input"
+                placeholder="Minimum 8 caractères" autocomplete="new-password"></div>
           </div>
-          <label for="fac-reg-cgu" style="display:flex; align-items:flex-start; gap:8px; font-size:12px; color:#cbd5e1; cursor:pointer; line-height:1.45; margin-top:8px;">
+          <label for="fac-reg-cgu"
+            style="display:flex; align-items:flex-start; gap:8px; font-size:12px; color:#cbd5e1; cursor:pointer; line-height:1.45; margin-top:8px;">
             <input type="checkbox" id="fac-reg-cgu" style="margin-top:3px;">
-            <span>J'atteste détenir un agrément MINSANTE valide et j'accepte les <a href="#" data-fac-action="open-legal" style="color:#c4b5fd; text-decoration:underline;">CGU Établissement &amp; Charte de Confidentialité</a>.</span>
+            <span>J'atteste détenir un agrément MINSANTE valide et j'accepte les <a href="#"
+                data-fac-action="open-legal" style="color:#c4b5fd; text-decoration:underline;">CGU Établissement &amp;
+                Charte de Confidentialité</a>.</span>
           </label>
-          <button type="button" id="btn-fac-register" class="btn btn--primary btn--block" style="margin-top:12px;">Créer mon Espace Établissement</button>
+          <button type="button" id="btn-fac-register" class="btn btn--primary btn--block" style="margin-top:12px;">Créer
+            mon Espace Établissement</button>
           <div class="pa-switch-link" style="margin-top:12px;">
-            <button type="button" class="btn btn--ghost" data-fac-view="login" style="font-size:13px;">Déjà inscrit ? <span style="color:var(--emerald-400); font-weight:700;">Se connecter</span></button>
+            <button type="button" class="btn btn--ghost" data-fac-view="login" style="font-size:13px;">Déjà inscrit ?
+              <span style="color:var(--emerald-400); font-weight:700;">Se connecter</span></button>
           </div>
         </form>
 
@@ -140,15 +183,19 @@
           <div class="pa-head">
             <div class="pa-icon" style="font-size:32px;">🔑</div>
             <h2 class="pa-title" style="color:#fbbf24;">Mot de passe oublié</h2>
-            <p class="pa-subtitle">Saisissez l'email professionnel de votre établissement pour recevoir un lien de réinitialisation.</p>
+            <p class="pa-subtitle">Saisissez l'email professionnel de votre établissement pour recevoir un lien de
+              réinitialisation.</p>
           </div>
           <div class="form-group">
             <label class="pa-label" for="fac-reset-email">Email professionnel <span class="req">*</span></label>
-            <input type="email" id="fac-reset-email" class="form-input" placeholder="contact@labo-clinique.cm" autocomplete="email">
+            <input type="email" id="fac-reset-email" class="form-input" placeholder="contact@labo-clinique.cm"
+              autocomplete="email">
           </div>
-          <button type="button" id="btn-fac-reset" class="btn btn--primary btn--block" style="margin-top:12px;">Envoyer le lien de réinitialisation</button>
+          <button type="button" id="btn-fac-reset" class="btn btn--primary btn--block" style="margin-top:12px;">Envoyer
+            le lien de réinitialisation</button>
           <div class="pa-switch-link" style="margin-top:12px;">
-            <button type="button" class="btn btn--ghost" data-fac-view="login" style="font-size:13px; color:var(--emerald-400);">← Retour à la connexion</button>
+            <button type="button" class="btn btn--ghost" data-fac-view="login"
+              style="font-size:13px; color:var(--emerald-400);">← Retour à la connexion</button>
           </div>
         </form>
 
@@ -156,17 +203,21 @@
           <div class="pa-head">
             <div class="pa-icon" style="font-size:32px;">🔐</div>
             <h2 class="pa-title" style="color:#fbbf24;">Nouveau mot de passe</h2>
-            <p class="pa-subtitle">Choisissez un nouveau mot de passe d'au moins 8 caractères pour votre Espace Établissement.</p>
+            <p class="pa-subtitle">Choisissez un nouveau mot de passe d'au moins 8 caractères pour votre Espace
+              Établissement.</p>
           </div>
           <div class="form-group">
             <label class="pa-label" for="fac-new-pwd-1">Nouveau mot de passe <span class="req">*</span></label>
-            <input type="password" id="fac-new-pwd-1" class="form-input" placeholder="Minimum 8 caractères" autocomplete="new-password">
+            <input type="password" id="fac-new-pwd-1" class="form-input" placeholder="Minimum 8 caractères"
+              autocomplete="new-password">
           </div>
           <div class="form-group">
             <label class="pa-label" for="fac-new-pwd-2">Confirmer le mot de passe <span class="req">*</span></label>
-            <input type="password" id="fac-new-pwd-2" class="form-input" placeholder="Retapez le mot de passe" autocomplete="new-password">
+            <input type="password" id="fac-new-pwd-2" class="form-input" placeholder="Retapez le mot de passe"
+              autocomplete="new-password">
           </div>
-          <button type="button" id="btn-fac-save-new-pwd" class="btn btn--primary btn--block" style="margin-top:12px;">Enregistrer le nouveau mot de passe</button>
+          <button type="button" id="btn-fac-save-new-pwd" class="btn btn--primary btn--block"
+            style="margin-top:12px;">Enregistrer le nouveau mot de passe</button>
         </form>
       </div>
     </div>
@@ -176,7 +227,9 @@
       <header class="grossiste-header">
         <div class="grossiste-header__left">
           <a href="index.html" class="pg-home" title="Retour à l'accueil" aria-label="Retour à l'accueil">←</a>
-          <div class="pg-logo"><div class="cross"></div></div>
+          <div class="pg-logo">
+            <div class="cross"></div>
+          </div>
           <div class="pg-brand">
             <span class="pg-brand__name">Pharma-Garde</span>
             <span class="pg-brand__space" style="color:#c4b5fd;">Labos, Hôpitaux &amp; Cliniques</span>
@@ -187,46 +240,79 @@
           <span id="fac-header-meta" class="grossiste-code-pill">MINSANTE</span>
         </div>
         <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-          <button type="button" class="btn btn--secondary btn--sm" data-fac-action="open-dmp" style="border-color:rgba(45,212,191,0.5); color:#2dd4bf; font-weight:800;">📂 Carnet Patient</button>
+          <button type="button" class="btn btn--secondary btn--sm" data-pgm-open-inbox="1" data-my-role="facility" style="position:relative; border-color:rgba(56,189,248,0.45); color:#7dd3fc; font-weight:800;">
+            💬 Messagerie <span data-pgm-unread-badge="1" style="display:none; margin-left:4px; padding:0 6px; border-radius:999px; background:#10b981; color:#052e16; font-size:10px; font-weight:900;"></span>
+          </button>
+          <button type="button" class="btn btn--secondary btn--sm" data-fac-action="open-dmp"
+            style="border-color:rgba(45,212,191,0.5); color:#2dd4bf; font-weight:800;">📂 Carnet Patient</button>
+          <button type="button" class="btn btn--icon" data-pg-open-ticket="1" data-actor-role="facility" data-actor-name="Établissement" title="Support &amp; Ticket In-App" aria-label="Support Pharma-Garde">🎫</button>
           <div id="fac-sub-badge-slot" data-pg-sub-badge="true"></div>
           <div class="lang-switch">
             <button type="button" class="lang-switch__btn active" data-lang="fr">FR</button>
             <button type="button" class="lang-switch__btn" data-lang="en">EN</button>
           </div>
-          <button type="button" class="btn btn--secondary btn--sm" id="btn-fac-logout" style="color:#f87171;">Déconnexion</button>
+          <button type="button" class="btn btn--secondary btn--sm" id="btn-fac-logout"
+            style="color:#f87171;">Déconnexion</button>
         </div>
       </header>
 
       <nav class="grossiste-nav" role="tablist" aria-label="Pôles Établissement">
-        <button type="button" role="tab" aria-selected="true" class="grossiste-tab active" id="ftab-analyses" data-fac-action="switch-tab" data-tab="analyses">
+        <button type="button" role="tab" aria-selected="true" class="grossiste-tab active" id="ftab-analyses"
+          data-fac-action="switch-tab" data-tab="analyses">
           <span class="grossiste-tab__icon">🧪</span>
-          <div><div>Analyses &amp; Résultats</div><div style="font-size:10.5px;opacity:0.75;">SIL/SIH &amp; Dépôt DMP</div></div>
+          <div>
+            <div>Analyses &amp; Résultats</div>
+            <div style="font-size:10.5px;opacity:0.75;">SIL/SIH &amp; Dépôt DMP</div>
+          </div>
         </button>
-        <button type="button" role="tab" aria-selected="false" class="grossiste-tab" id="ftab-connector" data-fac-action="switch-tab" data-tab="connector">
+        <button type="button" role="tab" aria-selected="false" class="grossiste-tab" id="ftab-connector"
+          data-fac-action="switch-tab" data-tab="connector">
           <span class="grossiste-tab__icon">🔌</span>
-          <div><div>Connecteur SIL / SIH</div><div style="font-size:10.5px;opacity:0.75;">HL7 · FHIR · API Auto</div></div>
+          <div>
+            <div>Connecteur SIL / SIH</div>
+            <div style="font-size:10.5px;opacity:0.75;">HL7 · FHIR · API Auto</div>
+          </div>
         </button>
-        <button type="button" role="tab" aria-selected="false" class="grossiste-tab" id="ftab-services" data-fac-action="switch-tab" data-tab="services">
+        <button type="button" role="tab" aria-selected="false" class="grossiste-tab" id="ftab-services"
+          data-fac-action="switch-tab" data-tab="services">
           <span class="grossiste-tab__icon">🔬</span>
-          <div><div>Services &amp; Examens</div><div style="font-size:10.5px;opacity:0.75;">Catalogue &amp; Tarifs</div></div>
+          <div>
+            <div>Services &amp; Examens</div>
+            <div style="font-size:10.5px;opacity:0.75;">Catalogue &amp; Tarifs</div>
+          </div>
         </button>
-        <button type="button" role="tab" aria-selected="false" class="grossiste-tab" id="ftab-promos" data-fac-action="switch-tab" data-tab="promos">
+        <button type="button" role="tab" aria-selected="false" class="grossiste-tab" id="ftab-promos"
+          data-fac-action="switch-tab" data-tab="promos">
           <span class="grossiste-tab__icon">📢</span>
-          <div><div>Promotions &amp; Bilans</div><div style="font-size:10.5px;opacity:0.75;">Campagnes Patients</div></div>
+          <div>
+            <div>Promotions &amp; Bilans</div>
+            <div style="font-size:10.5px;opacity:0.75;">Campagnes Patients</div>
+          </div>
         </button>
-        <button type="button" role="tab" aria-selected="false" class="grossiste-tab" id="ftab-bookings" data-fac-action="switch-tab" data-tab="bookings">
+        <button type="button" role="tab" aria-selected="false" class="grossiste-tab" id="ftab-bookings"
+          data-fac-action="switch-tab" data-tab="bookings">
           <span class="grossiste-tab__icon">📅</span>
-          <div><div>RDV &amp; Prélèvements</div><div style="font-size:10.5px;opacity:0.75;">Demandes Patients</div></div>
+          <div>
+            <div>RDV &amp; Prélèvements</div>
+            <div style="font-size:10.5px;opacity:0.75;">Demandes Patients</div>
+          </div>
         </button>
-        <button type="button" role="tab" aria-selected="false" class="grossiste-tab" id="ftab-profile" data-fac-action="switch-tab" data-tab="profile">
+        <button type="button" role="tab" aria-selected="false" class="grossiste-tab" id="ftab-profile"
+          data-fac-action="switch-tab" data-tab="profile">
           <span class="grossiste-tab__icon">🗺️</span>
-          <div><div>GPS &amp; Paramètres</div><div style="font-size:10.5px;opacity:0.75;">Visibilité Carte &amp; Pro</div></div>
+          <div>
+            <div>GPS &amp; Paramètres</div>
+            <div style="font-size:10.5px;opacity:0.75;">Visibilité Carte &amp; Pro</div>
+          </div>
         </button>
       </nav>
 
       <main class="grossiste-main">
-        <div id="fac-minsante-pending-banner" class="hidden" style="margin-bottom:14px; padding:12px 16px; border-radius:12px; background:rgba(245,158,11,0.12); border:1px solid rgba(251,191,36,0.45); color:#fde68a; font-size:12.5px; line-height:1.5;">
-          ⏳ <strong>Agrément MINSANTE en cours de vérification</strong> — Vous pouvez préparer votre catalogue d'examens et votre passerelle SIL/SIH. La visibilité dans l'annuaire patient, les réservations et la publication vers les Carnets Médicaux (DMP) seront activées dès validation.
+        <div id="fac-minsante-pending-banner" class="hidden"
+          style="margin-bottom:14px; padding:12px 16px; border-radius:12px; background:rgba(245,158,11,0.12); border:1px solid rgba(251,191,36,0.45); color:#fde68a; font-size:12.5px; line-height:1.5;">
+          ⏳ <strong>Agrément MINSANTE en cours de vérification</strong> — Vous pouvez préparer votre catalogue d'examens
+          et votre passerelle SIL/SIH. La visibilité dans l'annuaire patient, les réservations et la publication vers
+          les Carnets Médicaux (DMP) seront activées dès validation.
         </div>
         <div id="fac-reminder-banner"></div>
         <section id="fpanel-analyses" role="tabpanel"></section>
@@ -239,21 +325,26 @@
     </div>
 
     <div class="toast-container">
-      <div id="toast" class="toast toast--success" role="status" aria-live="polite" aria-atomic="true"><span id="toast-message"></span></div>
+      <div id="toast" class="toast toast--success" role="status" aria-live="polite" aria-atomic="true"><span
+          id="toast-message"></span></div>
     </div>
   </div>
 
   <!-- Scripts critiques avec SRI SHA-384 ; html2pdf & patient-dmp chargés à la demande -->
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js" integrity="sha384-GFr3yTh5lJznCbZfpTtXnwboFsxqtTQoeTZCRHhE0579KrRmlCzen5AA8ohaB5ug" crossorigin="anonymous"></script>
-  <script src="js/core/supabaseClient.js?v=28.0"></script>
-  <script src="js/core/core.js?v=28.0"></script>
-  <script src="js/core/i18n.js?v=28.0"></script>
-  <script src="js/shared/network.js?v=28.0"></script>
-  <script src="js/shared/subscription.js?v=28.0"></script>
-  <script src="js/shared/pro-geolocation.js?v=28.0"></script>
-  <script src="js/shared/push-notifications.js?v=28.0"></script>
-  <script src="js/etablissement/store.js?v=28.0"></script>
-  <script src="js/etablissement/lab-results-module.js?v=28.0"></script>
-  <script src="js/etablissement/app.js?v=28.0"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"
+    integrity="sha384-GFr3yTh5lJznCbZfpTtXnwboFsxqtTQoeTZCRHhE0579KrRmlCzen5AA8ohaB5ug"
+    crossorigin="anonymous"></script>
+  <script src="js/core/supabaseClient.js?v=29.0"></script>
+  <script src="js/core/core.js?v=29.0"></script>
+  <script src="js/core/i18n.js?v=29.0"></script>
+  <script src="js/shared/network.js?v=29.0"></script>
+  <script src="js/shared/subscription.js?v=29.0"></script>
+  <script src="js/shared/pro-geolocation.js?v=29.0"></script>
+  <script src="js/shared/push-notifications.js?v=29.0"></script>
+  <script src="js/shared/pg-messaging.js?v=29.0"></script>
+  <script src="js/etablissement/store.js?v=29.0"></script>
+  <script src="js/etablissement/lab-results-module.js?v=29.0"></script>
+  <script src="js/etablissement/app.js?v=29.0"></script>
 </body>
+
 </html>

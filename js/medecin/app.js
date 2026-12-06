@@ -70,7 +70,7 @@
 
   async function ensureDmpLoaded() {
     if (window.PGPatientDMP) return window.PGPatientDMP;
-    await loadScriptOnce('js/shared/patient-dmp.js?v=28.0');
+    await loadScriptOnce('js/shared/patient-dmp.js?v=29.0');
     return window.PGPatientDMP || null;
   }
 
@@ -79,10 +79,10 @@
     if (!document.querySelector('link[href*="admin-portal.css"]')) {
       const l = document.createElement('link');
       l.rel = 'stylesheet';
-      l.href = 'css/admin-portal.css?v=28.0';
+      l.href = 'css/admin-portal.css?v=29.0';
       document.head.appendChild(l);
     }
-    return loadScriptOnce('js/shared/admin-portal.js?v=28.0');
+    return loadScriptOnce('js/shared/admin-portal.js?v=29.0');
   }
 
   try {
@@ -458,6 +458,9 @@
     document.getElementById('btn-doc-logout')?.addEventListener('click', () => {
       if (autoAvailTimer) { clearInterval(autoAvailTimer); autoAvailTimer = null; }
       if (profSigPad && profSigPad.destroy) { profSigPad.destroy(); profSigPad = null; }
+      if (window.PGMessaging && typeof window.PGMessaging.cleanup === 'function') {
+        window.PGMessaging.cleanup();
+      }
       currentDoctor = null;
       selectedConsultId = null;
       MedecinStore.clearSession();
@@ -545,6 +548,21 @@
         saveProfileAndSignature();
       } else if (action === 'export-fhir') {
         exportFhirCabinetBundle();
+      } else if (action === 'submit-exam-order') {
+        submitExamOrder();
+      } else if (action === 'chat-lab-exam') {
+        if (window.PGMessaging) {
+          PGMessaging.openThread({
+            contextType: 'lab_result',
+            contextRef: btn.getAttribute('data-ref') || '',
+            title: 'Labo — ' + (btn.getAttribute('data-ref') || 'Examen'),
+            myRole: 'doctor',
+            peerRole: 'facility',
+            peerActorId: btn.getAttribute('data-fac-id') || '',
+            peerName: btn.getAttribute('data-fac-name') || 'Laboratoire',
+            quickReplies: ['Pouvez-vous confirmer cette valeur critique ?', 'Merci de préciser la méthode analytique utilisée.']
+          });
+        }
       } else if (action === 'refresh-consults') {
         if (currentDoctor) {
           MedecinStore.syncConsultations(currentDoctor.id).then(() => renderConsultsPanel()).catch(() => {});
@@ -705,10 +723,14 @@
       }
     }
     if (currentDoctor && typeof MedecinStore.syncConsultations === 'function') {
+      if (window.PGMessaging && typeof PGMessaging.startInboxWatch === 'function') {
+        PGMessaging.startInboxWatch({ myRole: 'doctor' }).catch(() => {});
+      }
       Promise.allSettled([
         MedecinStore.syncConsultations(currentDoctor.id),
         MedecinStore.syncPrescriptions(currentDoctor.id),
-        MedecinStore.syncAppointments(currentDoctor.id)
+        MedecinStore.syncAppointments(currentDoctor.id),
+        typeof MedecinStore.syncExamOrders === 'function' ? MedecinStore.syncExamOrders(currentDoctor.id) : Promise.resolve()
       ]).then(() => {
         if (activeTab === 'consults') renderConsultsPanel();
         else if (activeTab === 'prescriptions') renderPrescriptionsPanel();
@@ -738,6 +760,12 @@
               toast('📅 Nouvelle demande de rendez-vous patient reçue !', 'info');
             } else if (evt && evt.type === 'message' && evt.senderRole === 'patient' && activeTab !== 'consults') {
               toast('💬 Nouveau message d\'un patient en téléconsultation !', 'info');
+            } else if (evt && evt.type === 'exam_order' && evt.examOrder && evt.examOrder.status === 'completed') {
+              toast(evt.examOrder.has_critical_flag
+                ? `🚨 RÉSULTAT LABO CRITIQUE reçu (${evt.examOrder.order_code}) !`
+                : `🔬 Résultat d'examen reçu (${evt.examOrder.order_code}) !`,
+                evt.examOrder.has_critical_flag ? 'error' : 'success');
+              if (activeTab === 'prescriptions') renderPrescriptionsPanel();
             }
           }
         });
@@ -1044,9 +1072,11 @@
           <div style="display:flex; flex-direction:column; gap:10px;">
             ${rxs.length === 0 ? '<div style="text-align:center; padding:24px; color:#94a3b8;">Aucune ordonnance émise pour l\'instant.</div>' : rxs.map((r) => `
               <div style="padding:12px; border-radius:12px; background:rgba(15,23,42,0.65); border:1px solid rgba(45,212,191,0.28);">
-                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:5px;">
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:5px; gap:6px; flex-wrap:wrap;">
                   <strong style="color:#fbbf24; font-family:monospace;">${esc(r.rx_code)}</strong>
-                  <span style="font-size:11px; color:#94a3b8;">${esc(new Date(r.created_at).toLocaleString('fr-FR'))}</span>
+                  <span style="font-size:11px; color:${r.dispensation_status === 'dispensed' ? '#34d399' : '#94a3b8'}; font-weight:${r.dispensation_status === 'dispensed' ? '800' : '500'};">
+                    ${r.dispensation_status === 'dispensed' ? '✅ Délivrée' : (r.dispensation_status === 'partially_dispensed' ? '⚠️ Partielle' : esc(new Date(r.created_at).toLocaleString('fr-FR')))}
+                  </span>
                 </div>
                 <div style="font-size:13px; font-weight:700; color:#fff;">👤 ${esc(r.patient_alias)}</div>
                 <div style="font-size:12px; color:#cbd5e1; margin:4px 0 8px;">💊 ${(r.medications || []).map((m) => esc(m.name)).join(' · ')}</div>
@@ -1056,7 +1086,101 @@
           </div>
         </div>
       </div>
+
+      <!-- v29.0 : Prescription d'Examens Biologiques & Imagerie (Médecin → Patient → Labo/Hôpital → Retour) -->
+      ${renderExamOrdersBlock(consults, isVerified)}
     `;
+  }
+
+  function renderExamOrdersBlock(consults, isVerified) {
+    const orders = (MedecinStore.getExamOrders ? MedecinStore.getExamOrders() : []);
+    const stBadge = (eo) => {
+      if (eo.has_critical_flag) return '<span style="background:rgba(239,68,68,0.22);color:#f87171;padding:2px 8px;border-radius:999px;font-size:10.5px;font-weight:900;">🚨 CRITIQUE</span>';
+      if (eo.status === 'completed') return '<span style="background:rgba(16,185,129,0.2);color:#34d399;padding:2px 8px;border-radius:999px;font-size:10.5px;font-weight:800;">✅ Résultat reçu</span>';
+      if (eo.status === 'booked') return '<span style="background:rgba(56,189,248,0.18);color:#7dd3fc;padding:2px 8px;border-radius:999px;font-size:10.5px;font-weight:800;">📅 RDV Labo pris</span>';
+      return '<span style="background:rgba(251,191,36,0.18);color:#fbbf24;padding:2px 8px;border-radius:999px;font-size:10.5px;font-weight:800;">⏳ Prescrit</span>';
+    };
+    return `
+      <div style="display:grid; grid-template-columns:1fr 1fr; gap:16px; margin-top:16px;" class="pg-two-col">
+        <div class="pharm-card" style="border-color:rgba(167,139,250,0.4);">
+          <h3 style="margin:0 0 10px; font-size:15px; font-weight:800; color:#c4b5fd;">🔬 Prescrire un Bilan / Examen (Labo · Hôpital)</h3>
+          <p style="font-size:12px; color:#94a3b8; margin:0 0 10px;">
+            Le patient réserve en 1 clic chez un laboratoire ou hôpital partenaire — le compte-rendu vous revient automatiquement ici avec alerte si valeur critique.
+          </p>
+          <div class="pa-grid-2" style="margin-bottom:8px;">
+            <div class="form-group">
+              <label class="form-label" for="exm-patient-name">Patient *</label>
+              <input type="text" id="exm-patient-name" class="form-input" placeholder="Nom / Alias" value="${esc((consults.find((c) => c.id === selectedConsultId) || {}).patient_alias || '')}">
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="exm-urgency">Urgence</label>
+              <select id="exm-urgency" class="form-input form-select">
+                <option value="normal">Standard</option>
+                <option value="urgent">🚨 Urgent</option>
+              </select>
+            </div>
+          </div>
+          <div class="form-group" style="margin-bottom:8px;">
+            <label class="form-label" for="exm-list">Examens prescrits (séparés par une virgule) *</label>
+            <input type="text" id="exm-list" class="form-input" placeholder="Ex : NFS, Goutte épaisse, Glycémie à jeun, CRP">
+          </div>
+          <div class="form-group" style="margin-bottom:10px;">
+            <label class="form-label" for="exm-indication">Renseignements cliniques pour le biologiste</label>
+            <input type="text" id="exm-indication" class="form-input" placeholder="Ex : Fièvre depuis 72h, suspicion paludisme...">
+          </div>
+          <button type="button" class="btn btn--primary btn--block" data-action="submit-exam-order" ${isVerified ? '' : 'disabled'}>
+            ${isVerified ? '🔬 Prescrire &amp; Transmettre le Bon d\'Examens' : '⏳ Validation ONMC requise'}
+          </button>
+        </div>
+
+        <div class="pharm-card">
+          <h3 style="margin:0 0 10px; font-size:15px; font-weight:800; color:#38bdf8;">📥 Suivi Bons d'Examens &amp; Retours Labo (${orders.length})</h3>
+          <div style="display:flex; flex-direction:column; gap:8px; max-height:360px; overflow-y:auto;">
+            ${orders.length === 0 ? '<div style="text-align:center; padding:22px; color:#94a3b8; font-size:12.5px;">Aucun bon d\'examen prescrit.</div>' : orders.map((eo) => `
+              <div style="padding:10px 12px; border-radius:10px; background:rgba(15,23,42,0.7); border:1px solid ${eo.has_critical_flag ? 'rgba(239,68,68,0.6)' : 'rgba(56,189,248,0.28)'};">
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap; margin-bottom:4px;">
+                  <strong style="color:#fbbf24; font-family:monospace; font-size:12px;">${esc(eo.order_code)}</strong>
+                  ${stBadge(eo)}
+                </div>
+                <div style="font-size:12.5px; font-weight:700; color:#fff;">👤 ${esc(eo.patient_alias)} · 🔬 ${(eo.exams || []).map((x) => esc(x.name || x)).join(', ')}</div>
+                ${eo.facility_name ? `<div style="font-size:11.5px; color:#c4b5fd; margin-top:2px;">🏥 ${esc(eo.facility_name)}${eo.lab_order_code ? ' · Réf. ' + esc(eo.lab_order_code) : ''}</div>` : ''}
+                ${eo.result_summary ? `<div style="font-size:12px; color:#d1fae5; margin-top:5px; padding:6px 8px; border-radius:8px; background:rgba(16,185,129,0.12);">📋 ${esc(eo.result_summary)}</div>` : ''}
+                ${eo.facility_id ? `
+                  <div style="margin-top:6px;">
+                    <button type="button" class="btn btn--secondary btn--sm" data-action="chat-lab-exam" data-fac-id="${esc(eo.facility_id)}" data-fac-name="${esc(eo.facility_name || 'Laboratoire')}" data-ref="${esc(eo.lab_order_code || eo.order_code)}" style="font-size:11px; color:#7dd3fc;">💬 Contacter le Labo / Biologiste</button>
+                  </div>
+                ` : ''}
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  async function submitExamOrder() {
+    if (!currentDoctor) return;
+    const rawExams = (document.getElementById('exm-list')?.value || '').trim();
+    const exams = rawExams.split(/[,;\n]+/).map((s) => s.trim()).filter(Boolean).map((name) => ({ name }));
+    if (exams.length === 0) {
+      toast('⚠️ Indiquez au moins un examen à prescrire.', 'error');
+      return;
+    }
+    const cid = document.getElementById('rx-consult-select')?.value || selectedConsultId || '';
+    const consult = MedecinStore.getConsultations().find((c) => c.id === cid) || null;
+    try {
+      const order = await MedecinStore.createExamOrder(currentDoctor, consult, {
+        patient_alias: document.getElementById('exm-patient-name')?.value || 'Patient',
+        patient_code: (document.getElementById('rx-patient-code')?.value || '').trim().toUpperCase(),
+        exams,
+        clinical_indication: document.getElementById('exm-indication')?.value || '',
+        urgency: document.getElementById('exm-urgency')?.value || 'normal'
+      });
+      toast(`🔬 Bon d'examens ${order.order_code} transmis au patient !`, 'success');
+      renderPrescriptionsPanel();
+    } catch (err) {
+      toast('❌ ' + (err && err.message ? err.message : 'Erreur prescription examens'), 'error');
+    }
   }
 
   function addRxMedRow() {
@@ -1085,15 +1209,16 @@
       if (name) meds.push({ name, dosage, duration });
     });
     try {
+      const rawCode = (document.getElementById('rx-patient-code')?.value || '').trim().toUpperCase();
       const rx = await MedecinStore.issueSignedPrescription(currentDoctor, consult, {
         patient_alias: document.getElementById('rx-patient-name')?.value || 'Patient',
+        patient_code: /^PG-PAT-[A-Z0-9-]{4,}$/i.test(rawCode) ? rawCode : '',
         diagnosis: document.getElementById('rx-diagnosis')?.value || '',
         advice: document.getElementById('rx-advice')?.value || '',
         medications: meds
       });
 
       // C5 : Zéro fallback codé en dur `'PG-PAT-237890'` ! Envoi DMP uniquement si un code explicite valide est saisi.
-      const rawCode = (document.getElementById('rx-patient-code')?.value || '').trim().toUpperCase();
       let dmpSent = false;
       if (rawCode) {
         if (!/^PG-PAT-[A-Z0-9-]{4,}$/i.test(rawCode)) {

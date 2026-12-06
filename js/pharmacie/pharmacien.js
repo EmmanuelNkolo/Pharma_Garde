@@ -48,29 +48,29 @@
     : loadScriptOnce(
         'https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js',
         'sha384-NrKB+u6Ts6AtkIhwPixiKTzgSKNblyhlk0Sohlgar9UHUBzai/sgnNNWWd291xqt'
-      ).then(() => loadScriptOnce('js/shared/charts.js?v=28.0')));
+      ).then(() => loadScriptOnce('js/shared/charts.js?v=29.0')));
   window.PGLoadReports = () => (window.PGReports
     ? Promise.resolve(true)
-    : window.PGLoadHtml2Pdf().then(() => loadScriptOnce('js/shared/reports.js?v=28.0')));
+    : window.PGLoadHtml2Pdf().then(() => loadScriptOnce('js/shared/reports.js?v=29.0')));
   window.PGLoadWholesalerModules = () => (window.GrossisteCatalog && window.GrossisteOrders
     ? Promise.resolve(true)
-    : loadScriptOnce('js/grossiste/auth.js?v=28.0')
-        .then(() => loadScriptOnce('js/grossiste/catalog.js?v=28.0'))
-        .then(() => loadScriptOnce('js/grossiste/orders.js?v=28.0'))
-        .then(() => loadScriptOnce('js/grossiste/campaigns.js?v=28.0')));
+    : loadScriptOnce('js/grossiste/auth.js?v=29.0')
+        .then(() => loadScriptOnce('js/grossiste/catalog.js?v=29.0'))
+        .then(() => loadScriptOnce('js/grossiste/orders.js?v=29.0'))
+        .then(() => loadScriptOnce('js/grossiste/campaigns.js?v=29.0')));
   window.PGLoadPatientDmp = () => (window.PGPatientDMP
     ? Promise.resolve(true)
-    : loadScriptOnce('js/shared/patient-dmp.js?v=28.0'));
+    : loadScriptOnce('js/shared/patient-dmp.js?v=29.0'));
 
   function loadAdminPortalOnDemand() {
     if (window.PGAdmin) return Promise.resolve(true);
     if (!document.querySelector('link[href*="admin-portal.css"]')) {
       const l = document.createElement('link');
       l.rel = 'stylesheet';
-      l.href = 'css/admin-portal.css?v=28.0';
+      l.href = 'css/admin-portal.css?v=29.0';
       document.head.appendChild(l);
     }
-    return loadScriptOnce('js/shared/admin-portal.js?v=28.0');
+    return loadScriptOnce('js/shared/admin-portal.js?v=29.0');
   }
   try {
     if (sessionStorage.getItem('pharmagarde_super_admin_session') || sessionStorage.getItem('pharmagarde_admin_session_v13') || /[?&]admin=1\b/.test(window.location.search)) {
@@ -854,6 +854,31 @@
         return;
       }
       if (act === 'confirm-arrival') { confirmPatientArrival(el.getAttribute('data-rec-id'), el.getAttribute('data-code')); return; }
+      if (act === 'dispense-rx') { dispenseVerifiedPrescription(el.getAttribute('data-rx-code')); return; }
+      if (act === 'chat-doctor-rx') {
+        if (window.PGMessaging && typeof PGMessaging.openThread === 'function') {
+          const rxCode = el.getAttribute('data-rx-code') || '';
+          const docId = el.getAttribute('data-doc-id') || '';
+          const docName = el.getAttribute('data-doc-name') || 'Médecin Prescripteur';
+          PGMessaging.openThread({
+            contextType: 'prescription',
+            contextRef: rxCode,
+            title: 'Ordonnance ' + rxCode,
+            myRole: 'pharmacy',
+            peerRole: 'doctor',
+            peerActorId: docId,
+            peerName: docName,
+            quickReplies: [
+              'Médicament en rupture : puis-je substituer par un générique DCI équivalent ?',
+              'Pouvez-vous confirmer la posologie sur l\'ordonnance ' + rxCode + ' ?',
+              'Ordonnance ' + rxCode + ' délivrée au patient au comptoir.'
+            ]
+          });
+        } else {
+          showToast('Messagerie unifiée indisponible.', 'error');
+        }
+        return;
+      }
       if (act === 'cancel-reservation') { cancelReservation(el.getAttribute('data-res-id')); return; }
       if (act === 'toggle-stock') { toggleProductStock(el.getAttribute('data-prod-id')); return; }
       if (act === 'prefill-rupture') { prefillRuptureAlert(el.getAttribute('data-prod-id')); return; }
@@ -1160,6 +1185,9 @@
         }
       });
     }
+    if (window.PGMessaging && typeof window.PGMessaging.startInboxWatch === 'function' && currentPharmacy) {
+      window.PGMessaging.startInboxWatch({ myRole: 'pharmacy' });
+    }
     if (window.PharmDash) {
       if (typeof window.PharmDash.start24hCountdownTimer === 'function') window.PharmDash.start24hCountdownTimer();
       if (typeof window.PharmDash.initConnectorDaemon === 'function') window.PharmDash.initConnectorDaemon();
@@ -1189,6 +1217,9 @@
     }
     if (window.PGConnect && PGConnect.chat && typeof PGConnect.chat.stopListening === 'function') {
       PGConnect.chat.stopListening();
+    }
+    if (window.PGMessaging && typeof window.PGMessaging.cleanup === 'function') {
+      window.PGMessaging.cleanup();
     }
     if (window.PharmDash && typeof window.PharmDash.cleanupSpaces === 'function') {
       window.PharmDash.cleanupSpaces();
@@ -1742,6 +1773,88 @@
         return;
       }
 
+      if (data.kind === 'prescription' && data.prescription) {
+        const rx = data.prescription;
+        const meds = Array.isArray(rx.medications) ? rx.medications : [];
+        const dispStatus = String(rx.dispensation_status || 'issued');
+        const isDispensed = dispStatus === 'dispensed';
+        const isPartial = dispStatus === 'partially_dispensed';
+        const isCancelled = dispStatus === 'cancelled';
+        const isRxExpired = !!rx.is_expired;
+        const onmcBadge = rx.doctor_verified
+          ? '<span class="chip chip--green" style="font-size:11px;">✓ ONMC Vérifié</span>'
+          : '<span class="chip chip--gold" style="font-size:11px;">⏳ ONMC en vérification</span>';
+        const validStr = rx.valid_until ? new Date(rx.valid_until).toLocaleDateString('fr-FR') : '—';
+        const dispDateStr = rx.dispensed_at ? new Date(rx.dispensed_at).toLocaleString('fr-FR') : '';
+
+        const medsChecklistHtml = meds.map((m, idx) => {
+          const mName = m && m.name ? String(m.name) : 'Médicament';
+          const mPoso = [m && m.dosage, m && m.duration].filter(Boolean).join(' · ');
+          if (isDispensed || isCancelled || isRxExpired) {
+            return `
+              <div style="display:flex; justify-content:space-between; gap:8px; padding:5px 0; border-bottom:1px dashed rgba(255,255,255,0.1); font-size:12.5px;">
+                <span style="color:#fff; font-weight:700;">💊 ${escapeHtml(mName)}</span>
+                <span style="color:#94a3b8; font-size:11.5px;">${escapeHtml(mPoso || 'Posologie prescrite')}</span>
+              </div>
+            `;
+          }
+          return `
+            <label style="display:flex; align-items:flex-start; gap:8px; padding:6px 0; border-bottom:1px dashed rgba(255,255,255,0.1); font-size:12.5px; cursor:pointer;">
+              <input type="checkbox" class="rx-disp-check" data-med-name="${escapeHtml(mName)}" data-med-idx="${idx}" checked style="margin-top:3px; accent-color:#10b981;">
+              <span style="flex:1;">
+                <strong style="color:#fff;">💊 ${escapeHtml(mName)}</strong>
+                ${mPoso ? `<div style="font-size:11px; color:#94a3b8;">${escapeHtml(mPoso)}</div>` : ''}
+              </span>
+            </label>
+          `;
+        }).join('') || '<div style="font-size:12px; color:var(--text-muted);">Aucun médicament détaillé</div>';
+
+        resBox.innerHTML = `
+          <div style="background:rgba(14,165,233,0.08); border:1px solid rgba(56,189,248,0.4); border-radius:12px; padding:14px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:8px;">
+              <span class="chip chip--blue" style="font-size:12px;">📝 Ordonnance Médicale Authentique</span>
+              <span style="font-family:monospace; font-weight:900; color:#fbbf24; font-size:14px;">${escapeHtml(rx.rx_code || cleanCode)}</span>
+            </div>
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:6px;">
+              <div style="font-size:13.5px; font-weight:800; color:#fff;">🩺 ${escapeHtml(rx.doctor_name || 'Médecin')} ${rx.doctor_onmc ? `· <span style="color:#38bdf8;">${escapeHtml(rx.doctor_onmc)}</span>` : ''}</div>
+              ${onmcBadge}
+            </div>
+            <div style="font-size:12px; color:#cbd5e1; margin-bottom:10px;">
+              Patient : <strong>${escapeHtml(rx.patient_alias || 'Patient')}</strong>${rx.patient_code ? ` · Carnet <code>${escapeHtml(rx.patient_code)}</code>` : ''} · Valide jusqu'au <strong>${escapeHtml(validStr)}</strong>
+            </div>
+            ${rx.advice ? `<div style="font-size:11.5px; color:#bae6fd; background:rgba(14,165,233,0.1); border-radius:8px; padding:7px 9px; margin-bottom:10px;">💬 Recommandations : ${escapeHtml(rx.advice)}</div>` : ''}
+            <div style="background:rgba(0,0,0,0.22); border-radius:10px; padding:8px 10px; margin-bottom:12px;">
+              ${medsChecklistHtml}
+            </div>
+            ${isDispensed ? `
+              <div style="background:rgba(239,68,68,0.14); border:1px solid rgba(239,68,68,0.5); color:#fecaca; font-weight:800; text-align:center; padding:10px; border-radius:10px; font-size:12.5px; margin-bottom:10px;">
+                🚫 DÉJÀ DÉLIVRÉE (Anti-double dispensation) — ${escapeHtml(rx.dispensed_by_pharmacy_name || 'Pharmacie')}${dispDateStr ? ' le ' + escapeHtml(dispDateStr) : ''}.
+              </div>
+            ` : isCancelled ? `
+              <div style="background:rgba(239,68,68,0.14); border:1px solid rgba(239,68,68,0.5); color:#fecaca; font-weight:800; text-align:center; padding:10px; border-radius:10px; font-size:12.5px; margin-bottom:10px;">
+                ❌ Ordonnance annulée par le prescripteur.
+              </div>
+            ` : isRxExpired ? `
+              <div style="background:rgba(245,158,11,0.15); border:1px solid #f59e0b; color:#fde68a; font-weight:800; text-align:center; padding:10px; border-radius:10px; font-size:12.5px; margin-bottom:10px;">
+                ⏱️ Ordonnance expirée — demandez un renouvellement au médecin.
+              </div>
+            ` : `
+              ${isPartial ? `<div style="background:rgba(245,158,11,0.14); border:1px solid rgba(245,158,11,0.45); color:#fde68a; font-size:12px; padding:8px 10px; border-radius:8px; margin-bottom:10px;">⚠️ Délivrance partielle précédente par ${escapeHtml(rx.dispensed_by_pharmacy_name || 'une officine')}. Cochez les produits que vous délivrez maintenant.</div>` : ''}
+              <input type="text" id="rx-disp-notes" class="form-input" maxlength="200" placeholder="Note / substitution générique DCI (optionnel)..." style="margin-bottom:10px; font-size:12.5px;">
+              <button type="button" class="btn btn--primary btn--block" data-ph-action="dispense-rx" data-rx-code="${escapeHtml(rx.rx_code || cleanCode)}" style="background:linear-gradient(135deg,#10b981,#059669); font-weight:800; font-size:13.5px; margin-bottom:8px;">
+                ✅ Valider la Dispensation (Anti-Double Délivrance + DMP)
+              </button>
+            `}
+            ${rx.doctor_id ? `
+              <button type="button" class="btn btn--secondary btn--block btn--sm" data-ph-action="chat-doctor-rx" data-doc-id="${escapeHtml(rx.doctor_id)}" data-doc-name="${escapeHtml(rx.doctor_name || 'Médecin Prescripteur')}" data-rx-code="${escapeHtml(rx.rx_code || cleanCode)}" style="border-color:rgba(56,189,248,0.45); color:#38bdf8; font-weight:800;">
+                💬 Écrire au Médecin Prescripteur (Substitution / Posologie)
+              </button>
+            ` : ''}
+          </div>
+        `;
+        return;
+      }
+
       const item = data.record || {};
       const isCollected = !!(item.collected_at || item.status === 'collected');
       const isExpired = !!item.is_expired;
@@ -1789,6 +1902,44 @@
       if (resBox) {
         resBox.innerHTML = `<div style="background:rgba(239,68,68,0.1); border:1px solid rgba(239,68,68,0.3); border-radius:12px; padding:14px; text-align:center; color:#fca5a5; font-size:12.5px;">❌ Erreur serveur lors de la vérification : ${escapeHtml(err && err.message ? err.message : 'réessayez')}</div>`;
       }
+    }
+  }
+
+  let rxDispenseInFlight = false;
+  async function dispenseVerifiedPrescription(rxCode) {
+    if (!currentPharmacy || !rxCode || rxDispenseInFlight) return;
+    const checks = Array.from(document.querySelectorAll('#verify-result-box .rx-disp-check'));
+    const notes = (document.getElementById('rx-disp-notes')?.value || '').trim();
+    const dispensedItems = checks.map((cb) => ({
+      name: cb.getAttribute('data-med-name') || '',
+      status: cb.checked ? 'dispensed' : 'unavailable',
+      substitute_name: '',
+      note: notes
+    })).filter((it) => it.name);
+
+    if (checks.length > 0 && !dispensedItems.some((it) => it.status === 'dispensed')) {
+      showToast('⚠️ Cochez au moins un médicament délivré au patient.', 'error');
+      return;
+    }
+
+    rxDispenseInFlight = true;
+    try {
+      const { data, error } = await supabase.rpc('pharmacy_dispense_prescription', {
+        p_rx_code: rxCode,
+        p_dispensed_items: dispensedItems,
+        p_notes: notes || null
+      });
+      if (error) throw error;
+      if (!data || !data.ok) throw new Error((data && data.error) || 'Dispensation refusée par le serveur.');
+
+      const dmpInfo = data.dmp_recorded ? ' + inscrit au Carnet DMP Patient' : '';
+      showToast(`✅ Ordonnance ${rxCode} dispensée (${data.dispensation_status === 'partially_dispensed' ? 'partielle' : 'complète'})${dmpInfo} !`, 'success');
+      await verifyCodeUniversal(rxCode);
+    } catch (err) {
+      console.error('dispenseVerifiedPrescription error:', err);
+      showToast('❌ ' + (err && err.message ? err.message : 'Erreur lors de la dispensation'), 'error');
+    } finally {
+      rxDispenseInFlight = false;
     }
   }
 

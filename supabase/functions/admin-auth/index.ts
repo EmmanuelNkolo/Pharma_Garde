@@ -563,6 +563,51 @@ Deno.serve(async (req: Request) => {
       return jsonResp({ success: true, logs: data || [] }, 200);
     }
 
+    if (action === "list_support_tickets") {
+      const limit = Math.min(Math.max(Number(body?.limit) || 80, 10), 200);
+      const { data, error } = await sb
+        .from("support_tickets")
+        .select("id, ticket_code, actor_role, actor_name, contact_info, category, subject, description, status, admin_reply, replied_by, resolved_at, created_at, updated_at")
+        .order("created_at", { ascending: false })
+        .limit(limit);
+      if (error) {
+        return jsonResp({ success: false, error: "Impossible de charger les tickets support : " + error.message }, 500);
+      }
+      return jsonResp({ success: true, tickets: data || [] }, 200);
+    }
+
+    if (action === "reply_support_ticket") {
+      const ticketId = String(body?.ticket_id || "").trim();
+      const reply = String(body?.admin_reply || "").trim().slice(0, 2000);
+      const status = String(body?.status || "resolved").trim().toLowerCase();
+      if (!ticketId || !["open", "in_progress", "resolved", "closed"].includes(status)) {
+        return jsonResp({ success: false, error: "Identifiant de ticket ou statut invalide." }, 400);
+      }
+      const patch: Record<string, unknown> = {
+        status,
+        replied_by: String(caller.email),
+        updated_at: new Date().toISOString(),
+      };
+      if (reply) patch.admin_reply = reply;
+      if (status === "resolved" || status === "closed") patch.resolved_at = new Date().toISOString();
+      const { data: updated, error } = await sb
+        .from("support_tickets")
+        .update(patch)
+        .eq("id", ticketId)
+        .select("id, ticket_code, status, admin_reply, resolved_at")
+        .maybeSingle();
+      if (error || !updated) {
+        return jsonResp({ success: false, error: "Échec mise à jour du ticket : " + (error?.message || "introuvable") }, 500);
+      }
+      await sb.from("admin_audit_logs").insert([{
+        admin_email: String(caller.email),
+        space: String(body?.space || "admin").slice(0, 40),
+        action: "ADMIN_SUPPORT_TICKET",
+        details: `${updated.ticket_code} -> ${status}`,
+      }]);
+      return jsonResp({ success: true, ticket: updated }, 200);
+    }
+
     // Actions réservées strictement au rôle `super_admin`
     if (!isSuperAdmin) {
       return jsonResp({ success: false, error: "Privilège Super-Administrateur requis pour cette action." }, 403);

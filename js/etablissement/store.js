@@ -311,6 +311,7 @@
       service_price: Number(payload.service_price) || 0,
       preferred_date: payload.preferred_date || new Date(Date.now() + 86400000).toISOString(),
       home_sampling: !!payload.home_sampling,
+      exam_order_id: payload.exam_order_id || null,
       notes: String(payload.notes || '').slice(0, 500)
     };
     const { data, error } = await window.supabase.rpc('patient_book_facility_service', { p_payload: reqPayload });

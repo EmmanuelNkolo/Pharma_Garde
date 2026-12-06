@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Pharma-Garde v23.0 — Suite de Tests Automatisés Complète (13 Suites, Zéro Dépendance)
+ * Pharma-Garde v29.0 — Suite de Tests Automatisés Complète (19 Suites, Zéro Dépendance)
  * ────────────────────────────────────────────────────────────────────────────────────
  * Exécutable localement (`node tests/run-all.mjs`) et dans GitHub Actions CI.
  */
@@ -117,7 +117,7 @@ function makeSandbox(extra = {}) {
   return vm.createContext(win);
 }
 
-console.log('🧪 Pharma-Garde v28.0 — Suite de Tests Automatisés (18 Suites)\n');
+console.log('🧪 Pharma-Garde v29.0 — Suite de Tests Automatisés (19 Suites)\n');
 
 // ════════════════════════════════════════════════════════════════
 // SUITE 1 — Syntaxe JS de tous les scripts du dépôt
@@ -607,10 +607,10 @@ console.log('▶ Suite 8 : Rotation PWA, Anti-Coupure UI & Connexions Comptes (6
 // ════════════════════════════════════════════════════════════════
 console.log('▶ Suite 9 : Audit Sécurité v19.0 (RLS SQL, CSPRNG, Edge Functions, CSP & SW)');
 {
-  // 1. Service Worker v28.0 : couverture 100% CSS + JS, allSettled, fallback HTML strict
+  // 1. Service Worker v29.0 : couverture 100% CSS + JS, allSettled, fallback HTML strict
   const swText = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
-  assert(swText.includes('Service Worker v28.0') && !swText.includes('Service Worker v6'), 'sw.js header version matches v28.0 (no stale v6 comment)');
-  assert(swText.includes("const CACHE_NAME = 'pharma-garde-v28.0'"), 'sw.js CACHE_NAME is pharma-garde-v28.0');
+  assert(swText.includes('Service Worker v29.0') && !swText.includes('Service Worker v6'), 'sw.js header version matches v29.0 (no stale v6 comment)');
+  assert(swText.includes("const CACHE_NAME = 'pharma-garde-v29.0'"), 'sw.js CACHE_NAME is pharma-garde-v29.0');
   assert(swText.includes('Promise.allSettled('), 'sw.js uses Promise.allSettled for resilient precaching');
   assert(swText.includes('isNavigation') && swText.includes('status: 503'), 'sw.js restricts /index.html offline fallback to HTML navigations only');
 
@@ -1402,7 +1402,7 @@ console.log('▶ Suite 17 : Audit v27.0 (Interconnexions, Alertes Realtime, Géo
   assert(!delJs17.includes('zoom=10') && delJs17.includes('PGLocation.reverse') && delJs17.includes('CAMEROON_DEPARTMENT_HUBS'), 'delegue.js uses exact quarter reverse geocoding and 58 Cameroon departments');
   assert(wsStatV27.includes('lookupCityHub') && phJs.includes('lookupCityHub'), 'grossiste/stats.js & pharmacien.js resolve all 58 Cameroon department hubs via PGProGeo');
   assert(coreV27.includes('coarseWait') && coreV27.includes('zoom=18'), 'core.js implements 2-stage GPS (fast coarse + GNSS) and zoom=18 quarter reverse');
-  assert(swV27.includes("CACHE_NAME = 'pharma-garde-v28.0'"), 'sw.js CACHE_NAME bumped to pharma-garde-v28.0');
+  assert(swV27.includes("CACHE_NAME = 'pharma-garde-v29.0'"), 'sw.js CACHE_NAME bumped to pharma-garde-v29.0');
 }
 
 // ════════════════════════════════════════════════════════════════
@@ -1497,6 +1497,100 @@ console.log('▶ Suite 18 : Audit v28.0 (Zéro Défaut, Backend Durci, Zéro Dé
   assert(!admJs18.includes('adm_founder') && !admJs18.includes('getExpectedMasterHash'), 'admin-portal.js removes insecure localStorage offline auth fallback');
   assert(patPro18.includes('shareMyEmergencySms') && patPro18.includes('safeOsBody'), 'patient-pro.js adds offline SMS GPS SOS and masks medicine names in OS notifications');
   assert(buildScript18.includes("'connecteur'"), 'scripts/build-prod.mjs packages connecteur/ into dist/connecteur/');
+}
+
+// ════════════════════════════════════════════════════════════════
+// SUITE 19 — v29.0 : Messagerie Unifiée Multi-Acteurs, Support In-App
+//            & 4 Chaînes Inter-Espaces (ORD-*, EXM-*, Patient↔Pharm, B2B BL)
+// ════════════════════════════════════════════════════════════════
+console.log('▶ Suite 19 : Audit v29.0 (Messagerie Unifiée, Tickets Support & 4 Chaînes Inter-Espaces)');
+{
+  const stripC = (s) => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*/g, '');
+
+  // 1. SQL v29.0 : 5 tables + RLS + Realtime + RPCs inter-espaces
+  const sqlV29Path = path.join(ROOT, 'supabase/sql/supabase_schema_v29_interspace_chains_messaging.sql');
+  assert(fs.existsSync(sqlV29Path), 'SQL v29.0 inter-space chains & messaging migration exists');
+  const sqlV29 = fs.readFileSync(sqlV29Path, 'utf8');
+  for (const tbl of ['pg_conversations', 'pg_conversation_participants', 'pg_messages', 'medical_exam_orders', 'support_tickets']) {
+    assert(sqlV29.includes(`CREATE TABLE IF NOT EXISTS public.${tbl}`), `SQL v29.0 creates table public.${tbl}`);
+    assert(sqlV29.includes(`ALTER TABLE public.${tbl} ENABLE ROW LEVEL SECURITY`), `SQL v29.0 enables RLS on public.${tbl}`);
+  }
+  for (const rpc of [
+    'pg_open_conversation', 'pg_list_my_conversations', 'pg_get_conversation_messages', 'pg_send_conversation_message',
+    'pharmacy_verify_code', 'pharmacy_dispense_prescription', 'doctor_create_exam_order',
+    'patient_get_exam_orders', 'doctor_get_exam_orders', 'pharmacy_confirm_b2b_delivery',
+    'submit_support_ticket', 'get_my_support_tickets'
+  ]) {
+    assert(sqlV29.includes(`FUNCTION public.${rpc}`), `SQL v29.0 defines RPC public.${rpc}`);
+  }
+
+  // 2. Support Tickets Edge Function & Admin Console
+  const admFn19 = fs.readFileSync(path.join(ROOT, 'supabase/functions/admin-auth/index.ts'), 'utf8');
+  const admPortal19 = stripC(fs.readFileSync(path.join(ROOT, 'js/shared/admin-portal.js'), 'utf8'));
+  const pgConnect19 = stripC(fs.readFileSync(path.join(ROOT, 'js/shared/pg-connect.js'), 'utf8'));
+  assert(admFn19.includes('list_support_tickets') && admFn19.includes('reply_support_ticket'), 'admin-auth Edge Function supports list_support_tickets & reply_support_ticket');
+  assert(admPortal19.includes('data-atab="tickets"') && admPortal19.includes('reply_support_ticket'), 'admin-portal.js exposes Tickets Support tab and reply workflow');
+  assert(pgConnect19.includes('data-pg-open-ticket') && pgConnect19.includes('URL.createObjectURL'), 'pg-connect.js exposes in-app support ticket CTA & safe Blob printFallback');
+
+  // 3. Shared pg-messaging.js : zéro onclick, zéro PHI OS, runtime VM clean
+  const pgMsgRaw = fs.readFileSync(path.join(ROOT, 'js/shared/pg-messaging.js'), 'utf8');
+  const pgMsgCode = stripC(pgMsgRaw);
+  assert(!/\sonclick\s*=\s*["']/i.test(pgMsgCode), 'js/shared/pg-messaging.js has ZERO inline onclick handlers');
+  assert(pgMsgCode.includes('Nouveau message sécurisé') && pgMsgCode.includes('data-pgm-open-inbox') && pgMsgCode.includes('data-pg-open-ticket'), 'pg-messaging.js masks OS notifications (zero PHI) and delegates inbox/support actions');
+
+  const msgCtx = makeSandbox();
+  vm.runInContext(pgMsgRaw, msgCtx);
+  assert(msgCtx.PGMessaging && typeof msgCtx.PGMessaging.openInbox === 'function' && typeof msgCtx.PGMessaging.openThread === 'function', 'PGMessaging runtime loads cleanly with openInbox & openThread');
+  assert(typeof msgCtx.PGMessaging.openSupportTicketModal === 'function' && typeof msgCtx.PGMessaging.startInboxWatch === 'function' && typeof msgCtx.PGMessaging.cleanup === 'function', 'PGMessaging exposes openSupportTicketModal, startInboxWatch & cleanup');
+
+  // 4. All 6 HTML pages mount pg-messaging.js?v=29.0, inbox button, and zero stale ?v=28.0
+  for (const htmlFile of ['index.html', 'pharmacien.html', 'medecin.html', 'etablissement.html', 'delegue.html', 'grossiste.html']) {
+    const htmlTxt = fs.readFileSync(path.join(ROOT, htmlFile), 'utf8');
+    assert(htmlTxt.includes('js/shared/pg-messaging.js?v=29.0'), `${htmlFile} loads js/shared/pg-messaging.js?v=29.0`);
+    assert(htmlTxt.includes('data-pgm-open-inbox'), `${htmlFile} mounts unified messaging inbox button`);
+    assert(!htmlTxt.includes('?v=28.0'), `${htmlFile} has zero stale ?v=28.0 asset query strings`);
+  }
+
+  // 5. Chain 1 (ORD-* Ordonnance Sécurisée + Anti-Double-Dispensation + Chat Médecin)
+  const phHtml19 = fs.readFileSync(path.join(ROOT, 'pharmacien.html'), 'utf8');
+  const phJs19 = stripC(fs.readFileSync(path.join(ROOT, 'js/pharmacie/pharmacien.js'), 'utf8'));
+  assert(phHtml19.includes('id="verify-code-input"') && phHtml19.includes('maxlength="32"'), 'pharmacien.html expands #verify-code-input to maxlength="32" for ORD-2026-XXXXXX');
+  assert(phJs19.includes('pharmacy_dispense_prescription') && phJs19.includes('dispense-rx') && phJs19.includes('chat-doctor-rx'), 'pharmacien.js verifies/dispenses ORD-* prescriptions and opens Pharmacy↔Doctor chat');
+
+  // 6. Chain 2 (EXM-* Prescription Examens Médecin ↔ Patient ↔ Labo/Hôpital)
+  const medStore19 = stripC(fs.readFileSync(path.join(ROOT, 'js/medecin/store.js'), 'utf8'));
+  const medApp19 = stripC(fs.readFileSync(path.join(ROOT, 'js/medecin/app.js'), 'utf8'));
+  const patCare19 = stripC(fs.readFileSync(path.join(ROOT, 'js/client/patient-care.js'), 'utf8'));
+  const facStore19 = stripC(fs.readFileSync(path.join(ROOT, 'js/etablissement/store.js'), 'utf8'));
+  const facApp19 = stripC(fs.readFileSync(path.join(ROOT, 'js/etablissement/app.js'), 'utf8'));
+  const labMod19 = stripC(fs.readFileSync(path.join(ROOT, 'js/etablissement/lab-results-module.js'), 'utf8'));
+  assert(medStore19.includes('doctor_create_exam_order') && medStore19.includes('medical_exam_orders'), 'medecin/store.js creates & subscribes Realtime to medical_exam_orders');
+  assert(medApp19.includes('submit-exam-order') && medApp19.includes('chat-lab-exam'), 'medecin/app.js exposes exam-order prescription form & Doctor↔Lab chat');
+  assert(patCare19.includes('book-exam-order') && patCare19.includes('exam_order_id') && patCare19.includes('syncPatientExamOrders'), 'patient-care.js lets patient book prescribed exam orders in 1 click');
+  assert(facStore19.includes('exam_order_id') && facApp19.includes('chat-doctor') && labMod19.includes('lab-exam-order-id'), 'etablissement modules link bookings & lab results to exam_order_id + Doctor chat');
+
+  // 7. Chain 3 (Patient↔Pharmacie anonymisé + Entraide Confraternelle)
+  const cliApp19 = stripC(fs.readFileSync(path.join(ROOT, 'js/client/app.js'), 'utf8'));
+  const phPro19 = stripC(fs.readFileSync(path.join(ROOT, 'js/pharmacie/pharmacy-pro.js'), 'utf8'));
+  assert(cliApp19.includes('data-action="chat-res"') && cliApp19.includes("action === 'chat-res'"), 'client/app.js enables anonymous Patient↔Pharmacy chat on reservations');
+  assert(phPro19.includes('data-pro-action="chat-peer"') && phPro19.includes("act === 'chat-peer'"), 'pharmacy-pro.js enables internal Pharmacy↔Pharmacy peer chat');
+
+  // 8. Chain 4 (Fil Commande B2B + Contre-Signature Officine BL) & Lifecycle Cleanup
+  const phSp19 = stripC(fs.readFileSync(path.join(ROOT, 'js/pharmacie/pharmacie-spaces-controller.js'), 'utf8'));
+  const wsOrd19 = stripC(fs.readFileSync(path.join(ROOT, 'js/grossiste/orders.js'), 'utf8'));
+  const wsApp19 = stripC(fs.readFileSync(path.join(ROOT, 'js/grossiste/app.js'), 'utf8'));
+  const delApp19 = stripC(fs.readFileSync(path.join(ROOT, 'js/delegue/delegue.js'), 'utf8'));
+  assert(phSp19.includes('chat-wh-order') && phSp19.includes('confirm-b2b-bl') && phSp19.includes('pharmacy_confirm_b2b_delivery'), 'pharmacie-spaces-controller.js wires B2B order chat & pharmacy BL counter-signature');
+  assert(wsOrd19.includes('chat-pharmacy') && wsOrd19.includes('openOrderChat'), 'grossiste/orders.js wires Wholesaler↔Pharmacy order chat');
+  assert(
+    cliApp19.includes('PGMessaging.startInboxWatch') &&
+    phJs19.includes('PGMessaging.startInboxWatch') && phJs19.includes('PGMessaging.cleanup') &&
+    medApp19.includes('PGMessaging.startInboxWatch') && medApp19.includes('PGMessaging.cleanup') &&
+    facApp19.includes('PGMessaging.startInboxWatch') && facApp19.includes('PGMessaging.cleanup') &&
+    delApp19.includes('PGMessaging.startInboxWatch') && delApp19.includes('PGMessaging.cleanup') &&
+    wsApp19.includes('PGMessaging.startInboxWatch') && wsApp19.includes('PGMessaging.cleanup'),
+    'All 6 spaces wire PGMessaging.startInboxWatch and all 5 pro spaces clean up on logout'
+  );
 }
 
 console.log('\n════════════════════════════════════════════════════════════════');

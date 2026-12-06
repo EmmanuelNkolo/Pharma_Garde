@@ -120,6 +120,30 @@
       else if (act === 'reject') advanceOrderStatus(id, 'rejected');
       else if (act === 'bl-pdf') exportDeliveryNotePDF(id);
       else if (act === 'identity') openPharmacyIdentity(id);
+      else if (act === 'chat-pharmacy') openOrderChat(id);
+    });
+  }
+
+  function openOrderChat(orderId) {
+    const ord = orders.find((o) => String(o.id) === String(orderId));
+    if (!ord) return;
+    if (!window.PGMessaging || typeof window.PGMessaging.openThread !== 'function') {
+      toast('Messagerie B2B indisponible.', 'error');
+      return;
+    }
+    window.PGMessaging.openThread({
+      contextType: 'order_b2b',
+      contextRef: ord.order_code || String(ord.id),
+      title: 'Commande ' + (ord.order_code || 'B2B'),
+      myRole: 'wholesaler',
+      peerRole: 'pharmacy',
+      peerActorId: String(ord.pharmacy_id || ''),
+      peerName: ord.pharmacy_name || 'Pharmacie Partenaire',
+      quickReplies: [
+        'Votre commande ' + (ord.order_code || '') + ' est en cours de préparation.',
+        'Notre livreur part vers votre officine (merci de contre-signer le BL à réception).',
+        'Un article est en tension : souhaitez-vous une livraison partielle ?'
+      ]
     });
   }
 
@@ -212,6 +236,9 @@
               ` : ''}
               <button type="button" class="btn btn--secondary btn--sm" data-gord-action="bl-pdf" data-id="${safeId}">
                 📄 Bon de Livraison PDF
+              </button>
+              <button type="button" class="btn btn--secondary btn--sm" style="color:#34d399;border-color:rgba(16,185,129,0.45);font-weight:800;" data-gord-action="chat-pharmacy" data-id="${safeId}">
+                💬 Fil Commande
               </button>
               <button type="button" class="btn btn--secondary btn--sm" style="color:#93c5fd;border-color:rgba(96,165,250,0.38);" data-gord-action="identity" data-id="${safeId}">
                 🪪 Identité &amp; GPS Officine

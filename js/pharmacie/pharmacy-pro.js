@@ -559,7 +559,8 @@
               <div style="font-weight:800; color:#fff; font-size:13.5px;">${esc(pr.product)} · <span style="color:#fbbf24;">${pr.qty} boîtes</span></div>
               <div style="font-size:11.5px; color:#cbd5e1; margin:3px 0 8px;">🏥 ${esc(pr.pharmacy_name)} ${pr.expiry_date ? `· Exp. ${esc(pr.expiry_date)}` : ''} ${pr.unit_price ? `· ${Number(pr.unit_price).toLocaleString('fr-FR')} F/u` : ''}</div>
               <div style="display:flex; gap:8px; flex-wrap:wrap;">
-                ${(!isMine && cleanPh) ? `<a href="https://wa.me/237${cleanPh}?text=${waMsg}" target="_blank" rel="noopener noreferrer" class="btn btn--sm btn--secondary" style="text-decoration:none; font-size:11.5px;">💬 Contacter Confrère (WhatsApp)</a>` : ''}
+                ${(!isMine && pr.pharmacy_id) ? `<button type="button" class="btn btn--sm btn--primary" data-pro-action="chat-peer" data-peer-id="${esc(pr.pharmacy_id)}" data-peer-name="${esc(pr.pharmacy_name || 'Officine Confrère')}" data-ex-id="${esc(pr.id || '')}" data-product="${esc(pr.product || '')}" style="font-size:11.5px; font-weight:800;">💬 Messagerie Confrère</button>` : ''}
+                ${(!isMine && cleanPh) ? `<a href="https://wa.me/237${cleanPh}?text=${waMsg}" target="_blank" rel="noopener noreferrer" class="btn btn--sm btn--secondary" style="text-decoration:none; font-size:11.5px;">📱 WhatsApp</a>` : ''}
                 ${isMine ? `<button type="button" class="btn btn--sm" data-pro-action="close-peer" data-id="${esc(pr.id)}" style="background:rgba(239,68,68,0.14); color:#f87171; border:1px solid rgba(239,68,68,0.35); font-size:11.5px;">❌ Retirer mon annonce</button>` : ''}
               </div>
             </div>
@@ -652,6 +653,30 @@
       else if (act === 'publish-batch') publishBatchToPeers(btn.getAttribute('data-id'));
       else if (act === 'publish-need') publishUrgentNeed();
       else if (act === 'close-peer') closePeerExchange(btn.getAttribute('data-id'));
+      else if (act === 'chat-peer') {
+        if (window.PGMessaging && typeof window.PGMessaging.openThread === 'function') {
+          const peerId = btn.getAttribute('data-peer-id') || '';
+          const peerName = btn.getAttribute('data-peer-name') || 'Officine Confrère';
+          const exId = btn.getAttribute('data-ex-id') || '';
+          const prod = btn.getAttribute('data-product') || 'Entraide';
+          window.PGMessaging.openThread({
+            contextType: 'peer_exchange',
+            contextRef: exId || prod,
+            title: 'Entraide · ' + prod,
+            myRole: 'pharmacy',
+            peerRole: 'pharmacy',
+            peerActorId: peerId,
+            peerName: peerName,
+            quickReplies: [
+              'Bonjour Confrère, j\'ai ce produit disponible pour dépannage.',
+              'Le lot est-il toujours disponible ? Je peux envoyer un coursier.',
+              'Merci Confrère, échange confirmé !'
+            ]
+          });
+        } else {
+          toast('Messagerie confraternelle indisponible.', 'error');
+        }
+      }
     });
 
     spaceMgmt.addEventListener('change', (e) => {

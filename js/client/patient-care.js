@@ -21,6 +21,7 @@
   const PAGE_SIZE = 12;
   let currentMode = 'pharmacies'; // pharmacies | doctors | labs | hospitals | dmp
   let activeConsultId = null;
+  let activeExamOrderForBooking = null;
   let facilityMapLayer = null;
   let docFilterSpecialty = 'all';
   let docFilterRegion = 'all';
@@ -78,7 +79,7 @@
     if (kind === 'medecin' && window.MedecinStore) return Promise.resolve(window.MedecinStore);
     if (kind === 'facility' && window.FacilityStore) return Promise.resolve(window.FacilityStore);
     if (!storePromises[kind]) {
-      const src = kind === 'medecin' ? 'js/medecin/store.js?v=28.0' : 'js/etablissement/store.js?v=28.0';
+      const src = kind === 'medecin' ? 'js/medecin/store.js?v=29.0' : 'js/etablissement/store.js?v=29.0';
       storePromises[kind] = new Promise((resolve) => {
         const s = document.createElement('script');
         s.src = src;
@@ -144,6 +145,7 @@
         }
         if (MedecinStore.syncConsultations) tasks.push(MedecinStore.syncConsultations());
         if (MedecinStore.syncPrescriptions) tasks.push(MedecinStore.syncPrescriptions());
+        if (MedecinStore.syncPatientExamOrders) tasks.push(MedecinStore.syncPatientExamOrders());
         if (MedecinStore.syncPatientAppointments) tasks.push(MedecinStore.syncPatientAppointments());
         Promise.allSettled(tasks).then(() => {
           if (currentMode !== 'doctors') return;
@@ -287,6 +289,9 @@
     const mySid = MedecinStore.getPatientSessionId();
     const myConsults = MedecinStore.getConsultations().filter((c) => c.patient_session_id === mySid);
     const myRxs = MedecinStore.getPrescriptions().filter((r) => r.patient_session_id === mySid);
+    const myExamOrders = (MedecinStore.getExamOrders ? MedecinStore.getExamOrders() : [])
+      .filter((eo) => !eo.patient_session_id || eo.patient_session_id === mySid)
+      .slice(0, 8);
     const myAppts = (MedecinStore.getAppointments ? MedecinStore.getAppointments() : [])
       .filter((a) => !a.patient_session_id || a.patient_session_id === mySid)
       .slice(0, 6);
@@ -356,6 +361,38 @@
               </div>
             </div>
           `).join('')}
+        </div>
+      ` : ''}
+
+      ${myExamOrders.length > 0 ? `
+        <div style="margin-bottom:12px;">
+          <div style="font-size:11.5px; font-weight:800; color:#c4b5fd; text-transform:uppercase; margin-bottom:6px;">🔬 Mes Bons d'Examens Prescrits (${myExamOrders.length})</div>
+          ${myExamOrders.map((eo) => {
+            const stMap = {
+              prescribed: { label: '📝 À réserver', color: '#fbbf24' },
+              booked: { label: '📅 RDV pris', color: '#38bdf8' },
+              completed: { label: eo.has_critical_flag ? '🚨 Résultat prêt (Alerte)' : '✅ Résultat reçu', color: eo.has_critical_flag ? '#f87171' : '#34d399' },
+              cancelled: { label: '❌ Annulé', color: '#94a3b8' }
+            }[eo.status] || { label: '📝 Prescrit', color: '#fbbf24' };
+            const examList = (eo.exams || []).map((x) => typeof x === 'string' ? x : (x && x.name ? x.name : '')).filter(Boolean);
+            return `
+              <div style="padding:11px; border-radius:12px; background:rgba(139,92,246,0.1); border:1px solid ${eo.has_critical_flag ? 'rgba(239,68,68,0.55)' : 'rgba(167,139,250,0.42)'}; margin-bottom:8px;">
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; font-size:11.5px; margin-bottom:4px; flex-wrap:wrap;">
+                  <strong style="color:#c4b5fd; font-family:monospace;">${esc(eo.order_code || 'EXM')}</strong>
+                  <span style="font-size:10.5px; font-weight:800; color:${stMap.color};">${stMap.label}</span>
+                </div>
+                <div style="font-size:11.5px; color:#94a3b8; margin-bottom:4px;">Prescrit par <strong style="color:#fff;">${esc(eo.doctor_name || 'Médecin')}</strong>${eo.facility_name ? ' · ' + esc(eo.facility_name) : ''}</div>
+                <div style="font-size:12px; color:#fff; font-weight:700; margin-bottom:6px;">🧪 ${esc(examList.join(' · ') || 'Bilan biologique / imagerie')}</div>
+                ${eo.clinical_notes ? `<div style="font-size:11px; color:#cbd5e1; margin-bottom:6px;">📝 ${esc(eo.clinical_notes)}</div>` : ''}
+                ${eo.result_summary ? `<div style="font-size:11.5px; color:${eo.has_critical_flag ? '#fecaca' : '#a7f3d0'}; background:rgba(0,0,0,0.22); border-radius:8px; padding:6px 8px; margin-bottom:6px;">📋 ${esc(eo.result_summary)}</div>` : ''}
+                ${eo.status === 'prescribed' ? `
+                  <button type="button" class="btn btn--primary btn--sm btn--block" data-care-action="book-exam-order" data-eo-id="${esc(eo.id)}" style="background:linear-gradient(135deg,#8b5cf6,#6366f1); font-weight:800;">
+                    🔬 Choisir un Labo / Hôpital pour cet Examen (1 Clic)
+                  </button>
+                ` : ''}
+              </div>
+            `;
+          }).join('')}
         </div>
       ` : ''}
 
@@ -527,6 +564,16 @@
     };
 
     host.innerHTML = `
+      ${activeExamOrderForBooking ? `
+        <div style="margin-bottom:12px; padding:11px 12px; border-radius:12px; background:rgba(139,92,246,0.16); border:1px solid rgba(167,139,250,0.55); font-size:12px; color:#ede9fe;">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:4px;">
+            <strong style="color:#c4b5fd;">🔬 Bon d'examen sélectionné : ${esc(activeExamOrderForBooking.order_code || 'EXM')}</strong>
+            <button type="button" class="btn btn--sm btn--ghost" data-care-action="clear-exam-order" style="font-size:11px; padding:2px 8px;">✕ Annuler</button>
+          </div>
+          <div style="color:#cbd5e1; font-size:11.5px;">Prescrit par <strong>${esc(activeExamOrderForBooking.doctor_name || 'Médecin')}</strong> · Examens : <strong>${esc((activeExamOrderForBooking.exams || []).map((x) => typeof x === 'string' ? x : (x && x.name ? x.name : '')).filter(Boolean).join(', '))}</strong></div>
+          <div style="color:#a7f3d0; font-size:11px; margin-top:4px;">Cliquez sur <strong>« 📅 RDV Examen »</strong> sur le laboratoire ou l'hôpital de votre choix ci-dessous — les résultats seront transmis automatiquement à votre médecin et à votre Carnet DMP.</div>
+        </div>
+      ` : ''}
       ${myBookings.length > 0 ? `
         <div style="margin-bottom:12px;">
           <div style="font-size:11.5px; font-weight:800; color:#c4b5fd; text-transform:uppercase; margin-bottom:6px;">🧪 Mes Réservations d'Examens (${myBookings.length})</div>
@@ -640,6 +687,17 @@
         searchRxInPharmacies(el.getAttribute('data-rx-id'));
       } else if (act === 'download-rx') {
         if (window.MedecinStore) MedecinStore.downloadPrescriptionPDF(el.getAttribute('data-rx-id'));
+      } else if (act === 'book-exam-order') {
+        const eoId = el.getAttribute('data-eo-id');
+        const eo = (window.MedecinStore && MedecinStore.getExamOrders ? MedecinStore.getExamOrders() : []).find((x) => x.id === eoId);
+        if (eo) {
+          activeExamOrderForBooking = eo;
+          notify(`🔬 Bon ${eo.order_code} sélectionné ! Choisissez maintenant un laboratoire ou hôpital.`, 'info');
+          switchMode('labs');
+        }
+      } else if (act === 'clear-exam-order') {
+        activeExamOrderForBooking = null;
+        renderCarePanel();
       } else if (act === 'book-doc') {
         openBookApptModal(el.getAttribute('data-doc-id'), el.getAttribute('data-doc-name'));
       } else if (act === 'book-fac') {
@@ -1104,8 +1162,15 @@
             service_name: chosenSvc,
             service_price: chosenPrice,
             preferred_date: document.getElementById('fac-rdv-date').value,
-            home_sampling: document.getElementById('fac-rdv-home').checked
+            home_sampling: document.getElementById('fac-rdv-home').checked,
+            exam_order_id: activeExamOrderForBooking ? activeExamOrderForBooking.id : null
           });
+          if (activeExamOrderForBooking) {
+            activeExamOrderForBooking = null;
+            if (window.MedecinStore && MedecinStore.syncPatientExamOrders) {
+              MedecinStore.syncPatientExamOrders().catch(() => {});
+            }
+          }
           modal.classList.remove('active');
           notify(`📅 Demande d'examen (« ${chosenSvc} ») enregistrée !`, 'success');
           if (currentMode === 'labs' || currentMode === 'hospitals') renderCarePanel();
@@ -1126,7 +1191,16 @@
       ? fac.services.map((s) => ({ name: s.name, price: Number(s.price) || 0 }))
       : [{ name: 'Bilan / Examen Médical', price: 0 }];
     sel.innerHTML = svcs.map((s) => `<option value="${esc(s.name)}" data-price="${s.price}">${esc(s.name)}${s.price > 0 ? ' — ' + s.price.toLocaleString('fr-FR') + ' F' : ''}</option>`).join('');
-    document.getElementById('fac-rdv-custom-svc').value = '';
+    if (activeExamOrderForBooking) {
+      const eoNames = (activeExamOrderForBooking.exams || []).map((x) => typeof x === 'string' ? x : (x && x.name ? x.name : '')).filter(Boolean).join(', ');
+      document.getElementById('fac-rdv-custom-svc').value = eoNames ? `${eoNames} (${activeExamOrderForBooking.order_code || 'Bon médecin'})` : '';
+      const nameInp = document.getElementById('fac-rdv-name');
+      if (nameInp && !nameInp.value && activeExamOrderForBooking.patient_alias) {
+        nameInp.value = activeExamOrderForBooking.patient_alias;
+      }
+    } else {
+      document.getElementById('fac-rdv-custom-svc').value = '';
+    }
     const dInp = document.getElementById('fac-rdv-date');
     dInp.min = new Date().toISOString().slice(0, 10);
     if (!dInp.value) dInp.value = defaultTomorrowDateStr();

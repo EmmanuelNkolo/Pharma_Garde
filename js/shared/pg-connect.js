@@ -462,6 +462,9 @@
           <a class="pg-support__btn pg-support__btn--mail" href="mailto:${DEV.email}?subject=${encodeURIComponent('Pharma-Garde — ' + (space || 'Support'))}&body=${encodeURIComponent(msg + '\n\n')}">
             <span>✉️</span><span><strong>Email</strong><small>${DEV.email}</small></span>
           </a>
+          <button type="button" class="pg-support__btn" data-pg-open-ticket="1" data-actor-name="${esc(space || 'Utilisateur')}" style="border-color:rgba(251,191,36,0.45); background:rgba(251,191,36,0.1); color:#fde68a; cursor:pointer;">
+            <span>🎫</span><span><strong>Ticket In-App</strong><small>Suivi Super-Admin</small></span>
+          </button>
         </div>
         <div class="pg-support__foot">Développé par <strong>${DEV.name}</strong> · Réponse rapide 7j/7</div>
       </div>`;
@@ -986,10 +989,11 @@
   }
 
   function printFallback(html, title) {
-    const w = window.open('', '_blank');
-    if (!w) { toast('Autorisez les fenêtres pop-up pour imprimer le rapport.', 'error'); return; }
-    w.document.write(`<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8"><title>${esc(title)}</title></head><body style="margin:0;">${html}<script>setTimeout(function(){window.print();},400);<\/script></body></html>`);
-    w.document.close();
+    const fullDoc = `<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8"><title>${esc(title)}</title></head><body style="margin:0;">${html}</body></html>`;
+    const blobUrl = URL.createObjectURL(new Blob([fullDoc], { type: 'text/html;charset=utf-8' }));
+    const w = window.open(blobUrl, '_blank', 'noopener,noreferrer');
+    if (!w) toast('Autorisez les fenêtres pop-up pour imprimer le rapport.', 'error');
+    setTimeout(() => URL.revokeObjectURL(blobUrl), 60000);
   }
 
   // ═══════════════════════════════════════════════════════

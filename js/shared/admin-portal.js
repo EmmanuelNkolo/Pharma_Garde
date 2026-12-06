@@ -367,6 +367,7 @@
             <button type="button" class="pg-admin-tab" data-atab="pharmacies">🏥 Modération Officines</button>
             <button type="button" class="pg-admin-tab" data-atab="admins">👑 Super-Admins</button>
             <button type="button" class="pg-admin-tab" data-atab="subs">💳 Abonnements</button>
+            <button type="button" class="pg-admin-tab" data-atab="tickets">🎫 Tickets Support</button>
             <button type="button" class="pg-admin-tab" data-atab="security">🛡️ Sécurité &amp; Audit</button>
           </div>
           <div class="pg-admin-modal__body" id="pg-admin-console-body"></div>
@@ -950,6 +951,59 @@
             renderConsoleTab();
           } catch (err) {
             notify('❌ ' + (err && err.message ? err.message : 'Échec activation licence'), 'error');
+          }
+        });
+      });
+      return;
+    }
+
+    // 5B. TICKETS SUPPORT IN-APP (v29.0 — Suivi & Réponse Serveur via admin-auth)
+    if (currentConsoleTab === 'tickets') {
+      body.innerHTML = '<div style="text-align:center; padding:24px; color:#94a3b8;">⏳ Chargement des tickets support...</div>';
+      let tickets = [];
+      try {
+        const res = await invokeAdminAction('list_support_tickets', { limit: 80 });
+        tickets = Array.isArray(res.tickets) ? res.tickets : [];
+      } catch (err) {
+        body.innerHTML = `<div class="pg-admin-kpi" style="border-color:rgba(251,191,36,0.45); color:#fde68a;">🔐 ${esc(err.message)}</div>`;
+        return;
+      }
+      const openCnt = tickets.filter((t) => t.status === 'open' || t.status === 'in_progress').length;
+      body.innerHTML = `
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:12px;">
+          <div>
+            <div style="font-weight:800; color:#fbbf24; font-size:14px;">🎫 Support Utilisateurs &amp; Litiges (${tickets.length})</div>
+            <div style="font-size:12px; color:#94a3b8;">${openCnt} ticket(s) ouvert(s) ou en cours de traitement</div>
+          </div>
+        </div>
+        ${tickets.length === 0 ? '<div style="text-align:center; padding:24px; color:#94a3b8;">Aucun ticket support enregistré.</div>' : tickets.map((t) => `
+          <div class="pg-admin-kpi" style="margin-bottom:10px; border-color:${t.status === 'open' ? 'rgba(251,191,36,0.5)' : 'rgba(148,163,184,0.2)'};">
+            <div style="display:flex; justify-content:space-between; flex-wrap:wrap; gap:6px; margin-bottom:5px;">
+              <strong style="color:#fbbf24; font-family:monospace;">${esc(t.ticket_code)} · ${esc(t.actor_role)}</strong>
+              <span style="font-size:11px; color:#94a3b8;">${esc(new Date(t.created_at).toLocaleString('fr-FR'))} · <strong>${esc(t.status)}</strong></span>
+            </div>
+            <div style="font-weight:800; color:#fff; font-size:13.5px;">${esc(t.subject)} <span style="font-size:11.5px; color:#7dd3fc;">(${esc(t.actor_name)}${t.contact_info ? ' · ' + esc(t.contact_info) : ''})</span></div>
+            <div style="font-size:12px; color:#cbd5e1; margin:5px 0 8px;">${esc(t.description)}</div>
+            <div style="display:flex; gap:6px; flex-wrap:wrap;">
+              <input type="text" class="form-input" data-ticket-reply-input="${esc(t.id)}" value="${esc(t.admin_reply || '')}" placeholder="Réponse officielle du Support..." style="flex:1; min-width:200px; font-size:12px;">
+              <button type="button" class="btn btn--primary btn--sm" data-ticket-act="resolved" data-ticket-id="${esc(t.id)}">✅ Répondre &amp; Résoudre</button>
+              <button type="button" class="btn btn--secondary btn--sm" data-ticket-act="in_progress" data-ticket-id="${esc(t.id)}">🔵 En cours</button>
+            </div>
+          </div>
+        `).join('')}
+      `;
+      body.querySelectorAll('[data-ticket-act]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          const tid = btn.getAttribute('data-ticket-id');
+          const st = btn.getAttribute('data-ticket-act');
+          const inp = body.querySelector(`[data-ticket-reply-input="${CSS.escape(tid)}"]`);
+          const reply = inp ? inp.value.trim() : '';
+          try {
+            await invokeAdminAction('reply_support_ticket', { ticket_id: tid, admin_reply: reply, status: st });
+            notify('✅ Ticket support mis à jour.', 'success');
+            renderConsoleTab();
+          } catch (err) {
+            notify('❌ ' + (err && err.message ? err.message : 'Erreur mise à jour ticket'), 'error');
           }
         });
       });

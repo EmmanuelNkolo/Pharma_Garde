@@ -23,6 +23,7 @@
   const MSGS_KEY = 'pharmagarde_consult_msgs_v12';
   const RX_KEY = 'pharmagarde_signed_prescriptions_v12';
   const APPT_KEY = 'pharmagarde_doctor_appointments_v12';
+  const EXAM_ORDERS_KEY = 'pharmagarde_exam_orders_v29';
 
   const CONSULT_TOTAL_FCFA = 2600;
   const PLATFORM_FEE_FCFA = 100;
@@ -955,6 +956,28 @@
           });
         }
       })
+      .on('postgres_changes', Object.assign(
+        { event: 'UPDATE', schema: 'public', table: 'medical_exam_orders' },
+        o.doctorId ? { filter: 'doctor_id=eq.' + o.doctorId } : {}
+      ), async (payload) => {
+        const eo = (payload && payload.new) || {};
+        if (o.doctorId) await syncExamOrders(o.doctorId);
+        else await syncPatientExamOrders();
+        onUpdate({ type: 'exam_order', examOrder: eo });
+        if (window.PGNotify && o.doctorId && eo.status === 'completed') {
+          const fn = typeof PGNotify.alert === 'function' ? PGNotify.alert : PGNotify.notify;
+          const isCrit = !!eo.has_critical_flag;
+          // Zéro PHI sur l'écran verrouillé OS
+          fn(isCrit ? '🚨 ALERTE RÉSULTAT LABO CRITIQUE' : '🔬 Résultat d\'examen reçu', {
+            body: isCrit
+              ? 'Un laboratoire a publié une valeur critique sur un examen prescrit — ouvrez Pharma-Garde immédiatement.'
+              : 'Un résultat d\'analyse prescrit est disponible dans votre Espace Médecin Pharma-Garde.',
+            tag: 'pg_exam_' + (eo.id || Date.now()),
+            url: '/medecin.html',
+            critical: isCrit
+          });
+        }
+      })
       .subscribe();
 
     realtimeChannel = ch;
@@ -1357,6 +1380,7 @@
       doctor_phone: doctor.phone || '',
       doctor_signature_url: safeSig || DEMO_SIG_SVG,
       patient_alias: (payload.patient_alias || (consult && consult.patient_alias) || 'Patient').trim(),
+      patient_code: (payload.patient_code || '').trim().toUpperCase() || null,
       diagnosis: (payload.diagnosis || '').trim(),
       advice: (payload.advice || '').trim(),
       medications: meds,
@@ -1382,6 +1406,7 @@
       doctor_signature_url: rx.doctor_signature_url,
       patient_session_id: rx.patient_session_id,
       patient_user_id: (consult && consult.patient_user_id) || null,
+      patient_code: rx.patient_code,
       patient_alias: rx.patient_alias,
       diagnosis: rx.diagnosis,
       medications: rx.medications,
@@ -1472,11 +1497,71 @@
       }).from(wrap).save();
       return;
     }
-    const w = window.open('', '_blank', 'width=820,height=900');
-    if (w) {
-      w.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>Ordonnance ${esc(rx.rx_code)}</title></head><body>${html}<script>setTimeout(()=>window.print(),300);<\/script></body></html>`);
-      w.document.close();
+    const fullDoc = `<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8"><title>Ordonnance ${esc(rx.rx_code)}</title></head><body>${html}</body></html>`;
+    const blobUrl = URL.createObjectURL(new Blob([fullDoc], { type: 'text/html;charset=utf-8' }));
+    window.open(blobUrl, '_blank', 'noopener,noreferrer');
+    setTimeout(() => URL.revokeObjectURL(blobUrl), 60000);
+  }
+
+  // ── v29.0 : Bons d'Examens Prescrits (Médecin → Patient → Labo/Hôpital → Retour) ──
+  function getExamOrders() { return readLS(EXAM_ORDERS_KEY, []); }
+  function saveExamOrders(list) { writeLS(EXAM_ORDERS_KEY, (Array.isArray(list) ? list : []).slice(0, 100)); }
+
+  async function createExamOrder(doctor, consult, payload) {
+    if (!doctor) throw new Error('Médecin non connecté.');
+    if (doctor.verification_status !== 'verified') {
+      throw new Error('Votre agrément ONMC doit être vérifié pour prescrire des examens.');
     }
+    const exams = (payload.exams || []).filter((e) => e && e.name && e.name.trim());
+    if (exams.length === 0) throw new Error('Indiquez au moins un examen biologique ou d\'imagerie.');
+    if (!window.supabase || typeof window.supabase.rpc !== 'function') {
+      throw new Error('Connexion au serveur Supabase requise.');
+    }
+    const { data, error } = await window.supabase.rpc('doctor_create_exam_order', {
+      p_payload: {
+        consultation_id: consult ? consult.id : null,
+        patient_session_id: consult ? consult.patient_session_id : null,
+        patient_alias: (payload.patient_alias || (consult && consult.patient_alias) || 'Patient').trim(),
+        patient_code: (payload.patient_code || '').trim().toUpperCase() || null,
+        exams,
+        clinical_indication: (payload.clinical_indication || '').trim(),
+        urgency: payload.urgency === 'urgent' ? 'urgent' : 'normal'
+      }
+    });
+    if (error || !data || !data.ok) {
+      throw new Error((data && data.error) || (error && error.message) || 'Impossible de prescrire ce bon d\'examens.');
+    }
+    const order = data.exam_order;
+    const list = getExamOrders().slice();
+    list.unshift(order);
+    saveExamOrders(list);
+    return order;
+  }
+
+  async function syncExamOrders() {
+    if (!window.supabase || typeof window.supabase.rpc !== 'function') return getExamOrders();
+    try {
+      const { data, error } = await window.supabase.rpc('doctor_get_exam_orders');
+      if (!error && Array.isArray(data)) {
+        saveExamOrders(data);
+        return data;
+      }
+    } catch (e) {}
+    return getExamOrders();
+  }
+
+  async function syncPatientExamOrders() {
+    if (!window.supabase || typeof window.supabase.rpc !== 'function') return getExamOrders();
+    try {
+      const { data, error } = await window.supabase.rpc('patient_get_exam_orders', {
+        p_session_id: getPatientSessionId()
+      });
+      if (!error && Array.isArray(data)) {
+        saveExamOrders(data);
+        return data;
+      }
+    } catch (e) {}
+    return getExamOrders();
   }
 
   // ── Rendez-Vous Médicaux ───────────────────────────────────────
@@ -1599,6 +1684,10 @@
     downloadPrescriptionPDF,
     getAppointments,
     bookAppointment,
-    updateAppointmentStatus
+    updateAppointmentStatus,
+    getExamOrders,
+    createExamOrder,
+    syncExamOrders,
+    syncPatientExamOrders
   };
 })(window);

@@ -192,6 +192,34 @@
           PGProGeo.openActorModal('wholesaler', fullWh);
         }
       } else if (act === 'wh-catalog') switchWholesalerSubtab('catalog');
+      else if (act === 'chat-wh-order') {
+        if (window.PGMessaging && typeof window.PGMessaging.openThread === 'function') {
+          const whId = actEl.getAttribute('data-wh-id') || '';
+          const whName = actEl.getAttribute('data-wh-name') || 'Grossiste';
+          const orderCode = actEl.getAttribute('data-order-code') || 'CMD-B2B';
+          window.PGMessaging.openThread({
+            contextType: 'order_b2b',
+            contextRef: orderCode,
+            title: 'Commande ' + orderCode,
+            myRole: 'pharmacy',
+            peerRole: 'wholesaler',
+            peerActorId: whId,
+            peerName: whName,
+            quickReplies: [
+              'Bonjour, quand la livraison de ' + orderCode + ' est-elle prévue ?',
+              'Pouvez-vous confirmer la disponibilité de toutes les lignes de ' + orderCode + ' ?',
+              'Commande ' + orderCode + ' bien réceptionnée à l\'officine.'
+            ]
+          });
+        } else {
+          toast('Messagerie B2B indisponible.', 'error');
+        }
+      } else if (act === 'confirm-b2b-bl') {
+        openB2BDeliveryConfirmModal(
+          actEl.getAttribute('data-order-id') || '',
+          actEl.getAttribute('data-order-code') || 'CMD-B2B'
+        );
+      }
     });
 
     document.addEventListener('change', (e) => {
@@ -1249,6 +1277,14 @@
               <div style="font-size:12px; color:var(--text-muted); margin-top:2px;">Passée le ${esc(dateStr)} · Total HT : <strong style="color:#fbbf24;">${Number(ord.total_amount || 0).toLocaleString('fr-FR')} FCFA</strong></div>
             </div>
             <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+              <button type="button" class="btn btn--sm" data-space-action="chat-wh-order" data-wh-id="${esc(ord.wholesaler_id || '')}" data-wh-name="${esc(whName)}" data-order-code="${esc(ord.order_code || 'CMD-B2B')}" style="background:rgba(16,185,129,0.16); color:#34d399; border:1px solid rgba(16,185,129,0.45); font-weight:800; font-size:11px;">
+                💬 Fil Commande
+              </button>
+              ${ord.status === 'shipped' ? `
+                <button type="button" class="btn btn--sm btn--primary" data-space-action="confirm-b2b-bl" data-order-id="${esc(ord.id || '')}" data-order-code="${esc(ord.order_code || 'CMD-B2B')}" style="background:linear-gradient(135deg,#10b981,#059669); font-weight:800; font-size:11px;">
+                  ✍️ Contre-Signer Réception BL
+                </button>
+              ` : ''}
               <button type="button" class="btn btn--sm" data-space-action="open-wh-geo" data-wh-id="${esc(ord.wholesaler_id || '')}" data-wh-name="${esc(whName)}" style="background:rgba(59,130,246,0.15); color:#60a5fa; border:1px solid rgba(59,130,246,0.4); font-weight:800; font-size:11px;">
                 🪪 Identité &amp; GPS Grossiste
               </button>
@@ -1267,6 +1303,80 @@
         </div>
       `;
     }).join('');
+  }
+
+  function openB2BDeliveryConfirmModal(orderId, orderCode) {
+    if (!orderId) return;
+    const pharm = getCurrentPharmacy();
+    let modal = document.getElementById('pharm-b2b-bl-modal');
+    if (!modal) {
+      modal = document.createElement('div');
+      modal.id = 'pharm-b2b-bl-modal';
+      modal.className = 'modal-overlay';
+      modal.setAttribute('role', 'dialog');
+      modal.setAttribute('aria-modal', 'true');
+      modal.innerHTML = `
+        <div class="modal-content" style="max-width:440px;">
+          <div class="modal-header">
+            <h3 style="margin:0; font-size:16px; font-weight:800; color:#34d399;">✍️ Contre-Signature Réception BL</h3>
+            <button type="button" class="btn btn--icon" data-bl-close="1" aria-label="Fermer">✕</button>
+          </div>
+          <form id="pharm-b2b-bl-form" class="modal-body" style="padding:16px 20px;">
+            <input type="hidden" id="pharm-bl-order-id">
+            <div id="pharm-bl-order-label" style="font-size:12.5px; color:#cbd5e1; margin-bottom:12px;"></div>
+            <div class="form-group" style="margin-bottom:10px;">
+              <label class="form-label" for="pharm-bl-receiver">Nom du pharmacien / réceptionnaire *</label>
+              <input type="text" id="pharm-bl-receiver" class="form-input" maxlength="120" required placeholder="Ex : Dr Kamga (Titulaire)">
+            </div>
+            <div class="form-group" style="margin-bottom:14px;">
+              <label class="form-label" for="pharm-bl-notes">Réserves ou écarts de livraison (optionnel)</label>
+              <textarea id="pharm-bl-notes" class="form-input" rows="2" maxlength="500" placeholder="Ex : Colis conforme, chaîne du froid respectée (ou signaler un manquant)..."></textarea>
+            </div>
+            <button type="submit" id="pharm-bl-submit" class="btn btn--primary btn--block" style="background:linear-gradient(135deg,#10b981,#059669); font-weight:800;">
+              ✅ Valider la Réception &amp; Signer le BL
+            </button>
+          </form>
+        </div>
+      `;
+      modal.addEventListener('click', (e) => {
+        if (e.target === modal || e.target.closest('[data-bl-close]')) modal.classList.remove('active');
+      });
+      modal.querySelector('#pharm-b2b-bl-form').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const oid = document.getElementById('pharm-bl-order-id')?.value || '';
+        const receiver = (document.getElementById('pharm-bl-receiver')?.value || '').trim();
+        const notes = (document.getElementById('pharm-bl-notes')?.value || '').trim();
+        if (!oid || !receiver) { toast('⚠️ Indiquez le nom du réceptionnaire.', 'error'); return; }
+        const btn = document.getElementById('pharm-bl-submit');
+        if (btn) { btn.disabled = true; btn.textContent = '⏳ Signature sécurisée...'; }
+        try {
+          if (!window.supabase || typeof window.supabase.rpc !== 'function') throw new Error('Connexion Supabase requise.');
+          const { data, error } = await window.supabase.rpc('pharmacy_confirm_b2b_delivery', {
+            p_order_id: oid,
+            p_receiver_name: receiver,
+            p_discrepancy_notes: notes || null
+          });
+          if (error) throw error;
+          if (!data || !data.ok) throw new Error((data && data.error) || 'Contre-signature refusée.');
+          modal.classList.remove('active');
+          toast(`✅ Réception confirmée ! Code BL officiel : ${data.bl_code || ''}`, 'success');
+          await loadPharmacyB2BOrders();
+        } catch (err) {
+          toast('❌ ' + (err && err.message ? err.message : 'Erreur contre-signature BL'), 'error');
+        } finally {
+          if (btn) { btn.disabled = false; btn.textContent = '✅ Valider la Réception & Signer le BL'; }
+        }
+      });
+      document.body.appendChild(modal);
+    }
+
+    document.getElementById('pharm-bl-order-id').value = orderId;
+    document.getElementById('pharm-bl-order-label').textContent = `Commande ${orderCode} — votre contre-signature confirme la réception physique à l'officine et passe le statut en « Livrée ».`;
+    const recInp = document.getElementById('pharm-bl-receiver');
+    if (recInp && !recInp.value) recInp.value = (pharm && (pharm.pharmacist_name || pharm.name)) || '';
+    const notesInp = document.getElementById('pharm-bl-notes');
+    if (notesInp) notesInp.value = '';
+    modal.classList.add('active');
   }
 
   async function loadWholesalerCampaignsForPharmacy() {

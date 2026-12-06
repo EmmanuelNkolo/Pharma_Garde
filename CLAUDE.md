@@ -1,4 +1,4 @@
-# CLAUDE.md — Règles permanentes pour l'agent (Pharma-Garde v28.0)
+# CLAUDE.md — Règles permanentes pour l'agent (Pharma-Garde v29.0)
 
 Ce fichier est lu à chaque session. Il décrit le projet, la stack, les conventions, la base de données Supabase et la procédure de déploiement. **En cas de conflit entre une demande ponctuelle et ce fichier, signale le conflit avant d'agir.**
 
@@ -23,8 +23,8 @@ Langue du produit : **français** (avec bascule FR / EN via `js/core/i18n.js`). 
 
 ## 2. Stack technique
 
-- **Front-end** : HTML / CSS / JavaScript « vanilla » sans framework ; script de build de production `scripts/build-prod.mjs` (minification `terser`/`clean-css`, copie de `connecteur/` dans `dist/connecteur/`) et suite CI automatisée `node tests/run-all.mjs` (**18 suites**).
-- **PWA** : `manifest.json`, `sw.js` (Service Worker `pharma-garde-v28.0`, stratégie Network-First + précache intégral `Promise.allSettled`).
+- **Front-end** : HTML / CSS / JavaScript « vanilla » sans framework ; script de build de production `scripts/build-prod.mjs` (minification `terser`/`clean-css`, copie de `connecteur/` dans `dist/connecteur/`) et suite CI automatisée `node tests/run-all.mjs` (**19 suites**).
+- **PWA** : `manifest.json`, `sw.js` (Service Worker `pharma-garde-v29.0`, stratégie Network-First + précache intégral `Promise.allSettled`).
 - **Cartographie / géo** : Leaflet 1.9.4 (SRI SHA-384) + OpenStreetMap, Nominatim (`zoom=18` quartier exact), Overpass (multi-acteurs), OSRM (itinéraires), plus base hors-ligne des **58 départements camerounais** (`js/shared/pro-geolocation.js`).
 - **Backend** : Supabase (PostgreSQL 17 + RLS + `pg_cron` + Realtime + 7 Edge Functions Deno). Projet unique : `Pharma_Garde` (`kcbcvdinuhckrpotngbw`, région `eu-west-1`).
 - **Paiements** : Mobile Money (MTN MoMo / Orange Money) via **NotchPay** (`notchpay-payment`, `notchpay-webhook`, `subscription-payment`, `doctor-consultation-payment`). Les anciennes fonctions Campay ne sont plus utilisées.
@@ -40,13 +40,13 @@ sw.js, manifest.json, vercel.json          # PWA + CSP stricte par page
 css/                                       # design-system.css (tokens) + feuilles par espace
 js/core/                                   # supabaseClient.js, core.js, geolocation.js, i18n.js
 js/data/                                   # référentiels embarqués (médicaments, pharmacies)
-js/shared/                                 # modules transversaux (network, charts, reports, pg-connect, pg-share QR local, subscription, push-notifications, patient-dmp, admin-portal)
+js/shared/                                 # modules transversaux (network, charts, reports, pg-connect, pg-messaging unifié & tickets support, pg-share QR local, subscription, push-notifications, patient-dmp, admin-portal)
 js/client|pharmacie|medecin|etablissement|delegue|grossiste/   # code métier propre à chaque espace
 connecteur/                                # connecteur universel de stock officine & SIL/SIH (Node.js)
 scripts/build-prod.mjs                     # build minifié dist/ + copie connecteur/
-tests/run-all.mjs                          # 18 suites d'audit statique, sécurité et runtime E2E
+tests/run-all.mjs                          # 19 suites d'audit statique, sécurité et runtime E2E
 supabase/functions/                        # 7 Edge Functions Deno
-supabase/sql/                              # schémas SQL versionnés (v1 → v28)
+supabase/sql/                              # schémas SQL versionnés (v1 → v29)
 ```
 
 ---
@@ -61,14 +61,14 @@ supabase/sql/                              # schémas SQL versionnés (v1 → v2
   - **Zéro appel tiers pour les QR Codes** : génération SVG ISO/IEC 18004 100 % locale (`js/shared/pg-share.js`, `js/grossiste/wholesaler-pro.js`).
   - Tous les scripts CDN sont figés par version exacte et vérifiés par intégrité **SRI SHA-384** ; tous les `window.open` utilisent `'noopener,noreferrer'`.
   - Exports CSV protégés contre l'injection de formules (CWE-1236) et imports CSV tolérants aux champs entre guillemets.
-- **Vérification avant commit** : `node tests/run-all.mjs` (18 suites, 0 échec) + `node scripts/build-prod.mjs` (0 fallback de minification).
+- **Vérification avant commit** : `node tests/run-all.mjs` (19 suites, 0 échec) + `node scripts/build-prod.mjs` (0 fallback de minification).
 - **Service Worker** : toute mise en production incrémente `CACHE_NAME` dans `sw.js` et `?v=XX.0` dans les 6 pages HTML.
 
 ---
 
 ## 5. Base de données Supabase & Edge Functions
 
-- **PostgreSQL 17 + RLS 100 % activée** sur l'ensemble des ~45 tables du schéma `public`, privilèges de colonnes restreints sur `requests` et `pharmacies`, RPC `SECURITY DEFINER` durcies (`patient_create_request`, `pharmacy_get_nearby_requests`, `create_b2b_order`, `pro_push_dmp_record`, `server_get_revenue_analytics`, etc.).
+- **PostgreSQL 17 + RLS 100 % activée** sur l'ensemble des ~50 tables du schéma `public` (dont `pg_conversations`, `pg_conversation_participants`, `pg_messages`, `medical_exam_orders`, `support_tickets`), privilèges de colonnes restreints sur `requests` et `pharmacies`, RPC `SECURITY DEFINER` durcies (`patient_create_request`, `pharmacy_get_nearby_requests`, `pharmacy_verify_code`, `pharmacy_dispense_prescription`, `doctor_create_exam_order`, `facility_publish_lab_result`, `create_b2b_order`, `pharmacy_confirm_b2b_delivery`, `pg_open_conversation`, `submit_support_ticket`, `pro_push_dmp_record`, `server_get_revenue_analytics`).
 - **Automatisations `pg_cron` actives** :
   - `sync_scheduled_guard_status()` (toutes les 5 min : bascule auto ON + OFF des gardes planifiées)
   - `expire_overdue_reservations()` (toutes les 5 min : expiration automatique des réservations > 60 min)
@@ -85,4 +85,4 @@ supabase/sql/                              # schémas SQL versionnés (v1 → v2
 
 - Après validation complète (`node tests/run-all.mjs` + `node scripts/build-prod.mjs`), les lots validés par l'utilisateur sont commités et poussés vers `origin/main` (auto-déploiement Vercel sur `pharma-garde.vercel.app`).
 - **Actions externes recommandées (hors code)** : supprimer le projet Vercel doublon `pharma-garde-2zbt` et activer *Leaked Password Protection* dans Supabase Auth.
-- Dernière mise à jour : **v28.0 — Zéro Défaut & Mise en Production Propre**.
+- Dernière mise à jour : **v29.0 — Messagerie Unifiée Multi-Acteurs, Tickets Support In-App & 4 Chaînes Inter-Espaces**.

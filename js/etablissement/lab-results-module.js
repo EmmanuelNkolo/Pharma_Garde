@@ -464,9 +464,16 @@
             </div>
           </div>
 
-          <div class="form-group" style="margin-bottom:10px;">
-            <label class="form-label" for="lab-exam-name">Intitulé de l'Examen / Analyse *</label>
-            <input type="text" id="lab-exam-name" class="form-input" placeholder="Ex : NFS + CRP + TDR Paludisme">
+          <div class="pa-grid-2" style="margin-bottom:10px;">
+            <div class="form-group">
+              <label class="form-label" for="lab-exam-name">Intitulé de l'Examen / Analyse *</label>
+              <input type="text" id="lab-exam-name" class="form-input" placeholder="Ex : NFS + CRP + TDR Paludisme">
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="lab-exam-order-code">Bon d'Examen Médecin (optionnel)</label>
+              <input type="hidden" id="lab-exam-order-id" value="">
+              <input type="text" id="lab-exam-order-code" class="form-input" placeholder="Ex : EXM-2026-XXXXXX" style="text-transform:uppercase; font-family:monospace;">
+            </div>
           </div>
 
           <div style="font-size:12px; font-weight:800; color:#34d399; margin-bottom:6px;">📊 Paramètres Mesurés, Unités, Normes &amp; Interprétation</div>
@@ -632,6 +639,8 @@
 
     try {
       const orderCode = `LAB-${new Date().getFullYear()}-${randomHex(4)}`;
+      const examOrderId = (document.getElementById('lab-exam-order-id')?.value || '').trim();
+      const examOrderCode = (document.getElementById('lab-exam-order-code')?.value || '').trim().toUpperCase();
       const res = await publishViaRpc(facility, {
         order_code: orderCode,
         patient_code: patientCode,
@@ -639,6 +648,8 @@
         patient_phone: patientPhone,
         exam_category: examCat,
         exam_name: examName,
+        exam_order_id: examOrderId || null,
+        exam_order_code: examOrderCode || null,
         status: initStatus,
         parameters: params,
         conclusion,
@@ -649,9 +660,11 @@
 
       await syncOrdersFromCloud(facility);
       toast(initStatus === 'published'
-        ? (res.dmp_delivered
-            ? `🔔 Résultat ${res.order_code} publié et déposé dans le Carnet Médical (${patientCode}) !`
-            : `🔔 Résultat ${res.order_code} publié et archivé sur le serveur !`)
+        ? (res.doctor_notified
+            ? `🔔 Résultat ${res.order_code} publié, déposé au DMP et transmis automatiquement au médecin prescripteur !`
+            : (res.dmp_delivered
+                ? `🔔 Résultat ${res.order_code} publié et déposé dans le Carnet Médical (${patientCode}) !`
+                : `🔔 Résultat ${res.order_code} publié et archivé sur le serveur !`))
         : `🔬 Brouillon ${res.order_code} enregistré sur le serveur.`, 'success');
       renderAnalysesPanel(document.getElementById('fpanel-analyses'), facility);
     } catch (err) {
@@ -755,23 +768,27 @@
         }).from(el).save();
         toast('📄 Compte-rendu PDF téléchargé.', 'success');
       } else {
-        const w = window.open('', '_blank', 'width=820,height=920');
-        if (w) { w.document.write('<!doctype html><html><body>' + el.outerHTML + '</body></html>'); w.document.close(); w.print(); }
+        const fullDoc = '<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>' + esc(order.order_code || 'Compte-rendu') + '</title></head><body>' + el.outerHTML + '</body></html>';
+        const blobUrl = URL.createObjectURL(new Blob([fullDoc], { type: 'text/html;charset=utf-8' }));
+        window.open(blobUrl, '_blank', 'noopener,noreferrer');
+        setTimeout(() => URL.revokeObjectURL(blobUrl), 60000);
       }
     } catch (err) {
       toast('❌ Impossible de générer le PDF : ' + (err && err.message ? err.message : 'erreur'), 'error');
     }
   }
 
-  function prefillFromBooking(patientName, patientPhone, examName) {
+  function prefillFromBooking(patientName, patientPhone, examName, examOrderId) {
     if (window.FacilityApp) FacilityApp.switchTab('analyses');
     setTimeout(() => {
       const pn = document.getElementById('lab-pat-name');
       const pp = document.getElementById('lab-pat-phone');
       const en = document.getElementById('lab-exam-name');
+      const eoid = document.getElementById('lab-exam-order-id');
       if (pn) pn.value = patientName || '';
       if (pp) pp.value = patientPhone || '';
       if (en) en.value = examName || '';
+      if (eoid) eoid.value = examOrderId || '';
     }, 60);
   }
 

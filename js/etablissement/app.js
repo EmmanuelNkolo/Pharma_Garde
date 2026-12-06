@@ -61,7 +61,7 @@
 
   async function ensureDmpLoaded() {
     if (window.PGPatientDMP) return window.PGPatientDMP;
-    await loadScriptOnce('js/shared/patient-dmp.js?v=28.0');
+    await loadScriptOnce('js/shared/patient-dmp.js?v=29.0');
     return window.PGPatientDMP || null;
   }
 
@@ -70,10 +70,10 @@
     if (!document.querySelector('link[href*="admin-portal.css"]')) {
       const l = document.createElement('link');
       l.rel = 'stylesheet';
-      l.href = 'css/admin-portal.css?v=28.0';
+      l.href = 'css/admin-portal.css?v=29.0';
       document.head.appendChild(l);
     }
-    return loadScriptOnce('js/shared/admin-portal.js?v=28.0');
+    return loadScriptOnce('js/shared/admin-portal.js?v=29.0');
   }
 
   try {
@@ -307,6 +307,9 @@
       if (window.PGLabManager && typeof PGLabManager.resetState === 'function') {
         PGLabManager.resetState();
       }
+      if (window.PGMessaging && typeof PGMessaging.cleanup === 'function') {
+        PGMessaging.cleanup();
+      }
       FacilityStore.clearSession();
       // C4 : Purger immédiatement tous les panneaux PHI & clés API du DOM
       ['analyses', 'connector', 'services', 'promos', 'bookings', 'profile'].forEach((t) => {
@@ -357,8 +360,22 @@
           PGLabManager.prefillFromBooking(
             btn.getAttribute('data-patient-name') || '',
             btn.getAttribute('data-patient-phone') || '',
-            btn.getAttribute('data-service-name') || ''
+            btn.getAttribute('data-service-name') || '',
+            btn.getAttribute('data-exam-order-id') || ''
           );
+        }
+      } else if (action === 'chat-doctor') {
+        if (window.PGMessaging) {
+          PGMessaging.openThread({
+            contextType: 'lab_result',
+            contextRef: btn.getAttribute('data-ref') || 'EXAMEN',
+            title: 'Médecin — ' + (btn.getAttribute('data-doc-name') || 'Prescripteur'),
+            myRole: 'facility',
+            peerRole: 'doctor',
+            peerActorId: btn.getAttribute('data-doc-id') || '',
+            peerName: btn.getAttribute('data-doc-name') || 'Médecin Prescripteur',
+            quickReplies: ['Le prélèvement est réalisé, résultats prévus aujourd\'hui.', 'Alerte valeur critique à vérifier ensemble.']
+          });
         }
       } else if (action === 'refresh-bookings') {
         if (currentFacility) {
@@ -491,6 +508,9 @@
       }).catch(() => {});
     }
     subscribeFacilityRealtime();
+    if (window.PGMessaging && typeof PGMessaging.startInboxWatch === 'function') {
+      PGMessaging.startInboxWatch({ myRole: 'facility' }).catch(() => {});
+    }
     switchTab('analyses');
   }
 
@@ -695,10 +715,12 @@
                 ${renderBookingStatusBadge(b.status)}
               </div>
               <div style="font-size:12px; color:#2dd4bf;">🔬 ${esc(b.service_name)} · 📅 ${esc(b.preferred_date ? new Date(b.preferred_date).toLocaleString('fr-FR') : '—')} ${b.home_sampling ? '· 🏠 Prélèvement à domicile' : ''}</div>
+              ${b.prescribing_doctor_name ? `<div style="font-size:11.5px; color:#fbbf24; margin-top:2px;">🩺 Prescrit par <strong>${esc(b.prescribing_doctor_name)}</strong> (retour résultat auto)</div>` : ''}
             </div>
             <div style="display:flex; gap:6px; flex-wrap:wrap;">
               <button type="button" class="btn btn--primary btn--sm" data-fac-action="set-booking-status" data-id="${esc(b.id)}" data-status="confirmed">✅ Confirmer</button>
-              <button type="button" class="btn btn--secondary btn--sm" data-fac-action="prefill-booking" data-patient-name="${esc(b.patient_name)}" data-patient-phone="${esc(b.patient_phone || '')}" data-service-name="${esc(b.service_name)}" style="color:#c4b5fd; border-color:rgba(167,139,250,0.45);">🧪 Créer Analyse</button>
+              <button type="button" class="btn btn--secondary btn--sm" data-fac-action="prefill-booking" data-patient-name="${esc(b.patient_name)}" data-patient-phone="${esc(b.patient_phone || '')}" data-service-name="${esc(b.service_name)}" data-exam-order-id="${esc(b.exam_order_id || '')}" style="color:#c4b5fd; border-color:rgba(167,139,250,0.45);">🧪 Créer Analyse</button>
+              ${b.prescribing_doctor_id ? `<button type="button" class="btn btn--secondary btn--sm" data-fac-action="chat-doctor" data-doc-id="${esc(b.prescribing_doctor_id)}" data-doc-name="${esc(b.prescribing_doctor_name || 'Médecin')}" data-ref="${esc(b.id)}" style="color:#7dd3fc;">💬 Médecin</button>` : ''}
               <button type="button" class="btn btn--secondary btn--sm" data-fac-action="set-booking-status" data-id="${esc(b.id)}" data-status="completed">🏁 Réalisé</button>
             </div>
           </div>
