@@ -15,25 +15,63 @@
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
 
-const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
-  "Access-Control-Allow-Methods": "POST, OPTIONS",
-};
+const ALLOWED_ORIGINS = [
+  "https://pharma-garde.vercel.app",
+  "https://pharmagarde.cm",
+  "https://www.pharmagarde.cm",
+  "http://localhost:3000",
+  "http://127.0.0.1:3000",
+  "http://localhost:5500",
+  "http://127.0.0.1:5500",
+];
+
+function getCorsHeaders(req?: Request): Record<string, string> {
+  const origin = req?.headers.get("origin") || "";
+  const allowed = origin && (
+    ALLOWED_ORIGINS.includes(origin) ||
+    /^https:\/\/pharma-garde[a-z0-9-]*\.vercel\.app$/i.test(origin)
+  ) ? origin : "https://pharma-garde.vercel.app";
+  return {
+    "Access-Control-Allow-Origin": allowed,
+    "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+    "Access-Control-Allow-Methods": "POST, OPTIONS",
+    "Vary": "Origin",
+  };
+}
 
 const PASS_24H_AMOUNT_XAF = 100;
 const SESSION_DURATION_MS = 24 * 60 * 60 * 1000;
 const SAFE_REF_RE = /^[A-Za-z0-9._-]{6,90}$/;
+const FETCH_TIMEOUT_MS = 15_000;
+
+let activeCorsHeaders: Record<string, string> = getCorsHeaders();
 
 function jsonResp(payload: Record<string, unknown>, status = 200): Response {
   return new Response(JSON.stringify(payload), {
     status,
-    headers: { ...corsHeaders, "Content-Type": "application/json" },
+    headers: { ...activeCorsHeaders, "Content-Type": "application/json" },
   });
 }
 
 function normalizePhone(raw: unknown): string {
-  return String(raw || "").replace(/\D/g, "").replace(/^237/, "");
+  let d = String(raw || "").replace(/\D/g, "");
+  if (d.startsWith("00237")) d = d.slice(5);
+  else if (d.startsWith("237") && d.length > 9) d = d.slice(3);
+  return d.slice(0, 9);
+}
+
+function isValidCameroonMobileMoney(phone9: string, method: string): boolean {
+  if (!/^6\d{8}$/.test(phone9)) return false;
+  if (phone9.startsWith("66")) return false; // Nexttel non supporté MoMo/OM
+  if (method === "momo") {
+    return /^(65[0-4]|67\d|68[0-5])\d{6}$/.test(phone9);
+  }
+  return /^(65[5-9]|68[6-9]|69\d)\d{6}$/.test(phone9);
+}
+
+function getClientIp(req: Request): string {
+  return (req.headers.get("x-forwarded-for") || req.headers.get("cf-connecting-ip") || "unknown")
+    .split(",")[0].trim().slice(0, 64);
 }
 
 function isPaidStatus(st: unknown): boolean {
@@ -119,6 +157,7 @@ async function fetchNotchPayStatus(reference: string, apiKey: string) {
       "Authorization": apiKey,
       "Accept": "application/json",
     },
+    signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
   });
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
@@ -131,6 +170,7 @@ async function fetchNotchPayStatus(reference: string, apiKey: string) {
   else if (isFailedStatus(rawStatus)) mappedStatus = "FAILED";
 
   const phoneFromTx = normalizePhone(tx.customer?.phone || tx.phone || tx.metadata?.phone || "");
+  const currency = String(tx.currency || "XAF").toUpperCase();
 
   return {
     mappedStatus,
@@ -138,6 +178,7 @@ async function fetchNotchPayStatus(reference: string, apiKey: string) {
     tx,
     phone: phoneFromTx,
     amount: Number(tx.amount || 0),
+    currency,
     createdAt: tx.created_at || new Date().toISOString(),
   };
 }
@@ -247,8 +288,9 @@ async function findScopedClientPass(
 }
 
 Deno.serve(async (req: Request) => {
+  activeCorsHeaders = getCorsHeaders(req);
   if (req.method === "OPTIONS") {
-    return new Response("ok", { headers: corsHeaders });
+    return new Response("ok", { headers: activeCorsHeaders });
   }
   if (req.method !== "POST") {
     return jsonResp({ success: false, error: "Méthode POST requise." }, 405);
@@ -271,6 +313,19 @@ Deno.serve(async (req: Request) => {
       return jsonResp({ success: false, error: "Configuration serveur Supabase manquante." }, 500);
     }
     const supabase = createClient(supabaseUrl, supabaseServiceKey);
+
+    // Rate-limit persistant par IP (anti-abus / anti-scan de références)
+    const clientIp = getClientIp(req);
+    const rlMax = action === "collect" ? 15 : 60;
+    const { data: rl } = await supabase.rpc("server_check_rate_limit", {
+      p_key: `notch_pass:${action}:${clientIp}`,
+      p_max: rlMax,
+      p_window_seconds: 300,
+      p_mode: "consume",
+    });
+    if (rl && rl.allowed === false) {
+      return jsonResp({ success: false, error: "Trop de tentatives. Veuillez patienter quelques minutes." }, 429);
+    }
 
     if (action === "verify_session") {
       const cleanedPhone = normalizePhone(phone);
@@ -406,8 +461,13 @@ Deno.serve(async (req: Request) => {
     if (action === "collect") {
       const method = reqData.method === "momo" ? "momo" : "om";
       const cleanedPhone = normalizePhone(phone);
-      if (!/^[26]\d{8}$/.test(cleanedPhone)) {
-        return jsonResp({ success: false, error: "Numéro Mobile Money invalide (9 chiffres requis)." }, 400);
+      if (!isValidCameroonMobileMoney(cleanedPhone, method)) {
+        return jsonResp({
+          success: false,
+          error: method === "momo"
+            ? "Numéro MTN Mobile Money invalide (préfixes 650–654, 67x, 680–685 attendus)."
+            : "Numéro Orange Money invalide (préfixes 655–659, 686–689, 69x attendus)."
+        }, 400);
       }
 
       // 1. Si CETTE session possède déjà un Pass 24h actif, ne pas redébiter
@@ -485,6 +545,7 @@ Deno.serve(async (req: Request) => {
           "Content-Type": "application/json",
         },
         body: JSON.stringify(payload),
+        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
       });
 
       const initData = await initResponse.json().catch(() => ({}));
@@ -498,7 +559,7 @@ Deno.serve(async (req: Request) => {
 
       const txReference = String(initData?.transaction?.reference || merchantRef).trim();
 
-      await supabase.from("payments").upsert({
+      const { error: pendingDbErr } = await supabase.from("payments").upsert({
         reference: txReference,
         status: "PENDING",
         amount: PASS_24H_AMOUNT_XAF,
@@ -514,6 +575,11 @@ Deno.serve(async (req: Request) => {
         },
       }, { onConflict: "reference" });
 
+      if (pendingDbErr) {
+        console.error("[notchpay-payment] Pending DB upsert failed:", pendingDbErr.message);
+        return jsonResp({ success: false, error: "Impossible d'enregistrer la transaction en base avant le débit." }, 500);
+      }
+
       const channel = method === "momo" ? "cm.mtn" : "cm.orange";
       const completeResponse = await fetch(`https://api.notchpay.co/payments/${encodeURIComponent(txReference)}`, {
         method: "PUT",
@@ -526,6 +592,7 @@ Deno.serve(async (req: Request) => {
           channel,
           data: { phone: "+237" + cleanedPhone },
         }),
+        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
       });
 
       const completeData = await completeResponse.json().catch(() => ({}));
@@ -616,8 +683,8 @@ Deno.serve(async (req: Request) => {
       const resolvedPhone = cleanedPhone || live.phone || normalizePhone(existingRow?.metadata?.phone);
       const txType = String(live.tx?.metadata?.type || existingRow?.metadata?.type || "client_pass_24h").toLowerCase();
 
-      if (live.mappedStatus === "SUCCESSFUL" && (txType !== "client_pass_24h" || live.amount < PASS_24H_AMOUNT_XAF)) {
-        return jsonResp({ success: false, error: "Montant ou type de transaction invalide pour un Pass 24h." }, 403);
+      if (live.mappedStatus === "SUCCESSFUL" && (txType !== "client_pass_24h" || live.amount < PASS_24H_AMOUNT_XAF || live.currency !== "XAF")) {
+        return jsonResp({ success: false, error: "Montant, devise (XAF) ou type de transaction invalide pour un Pass 24h." }, 403);
       }
 
       const nowIso = new Date().toISOString();

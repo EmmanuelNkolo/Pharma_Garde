@@ -32,18 +32,19 @@
   let notifListenerBound = false;
   let spacesDelegationBound = false;
   let b2bSubmitInFlight = false;
+  let whCatalogFilterTimer = null;
 
   const CAMEROON_INSURANCES = [
-    { id: 'ascoma', name: 'Ascoma Santé' },
-    { id: 'gras_savoye', name: 'WTW / Gras Savoye' },
-    { id: 'activa', name: 'Activa Assurances' },
-    { id: 'chanas', name: 'Chanas Assurances' },
-    { id: 'sanlam', name: 'Sanlam / Saham Assurance' },
-    { id: 'axa', name: 'AXA Cameroun' },
-    { id: 'zenithe', name: 'Zenithe Insurance' },
-    { id: 'area', name: 'Area Assurances' },
-    { id: 'beneficial', name: 'Beneficial Life' },
-    { id: 'pro_assur', name: 'Pro Assur' }
+    { id: 'ascoma', name: 'Ascoma Santé', tokens: ['ascoma'] },
+    { id: 'gras_savoye', name: 'WTW / Gras Savoye', tokens: ['gras savoye', 'wtw', 'willis towers'] },
+    { id: 'activa', name: 'Activa Assurances', tokens: ['activa'] },
+    { id: 'chanas', name: 'Chanas Assurances', tokens: ['chanas'] },
+    { id: 'sanlam', name: 'Sanlam / Saham Assurance', tokens: ['sanlam', 'saham'] },
+    { id: 'axa', name: 'AXA Cameroun', tokens: ['axa'] },
+    { id: 'zenithe', name: 'Zenithe Insurance', tokens: ['zenithe', 'zénithe'] },
+    { id: 'area', name: 'Area Assurances', tokens: ['area assurance', 'area assurances', 'area'] },
+    { id: 'beneficial', name: 'Beneficial Life', tokens: ['beneficial'] },
+    { id: 'pro_assur', name: 'Pro Assur', tokens: ['pro assur', 'pro-assur', 'proassur'] }
   ];
 
   let activeInsurances = {};
@@ -329,7 +330,7 @@
   function setResponseMode(mode) {
     responseMode = mode === 'auto' ? 'auto' : 'manual';
     const k = scopedKey('pharmagarde_response_mode');
-    if (k) localStorage.setItem(k, responseMode);
+    if (k) { try { localStorage.setItem(k, responseMode); } catch (e) {} }
     applyResponseModeUI();
 
     const title = responseMode === 'auto'
@@ -383,13 +384,28 @@
     return item.status === 'rupture' ? 'rupture' : 'en_stock';
   }
 
+  function normalizeInsuranceStr(val) {
+    return String(val || '')
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-z0-9]+/g, ' ')
+      .trim();
+  }
+
   function isPatientInsuranceCovered(patientInsuranceName) {
-    const clean = String(patientInsuranceName || '').toLowerCase().trim();
-    if (!clean || clean.includes('sans assurance') || clean.includes('direct')) return false;
-    const matched = CAMEROON_INSURANCES.find((ins) =>
-      clean.includes(ins.id.replace('_', ' ')) ||
-      clean.includes(ins.name.toLowerCase().split(' ')[0])
-    );
+    const clean = normalizeInsuranceStr(patientInsuranceName);
+    if (!clean || clean === 'aucune' || clean.includes('sans assurance') || clean.includes('paiement direct') || clean === 'direct') return false;
+    const matched = CAMEROON_INSURANCES.find((ins) => {
+      const normId = normalizeInsuranceStr(ins.id);
+      const normName = normalizeInsuranceStr(ins.name);
+      if (clean === normId || clean === normName) return true;
+      return (ins.tokens || []).some((tok) => {
+        const nt = normalizeInsuranceStr(tok);
+        if (!nt) return false;
+        return clean === nt || clean.startsWith(nt + ' ') || clean.endsWith(' ' + nt) || clean.includes(' ' + nt + ' ');
+      });
+    });
     return !!(matched && activeInsurances[matched.id] === true);
   }
 
@@ -405,7 +421,7 @@
     if (responseMode !== 'auto') return;
     const card = document.getElementById('request-card-' + requestId);
     if (!card) return;
-    const insText = (card.textContent || '');
+    const insText = card.getAttribute('data-insurance') || '';
     const isCovered = isPatientInsuranceCovered(insText);
     let prefilled = 0;
 
@@ -476,13 +492,13 @@
     activeInsurances[insId] = !(activeInsurances[insId] === true);
     renderInsuranceConventions();
     const k = scopedKey('pharmagarde_insurance_conventions');
-    if (k) localStorage.setItem(k, JSON.stringify(activeInsurances));
+    if (k) { try { localStorage.setItem(k, JSON.stringify(activeInsurances)); } catch (e) {} }
   }
 
   async function saveInsuranceConventions() {
     const p = getActivePharmacyProfile();
     const k = scopedKey('pharmagarde_insurance_conventions');
-    if (k) localStorage.setItem(k, JSON.stringify(activeInsurances));
+    if (k) { try { localStorage.setItem(k, JSON.stringify(activeInsurances)); } catch (e) {} }
     if (p && p.id && window.supabase) {
       try {
         const { error } = await window.supabase
@@ -550,12 +566,14 @@
     if (k) {
       const toStore = Object.assign({}, config);
       delete toStore.apiKey;
-      localStorage.setItem(k, JSON.stringify(toStore));
+      try { localStorage.setItem(k, JSON.stringify(toStore)); } catch (e) {}
     }
     const sk = scopedKey('pharmagarde_connector_key');
     if (sk) {
-      if (keyVal) sessionStorage.setItem(sk, keyVal);
-      else sessionStorage.removeItem(sk);
+      try {
+        if (keyVal) sessionStorage.setItem(sk, keyVal);
+        else sessionStorage.removeItem(sk);
+      } catch (e) {}
     }
 
     logConnectorActivity('info', `Configuration enregistrée : Mode=${config.mode}, Serveur=${config.serverUrl}`);
@@ -757,7 +775,7 @@
     if (!file) return;
 
     const reader = new FileReader();
-    reader.onload = function (e) {
+    reader.onload = async function (e) {
       const content = String(e.target.result || '');
       let items = [];
       try {
@@ -802,11 +820,17 @@
         }
 
         if (items.length === 0) throw new Error('Fichier vide ou format non reconnu');
+        let syncRes = { ok: true };
         if (window.PharmDash && typeof PharmDash.setStock === 'function') {
-          PharmDash.setStock(items, true);
+          syncRes = (await PharmDash.setStock(items, true)) || { ok: true };
         }
-        logConnectorActivity('info', `📁 Fichier ${file.name} importé et sauvegardé : ${items.length} article(s).`);
-        notify(`📁 ${items.length} médicament(s) importé(s) et sauvegardé(s) !`, 'success');
+        if (syncRes && syncRes.ok === false) {
+          logConnectorActivity('warn', `📁 ${file.name} chargé localement (${items.length} réf.), mais la synchronisation cloud a échoué : ${syncRes.error || 'erreur réseau'}.`);
+          notify(`⚠️ ${items.length} produit(s) chargés en local — erreur synchro serveur : ${syncRes.error || 'réessayez'}`, 'warning');
+        } else {
+          logConnectorActivity('info', `📁 Fichier ${file.name} importé et sauvegardé : ${items.length} article(s).`);
+          notify(`📁 ${items.length} médicament(s) importé(s) et sauvegardé(s) !`, 'success');
+        }
       } catch (err) {
         logConnectorActivity('warn', `❌ Erreur d'import : ${err && err.message ? err.message : 'fichier invalide'}`);
         notify(`❌ Erreur import : ${err && err.message ? err.message : 'format invalide'}`, 'error');
@@ -901,9 +925,12 @@
   }
 
   async function exportStatsCSV() {
+    const pharm = getActivePharmacyProfile();
+    if (window.PGSubscription && typeof window.PGSubscription.enforcePaywall === 'function') {
+      if (!window.PGSubscription.enforcePaywall(pharm, 'pharmacy', () => exportStatsCSV())) return;
+    }
     try { if (window.PGLoadReports) await window.PGLoadReports(); } catch (e) {}
     if (!window.PGReports) { notify('❌ Module d\'export indisponible.', 'error'); return; }
-    const pharm = getActivePharmacyProfile();
     const stock = getStockList();
     if (stock.length === 0) {
       notify('⚠️ Votre inventaire est vide — aucun produit à exporter.', 'warning');
@@ -924,9 +951,12 @@
   }
 
   async function exportStatsPDF() {
+    const pharm = getActivePharmacyProfile();
+    if (window.PGSubscription && typeof window.PGSubscription.enforcePaywall === 'function') {
+      if (!window.PGSubscription.enforcePaywall(pharm, 'pharmacy', () => exportStatsPDF())) return;
+    }
     try { if (window.PGLoadReports) await window.PGLoadReports(); } catch (e) {}
     if (!window.PGReports) { notify('❌ Module PDF indisponible.', 'error'); return; }
-    const pharm = getActivePharmacyProfile();
     const stats = (window.PharmDash && PharmDash.getLastStats && PharmDash.getLastStats()) || {};
     const stock = getStockList();
     const topMeds = Array.isArray(stats.top_medicines) ? stats.top_medicines : [];
@@ -988,6 +1018,13 @@
     } catch (e) {
       console.warn('[PharmDash] loadWholesalersHub error:', e);
     }
+  }
+
+  function filterWholesalerCatalogDebounced() {
+    clearTimeout(whCatalogFilterTimer);
+    whCatalogFilterTimer = setTimeout(() => {
+      filterWholesalerCatalog();
+    }, 150);
   }
 
   function filterWholesalerCatalog() {
@@ -1135,8 +1172,9 @@
         delivery_urgency: 'urgent',
         notes: notes || `Commande B2B (${pharm.name || 'Officine'})`,
         items: [{
+          catalog_id: selectedB2BItem.id || null,
           product_name: selectedB2BItem.product_name,
-          cip_code: selectedB2BItem.cip_code || '',
+          cip_code: selectedB2BItem.cip_code || selectedB2BItem.product_code || '',
           qty,
           unit_price: Number(selectedB2BItem.wholesale_price) || 0
         }]
@@ -1293,22 +1331,35 @@
       return;
     }
 
+    let defaultQty = 10;
+    if (window.PG && typeof PG.promptModal === 'function') {
+      const qtyInput = await PG.promptModal(
+        'Quantité par produit en rupture',
+        `Indiquez la quantité par référence pour vos ${ruptures.length} produit(s) en rupture auprès de ${wh.company_name} (modifiable avant envoi) :`,
+        { defaultValue: '10', placeholder: 'Ex : 10' }
+      );
+      if (qtyInput === null) return;
+      defaultQty = Math.min(10000, Math.max(1, parseInt(qtyInput, 10) || 10));
+    }
+
     const ok = (window.PG && PG.confirmModal)
       ? await PG.confirmModal(
           'Confirmer la commande groupée B2B',
-          `Vous allez transmettre une demande de réapprovisionnement pour ${ruptures.length} produit(s) en rupture auprès de ${wh.company_name}. Confirmer ?`
+          `Vous allez transmettre une demande de réapprovisionnement pour ${ruptures.length} produit(s) en rupture (${defaultQty} boîte(s) / réf.) auprès de ${wh.company_name}. Les prix officiels du catalogue grossiste seront appliqués côté serveur. Confirmer ?`
         )
-      : window.confirm(`Commander les ${ruptures.length} produit(s) en rupture auprès de ${wh.company_name} ?`);
+      : window.confirm(`Commander les ${ruptures.length} produit(s) en rupture (${defaultQty} u./réf.) auprès de ${wh.company_name} ?`);
     if (!ok) return;
 
+    const whCatalog = cachedB2BCatalog.filter((c) => String(c.wholesaler_id) === String(wh.id));
     const items = ruptures.map((r) => {
       const clean = String(r.name || '').toLowerCase().trim();
-      const matched = cachedB2BCatalog.find((c) => String(c.product_name || '').toLowerCase().trim() === clean);
+      const matched = whCatalog.find((c) => String(c.product_name || '').toLowerCase().trim() === clean);
       const unitPrice = matched ? Number(matched.wholesale_price || 0) : 0;
-      const qty = 10;
+      const qty = defaultQty;
       return {
+        catalog_id: matched ? matched.id : null,
         product_name: r.name,
-        cip_code: (matched && matched.cip_code) || '',
+        cip_code: (matched && (matched.cip_code || matched.product_code)) || '',
         qty,
         unit_price: unitPrice,
         subtotal: qty * unitPrice
@@ -1325,7 +1376,7 @@
         pharmacy_phone: pharm.phone || pharm.whatsapp || '',
         delivery_address: pharm.address || pharm.city || '',
         delivery_urgency: 'critical',
-        notes: `Commande groupée de ${items.length} produit(s) en rupture (prix à confirmer sur devis si 0 FCFA).`,
+        notes: `Commande groupée de ${items.length} produit(s) en rupture (${defaultQty} u./réf., prix à confirmer sur devis si hors catalogue).`,
         items
       });
       logConnectorActivity('info', `Commande B2B groupée ${order.order_code} transmise à ${wh.company_name} (${items.length} réf.).`);
@@ -1341,6 +1392,11 @@
 
   function cleanupSpaces() {
     if (syncTimer) { clearInterval(syncTimer); syncTimer = null; }
+    if (whCatalogFilterTimer) { clearTimeout(whCatalogFilterTimer); whCatalogFilterTimer = null; }
+    try {
+      const sk = scopedKey('pharmagarde_connector_key');
+      if (sk) sessionStorage.removeItem(sk);
+    } catch (e) {}
     notifications = [];
     unreadCount = 0;
     autoPrefilledCount = 0;
@@ -1356,6 +1412,7 @@
     autoOrderAllRupturesB2B,
     initInsuranceConventions,
     initResponseMode,
+    processPendingRequestsAuto,
     initNotifications,
     pushNotification,
     initConnectorDaemon,
@@ -1367,11 +1424,13 @@
     switchWholesalerSubtab,
     loadWholesalersHub,
     filterWholesalerCatalog,
+    filterWholesalerCatalogDebounced,
     openB2BOrderModal,
     updateB2BModalTotal,
     submitB2BOrderModal,
     quickOrderFromWholesaler,
     loadPharmacyB2BOrders,
+    loadWholesalerCampaignsForPharmacy,
     exportStatsPDF,
     exportStatsCSV,
     toggleNotifications,

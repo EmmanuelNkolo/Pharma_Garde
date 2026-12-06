@@ -544,11 +544,11 @@ const App = (() => {
         if (!document.querySelector('link[href*="admin-portal.css"]')) {
           const l = document.createElement('link');
           l.rel = 'stylesheet';
-          l.href = 'css/admin-portal.css?v=27.0';
+          l.href = 'css/admin-portal.css?v=28.0';
           document.head.appendChild(l);
         }
         const s = document.createElement('script');
-        s.src = 'js/shared/admin-portal.js?v=27.0';
+        s.src = 'js/shared/admin-portal.js?v=28.0';
         s.onload = () => resolve(window.PGAdmin || null);
         s.onerror = () => { adminPortalPromise = null; resolve(null); };
         document.head.appendChild(s);
@@ -2214,7 +2214,13 @@ const App = (() => {
   }
 
   async function loadActiveRequests() {
-    let storedIds = JSON.parse(localStorage.getItem('pharma_active_requests') || '[]');
+    let storedIds = [];
+    try {
+      const parsed = JSON.parse(localStorage.getItem('pharma_active_requests') || '[]');
+      storedIds = Array.isArray(parsed) ? parsed : [];
+    } catch (e) {
+      storedIds = [];
+    }
     if (storedIds.length === 0) return;
 
     try {

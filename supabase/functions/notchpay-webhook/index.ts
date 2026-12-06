@@ -125,6 +125,11 @@ Deno.serve(async (req: Request) => {
 
       if (isCompleted) {
         const paidAmount = Number(txData.amount || 0);
+        const txCurrency = String(txData.currency || "XAF").toUpperCase();
+        if (txCurrency !== "XAF") {
+          console.error(`[NotchPay Webhook] Unsupported currency rejected: ${txCurrency}`);
+          return new Response(JSON.stringify({ error: "Unsupported currency" }), { status: 400, headers: { "Content-Type": "application/json" } });
+        }
         const nowIso = new Date().toISOString();
         const confirmedAt = existingPay?.metadata?.confirmed_at || nowIso;
         const enrichedMetadata = {

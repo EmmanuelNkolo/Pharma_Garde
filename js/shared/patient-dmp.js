@@ -14,7 +14,7 @@
  *   laboratoire, hôpital ou clinique publie un résultat.
  * • Partage Temporaire Granulaire (`DMP-XXXX-XX`, 1h / 24h / 7j, révocable en 1 clic)
  *   à destination d'un Médecin, Hôpital, Clinique, Laboratoire ou Pharmacie.
- * • Journal d'Audit Immuable : chaque consultation ou ajout est tracé (QUI, QUAND, QUOI).
+ * • Journal d'Accès : chaque consultation ou ajout est tracé (QUI, QUAND, QUOI).
  * • Modale Professionnelle Réutilisable (`openProfessionalDmpViewer`) dans tous les espaces.
  *
  * Expose : window.PGPatientDMP
@@ -516,7 +516,7 @@
     return entry;
   }
 
-  // ── Audit Immuable des Accès ────────────────────────────────────
+  // ── Journal d'Accès ──────────────────────────────────────────
   function getAuditLog(patientCode) {
     const code = patientCode || (getCurrentPatient() && getCurrentPatient().patient_code);
     if (!code) return [];
@@ -714,9 +714,10 @@
     const notifTitle = isCritical
       ? '🚨 RÉSULTAT MÉDICAL CRITIQUE — Carnet DMP'
       : '🧪 Résultat Médical Disponible — Carnet DMP';
+    // v28.0 : Ne jamais exposer le nom du laboratoire ou l'intitulé d'examen (PHI) sur l'écran verrouillé OS
     const notifBody = isCritical
-      ? `${rec.issuer_name} a signalé une valeur critique sur "${rec.title}". Consultez votre Carnet et contactez un médecin sans délai.`
-      : `${rec.issuer_name} a déposé "${rec.title}" dans votre Carnet Médical sécurisé.`;
+      ? 'Alerte médicale critique : consultez immédiatement votre Carnet Santé Pharma-Garde et contactez un médecin (SAMU 119).'
+      : 'Un nouveau résultat médical est disponible dans votre Carnet Santé sécurisé.';
 
     if (window.PGNotify && (typeof PGNotify.alert === 'function' || typeof PGNotify.notify === 'function')) {
       const fn = typeof PGNotify.alert === 'function' ? PGNotify.alert : PGNotify.notify;
@@ -880,7 +881,7 @@
               <h3 style="margin:0; font-size:16.5px; font-weight:900; color:#2dd4bf;">📂 Consulter un Carnet Médical Patient (Accès Autorisé)</h3>
               <div style="font-size:11.5px; color:#94a3b8;">Saisissez le code temporaire remis par le patient — chaque consultation est tracée dans son journal d'audit.</div>
             </div>
-            <button type="button" class="btn btn--icon" onclick="document.getElementById('pg-pro-dmp-viewer-modal').classList.remove('active')">✕</button>
+            <button type="button" class="btn btn--icon" data-dmp-viewer-close="1" aria-label="Fermer">✕</button>
           </div>
           <div class="modal-body" style="padding:16px 20px;">
             <div style="display:flex; gap:8px; margin-bottom:14px; flex-wrap:wrap;">
@@ -895,7 +896,9 @@
           </div>
         </div>
       `;
-      modal.addEventListener('click', (e) => { if (e.target === modal) modal.classList.remove('active'); });
+      modal.addEventListener('click', (e) => {
+        if (e.target === modal || e.target.closest('[data-dmp-viewer-close]')) modal.classList.remove('active');
+      });
       document.body.appendChild(modal);
     }
 

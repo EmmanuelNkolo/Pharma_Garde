@@ -45,18 +45,18 @@ const Payment = (() => {
     return (error && error.message) || fallback || 'Erreur serveur de paiement';
   }
 
-  // ── Phone number validation (Cameroun — préfixes officiels ART) ──
+  // ── Phone number validation (Cameroun — préfixes officiels ART alignés serveur) ──
   const PHONE_PATTERNS = {
-    momo: /^(65[0-4]|67\d|68\d)\d{6}$/, // MTN MoMo : 650–654, 67x, 68x (exclut Nexttel 66x et Orange 655–659)
-    om: /^(65[5-9]|69\d)\d{6}$/,        // Orange Money : 655–659, 69x
-    nexttel: /^66\d{7}$/,               // Nexttel : 66x (non pris en charge par MoMo / OM)
+    momo: /^(65[0-4]|67\d|68[0-5])\d{6}$/, // MTN MoMo : 650–654, 67x, 680–685
+    om: /^(65[5-9]|68[6-9]|69\d)\d{6}$/,   // Orange Money : 655–659, 686–689, 69x
+    nexttel: /^66\d{7}$/,                  // Nexttel : 66x (non pris en charge par MoMo / OM)
   };
 
   /**
-   * Normalize a Cameroonian phone number to 9 digits (without +237 or spaces)
+   * Normalize a Cameroonian phone number to 9 digits (without +237, 00237 or spaces)
    */
   function normalizePhone(phone) {
-    return String(phone || '').replace(/\D/g, '').replace(/^237/, '');
+    return String(phone || '').replace(/\D/g, '').replace(/^(00)?237/, '');
   }
 
   /**
@@ -74,11 +74,11 @@ const Payment = (() => {
 
     if (method === 'momo') {
       if (!PHONE_PATTERNS.momo.test(cleaned)) {
-        return { valid: false, error: 'Ce numéro n\'est pas un numéro MTN MoMo (650–654, 67x, 68x)' };
+        return { valid: false, error: 'Ce numéro n\'est pas un numéro MTN MoMo (650–654, 67x, 680–685)' };
       }
     } else if (method === 'om') {
       if (!PHONE_PATTERNS.om.test(cleaned)) {
-        return { valid: false, error: 'Ce numéro n\'est pas un numéro Orange Money (655–659, 69x)' };
+        return { valid: false, error: 'Ce numéro n\'est pas un numéro Orange Money (655–659, 686–689, 69x)' };
       }
     }
 
@@ -108,20 +108,22 @@ const Payment = (() => {
     try {
       if (typeof document === 'undefined') return;
       const remainingSec = Math.max(60, Math.floor((Number(sessionObj.expiresAt) - Date.now()) / 1000));
+      // v28.0 : Ne jamais exposer le numéro de téléphone (PII) dans un cookie lisible/transmis en HTTP
       const compact = JSON.stringify({
         transactionId: sessionObj.transactionId,
-        phone: sessionObj.phone,
         timestamp: sessionObj.timestamp,
         expiresAt: sessionObj.expiresAt
       });
-      document.cookie = `${COOKIE_KEY}=${encodeURIComponent(compact)}; Max-Age=${remainingSec}; Path=/; SameSite=Lax`;
+      const secureAttr = (typeof location !== 'undefined' && location.protocol === 'https:') ? '; Secure' : '';
+      document.cookie = `${COOKIE_KEY}=${encodeURIComponent(compact)}; Max-Age=${remainingSec}; Path=/; SameSite=Lax${secureAttr}`;
     } catch (e) {}
   }
 
   function clearSessionCookie() {
     try {
       if (typeof document === 'undefined') return;
-      document.cookie = `${COOKIE_KEY}=; Max-Age=0; Path=/; SameSite=Lax`;
+      const secureAttr = (typeof location !== 'undefined' && location.protocol === 'https:') ? '; Secure' : '';
+      document.cookie = `${COOKIE_KEY}=; Max-Age=0; Path=/; SameSite=Lax${secureAttr}`;
     } catch (e) {}
   }
 
@@ -251,9 +253,6 @@ const Payment = (() => {
    * Check if user has an active payment session (valid for 24h)
    */
   function hasActiveSession() {
-    if (window.PGAdmin && typeof window.PGAdmin.isAdmin === 'function' && window.PGAdmin.isAdmin()) {
-      return true;
-    }
     const session = getSessionRaw();
     if (!session) return false;
 
@@ -336,18 +335,6 @@ const Payment = (() => {
    * Get detailed session info for UI badges and countdowns
    */
   function getSessionInfo() {
-    if (window.PGAdmin && typeof window.PGAdmin.isAdmin === 'function' && window.PGAdmin.isAdmin()) {
-      return {
-        active: true,
-        remainingMs: SESSION_DURATION,
-        remainingHours: 24,
-        remainingMinutes: 0,
-        formatted: '👑 Admin Illimité',
-        phone: getSavedClientPhone() || '',
-        transactionId: 'SUPER_ADMIN_PASS',
-        passToken: ''
-      };
-    }
     const active = hasActiveSession();
     if (!active) {
       return {

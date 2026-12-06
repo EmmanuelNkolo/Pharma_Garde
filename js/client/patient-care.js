@@ -78,7 +78,7 @@
     if (kind === 'medecin' && window.MedecinStore) return Promise.resolve(window.MedecinStore);
     if (kind === 'facility' && window.FacilityStore) return Promise.resolve(window.FacilityStore);
     if (!storePromises[kind]) {
-      const src = kind === 'medecin' ? 'js/medecin/store.js?v=27.0' : 'js/etablissement/store.js?v=27.0';
+      const src = kind === 'medecin' ? 'js/medecin/store.js?v=28.0' : 'js/etablissement/store.js?v=28.0';
       storePromises[kind] = new Promise((resolve) => {
         const s = document.createElement('script');
         s.src = src;
@@ -323,8 +323,8 @@
           <strong style="color:#fbbf24;">2 600 FCFA</strong> encaissés par Pharma-Garde via NotchPay (<strong>2 500 F</strong> reversés au médecin après prise en charge + <strong>100 F</strong> frais de service · <strong>Session 48h</strong>).
         </div>
         ${!hasRealDocs ? `
-          <div style="padding:8px 10px; border-radius:10px; background:rgba(245,158,11,0.14); border:1px solid rgba(245,158,11,0.4); font-size:11.5px; color:#fde68a; margin-bottom:8px;">
-            🧪 <strong>Mode aperçu :</strong> les praticiens listés ci-dessous sont des profils de démonstration en attendant les premières inscriptions de médecins. Le paiement de 2 600 FCFA est désactivé sur ces fiches (aucun débit possible).
+          <div style="padding:8px 10px; border-radius:10px; background:rgba(56,189,248,0.12); border:1px solid rgba(56,189,248,0.35); font-size:11.5px; color:#bae6fd; margin-bottom:8px;">
+            🩺 <strong>Annuaire ONMC en cours de peuplement :</strong> aucun médecin vérifié n'est encore inscrit dans ce secteur. Les praticiens s'enregistrent directement depuis l'<strong>Espace Médecins</strong>.
           </div>
         ` : `
           <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
@@ -856,7 +856,8 @@
         symptoms,
         allergies: document.getElementById('tc-allergies')?.value,
         payment_method: document.getElementById('tc-method')?.value,
-        patient_phone: document.getElementById('tc-phone')?.value
+        patient_phone: document.getElementById('tc-phone')?.value,
+        consent_accepted: true
       }, {
         onStatus: (msg) => setFb(esc(msg), 'rgba(59,130,246,0.15)', '#93c5fd')
       });
@@ -977,6 +978,12 @@
       });
       modal.querySelector('#doc-rdv-form').addEventListener('submit', async (e) => {
         e.preventDefault();
+        const rawPhone = (document.getElementById('doc-rdv-phone').value || '').trim();
+        const cleanedPhone = rawPhone.replace(/\D/g, '').replace(/^(00)?237/, '');
+        if (!/^6\d{8}$/.test(cleanedPhone)) {
+          notify('⚠️ Veuillez saisir un numéro mobile camerounais valide (9 chiffres, ex : 6XX XXX XXX).', 'error');
+          return;
+        }
         const btn = document.getElementById('doc-rdv-submit');
         const dateVal = document.getElementById('doc-rdv-date').value;
         const timeVal = document.getElementById('doc-rdv-time').value || '09:00';
@@ -987,7 +994,7 @@
             doctor_id: document.getElementById('doc-rdv-id').value,
             doctor_name: document.getElementById('doc-rdv-docname').value,
             patient_name: document.getElementById('doc-rdv-name').value.trim(),
-            patient_phone: document.getElementById('doc-rdv-phone').value.trim(),
+            patient_phone: cleanedPhone,
             scheduled_at: scheduledIso,
             mode: document.getElementById('doc-rdv-mode').value,
             reason: document.getElementById('doc-rdv-reason').value.trim() || 'Rendez-vous patient Pharma-Garde'
@@ -1075,6 +1082,12 @@
       });
       modal.querySelector('#fac-rdv-form').addEventListener('submit', async (e) => {
         e.preventDefault();
+        const rawFacPhone = (document.getElementById('fac-rdv-phone').value || '').trim();
+        const cleanedFacPhone = rawFacPhone.replace(/\D/g, '').replace(/^(00)?237/, '');
+        if (!/^6\d{8}$/.test(cleanedFacPhone)) {
+          notify('⚠️ Veuillez saisir un numéro mobile camerounais valide (9 chiffres, ex : 6XX XXX XXX).', 'error');
+          return;
+        }
         const customSvc = document.getElementById('fac-rdv-custom-svc').value.trim();
         const selEl = document.getElementById('fac-rdv-service');
         const chosenSvc = customSvc || (selEl && selEl.value) || 'Examen médical';
@@ -1087,7 +1100,7 @@
             facility_id: document.getElementById('fac-rdv-id').value,
             facility_name: document.getElementById('fac-rdv-facname').value,
             patient_name: document.getElementById('fac-rdv-name').value.trim(),
-            patient_phone: document.getElementById('fac-rdv-phone').value.trim(),
+            patient_phone: cleanedFacPhone,
             service_name: chosenSvc,
             service_price: chosenPrice,
             preferred_date: document.getElementById('fac-rdv-date').value,

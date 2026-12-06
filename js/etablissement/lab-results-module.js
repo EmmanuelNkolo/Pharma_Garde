@@ -266,6 +266,67 @@
     } catch (e) {}
   }
 
+  function computeAutoFlag(rawValue, rawRef) {
+    const valStr = String(rawValue || '').trim();
+    const refStr = String(rawRef || '').trim();
+    if (!valStr || !refStr) return null;
+
+    // 1. Interprétation qualitative (ex : Négatif vs Positif / Réactif)
+    const vLow = valStr.toLowerCase();
+    const rLow = refStr.toLowerCase();
+    if (/n[ée]gatif|absent|non\s*d[ée]tect[ée]|normal|sinusal/.test(rLow)) {
+      if (/positif|pr[ée]sent|r[ée]actif|d[ée]tect[ée]|\+\+/.test(vLow)) {
+        return /\+\+\+|fortement|critique/.test(vLow) ? 'critical' : 'high';
+      }
+      if (/n[ée]gatif|absent|non\s*d[ée]tect[ée]|normal|sinusal/.test(vLow)) return 'normal';
+    }
+
+    // 2. Interprétation numérique : borne [min - max], < max, <= max, > min, >= min
+    const num = parseFloat(valStr.replace(',', '.'));
+    if (!Number.isFinite(num)) return null;
+
+    const rangeMatch = refStr.replace(/,/g, '.').match(/(-?\d+(?:\.\d+)?)\s*(?:-|–|—|à|a|to)\s*(-?\d+(?:\.\d+)?)/i);
+    if (rangeMatch) {
+      const low = parseFloat(rangeMatch[1]);
+      const high = parseFloat(rangeMatch[2]);
+      if (Number.isFinite(low) && Number.isFinite(high) && high >= low) {
+        const span = Math.max(high - low, Math.abs(high) * 0.25, 0.001);
+        if (num < low) return num < low - span * 0.75 ? 'critical' : 'low';
+        if (num > high) return num > high + span * 1.5 ? 'critical' : 'high';
+        return 'normal';
+      }
+    }
+
+    const ltMatch = refStr.replace(/,/g, '.').match(/^(?:<=?|inf[ée]rieur\s+[àa])\s*(-?\d+(?:\.\d+)?)/i);
+    if (ltMatch) {
+      const maxVal = parseFloat(ltMatch[1]);
+      if (Number.isFinite(maxVal)) {
+        if (num > maxVal) return num > maxVal * 1.5 ? 'critical' : 'high';
+        return 'normal';
+      }
+    }
+
+    const gtMatch = refStr.replace(/,/g, '.').match(/^(?:>=?|sup[ée]rieur\s+[àa])\s*(-?\d+(?:\.\d+)?)/i);
+    if (gtMatch) {
+      const minVal = parseFloat(gtMatch[1]);
+      if (Number.isFinite(minVal)) {
+        if (num < minVal) return num < minVal * 0.5 ? 'critical' : 'low';
+        return 'normal';
+      }
+    }
+    return null;
+  }
+
+  function updateRowAutoFlag(row) {
+    if (!row) return;
+    const val = row.querySelector('.lp-val')?.value || '';
+    const ref = row.querySelector('.lp-ref')?.value || '';
+    const flagSel = row.querySelector('.lp-flag');
+    if (!flagSel) return;
+    const computed = computeAutoFlag(val, ref);
+    if (computed) flagSel.value = computed;
+  }
+
   function bindLabDelegation() {
     if (_labDelegatedBound) return;
     _labDelegatedBound = true;
@@ -298,11 +359,27 @@
       else if (act === 'download-config') downloadConnectorConfig();
     });
 
+    document.addEventListener('input', (e) => {
+      if (e.target && (e.target.classList.contains('lp-val') || e.target.classList.contains('lp-ref'))) {
+        updateRowAutoFlag(e.target.closest('.lab-param-row'));
+      }
+    });
+
     document.addEventListener('change', (e) => {
       if (e.target && e.target.id === 'lab-tpl-select') {
         applyTemplate(e.target.value);
       } else if (e.target && e.target.id === 'sil-import-file') {
         importExternalResultFile(e.target);
+      } else if (e.target && e.target.id === 'lab-init-status') {
+        const fac = window.FacilityApp && FacilityApp.getCurrentFacility();
+        const submitBtn = document.querySelector('[data-lab-action="submit-order"]');
+        if (submitBtn && fac && fac.verification_status !== 'verified') {
+          const wantsPub = e.target.value === 'published';
+          submitBtn.disabled = wantsPub;
+          submitBtn.title = wantsPub ? 'Agrément MINSANTE requis pour publier un résultat' : 'Enregistrer en brouillon';
+        }
+      } else if (e.target && (e.target.classList.contains('lp-val') || e.target.classList.contains('lp-ref'))) {
+        updateRowAutoFlag(e.target.closest('.lab-param-row'));
       }
     });
   }
@@ -406,8 +483,8 @@
             <div class="form-group">
               <label class="form-label" for="lab-init-status">Statut initial</label>
               <select id="lab-init-status" class="form-input form-select">
-                <option value="published">🔔 Publier immédiatement &amp; Déposer DMP</option>
-                <option value="draft">🔬 Enregistrer « En cours d'analyse » (brouillon)</option>
+                <option value="published" ${isVerified ? 'selected' : 'disabled'}>🔔 Publier immédiatement &amp; Déposer DMP${isVerified ? '' : ' (Agrément MINSANTE requis)'}</option>
+                <option value="draft" ${isVerified ? '' : 'selected'}>🔬 Enregistrer « En cours d'analyse » (brouillon)</option>
               </select>
             </div>
           </div>
@@ -417,8 +494,8 @@
             <textarea id="lab-conclusion" class="form-input" rows="2" placeholder="Interprétation synthétique et recommandation clinique..."></textarea>
           </div>
 
-          <button type="button" class="btn btn--primary btn--block" data-lab-action="submit-order" ${isVerified ? '' : 'title="Agrément MINSANTE requis pour publier"'}>
-            ✅ Enregistrer / Valider le Résultat
+          <button type="button" class="btn btn--primary btn--block" data-lab-action="submit-order" title="${isVerified ? 'Valider et enregistrer le compte-rendu' : 'Brouillon autorisé — agrément MINSANTE requis pour publier'}">
+            ${isVerified ? '✅ Enregistrer / Valider le Résultat' : '🔬 Enregistrer en Brouillon (Agrément en attente)'}
           </button>
         </div>
 
@@ -446,7 +523,7 @@
                     👤 ${esc(o.patient_name)} (<code style="color:#38bdf8;">${esc(o.patient_code || 'Sans code DMP')}</code>) · 🕒 ${esc(new Date(o.created_at).toLocaleString('fr-FR'))}
                   </div>
                   <div style="display:flex; gap:6px; flex-wrap:wrap;">
-                    ${!isPub ? `<button type="button" class="btn btn--primary btn--sm" data-lab-action="publish-order" data-id="${esc(o.id)}">🔔 Valider &amp; Publier</button>` : ''}
+                    ${!isPub ? `<button type="button" class="btn btn--primary btn--sm" data-lab-action="publish-order" data-id="${esc(o.id)}" ${isVerified ? '' : 'disabled title="Agrément MINSANTE requis pour publier"'}>🔔 Valider &amp; Publier</button>` : ''}
                     ${isPub ? `<button type="button" class="btn btn--secondary btn--sm" data-lab-action="download-order-pdf" data-id="${esc(o.id)}">📄 PDF Officiel</button>` : ''}
                     ${isPub && waPhone ? `<a href="https://wa.me/237${esc(waPhone)}?text=${waMsg}" target="_blank" rel="noopener noreferrer" class="btn btn--secondary btn--sm" style="color:#34d399; border-color:rgba(52,211,153,0.4);">💬 Alerte WhatsApp</a>` : ''}
                   </div>
@@ -989,6 +1066,7 @@
     renderAnalysesPanel,
     renderConnectorPanel,
     syncOrdersFromCloud,
+    computeAutoFlag,
     applyTemplate,
     addParamRow,
     submitOrder,

@@ -14,7 +14,7 @@
 (function (window) {
   'use strict';
 
-  const PEER_KEY = 'pharmagarde_peer_exchanges_v23';
+  const PEER_KEY_PREFIX = 'pharmagarde_peer_exchanges_v23';
   let autoGuardTimer = null;
   let lastAutoState = null;
   let peerRtChannel = null;
@@ -42,6 +42,11 @@
   function expiryKey() {
     const p = currentPharm();
     return p && p.id ? 'pharmagarde_expiry_batches_' + p.id : null;
+  }
+
+  function peerKey() {
+    const p = currentPharm();
+    return p && p.id ? PEER_KEY_PREFIX + '_' + p.id : PEER_KEY_PREFIX;
   }
 
   // ════════════════════════════════════════════════════════════════
@@ -260,13 +265,13 @@
 
   function loadPeerExchanges() {
     try {
-      const list = JSON.parse(localStorage.getItem(PEER_KEY) || '[]');
+      const list = JSON.parse(localStorage.getItem(peerKey()) || '[]');
       return Array.isArray(list) ? list.filter((r) => !String(r.id || '').startsWith('peer_demo_')) : [];
     } catch (e) { return []; }
   }
 
   function savePeerExchanges(list) {
-    try { localStorage.setItem(PEER_KEY, JSON.stringify(list)); } catch (e) {}
+    try { localStorage.setItem(peerKey(), JSON.stringify(list)); } catch (e) {}
   }
 
   async function syncPeerExchangesOnly() {
@@ -316,9 +321,9 @@
           const row = payload && payload.new;
           const myPh = currentPharm();
           if (payload && payload.eventType === 'INSERT' && row && myPh && String(row.pharmacy_id) !== String(myPh.id)) {
-            if (row.exchange_type === 'urgent_need') {
-              const title = `🆘 Entraide Confraternelle : ${row.product_name || 'Dépannage urgent'}`;
-              const desc = `${row.pharmacy_name || 'Une officine'} (${row.city || 'Cameroun'}) recherche en urgence (${row.quantity || 1} u.)`;
+            if (row.type === 'urgent_need') {
+              const title = `🆘 Entraide Confraternelle : ${row.product || 'Dépannage urgent'}`;
+              const desc = `${row.pharmacy_name || 'Une officine'} (${row.city || 'Cameroun'}) recherche en urgence (${row.qty || 1} u.)`;
               notify(title + ' — ' + desc, 'warning');
               if (window.PharmDash && typeof window.PharmDash.pushNotification === 'function') {
                 window.PharmDash.pushNotification({
@@ -331,7 +336,12 @@
                 });
               }
               if (window.PGNotify && typeof window.PGNotify.alert === 'function') {
-                window.PGNotify.alert(title, { body: desc, tag: 'pg_peer_' + (row.id || Date.now()), url: '/pharmacien.html', critical: true });
+                window.PGNotify.alert('🆘 Demande d\'entraide confraternelle urgente', {
+                  body: `${row.pharmacy_name || 'Une officine'} (${row.city || 'Cameroun'}) signale un besoin de dépannage urgent.`,
+                  tag: 'pg_peer_' + (row.id || Date.now()),
+                  url: '/pharmacien.html',
+                  critical: true
+                });
               }
             }
           }
@@ -508,9 +518,14 @@
     bHost.innerHTML = batches.length === 0
       ? '<div style="text-align:center; padding:18px; color:#94a3b8; font-size:12.5px;">Aucun lot à date courte enregistré.</div>'
       : batches.map((b) => {
-          const daysLeft = Math.ceil((new Date(b.expiry_date).getTime() - now) / 86400000);
-          const badgeColor = daysLeft <= 30 ? '#f87171' : (daysLeft <= 90 ? '#fbbf24' : '#34d399');
-          const label = daysLeft <= 0 ? 'EXPIRÉ' : `J-${daysLeft}`;
+          const expTime = new Date(b.expiry_date).getTime();
+          const daysLeft = Number.isFinite(expTime) ? Math.ceil((expTime - now) / 86400000) : NaN;
+          const badgeColor = !Number.isFinite(daysLeft)
+            ? '#94a3b8'
+            : (daysLeft <= 30 ? '#f87171' : (daysLeft <= 90 ? '#fbbf24' : '#34d399'));
+          const label = !Number.isFinite(daysLeft)
+            ? 'Date invalide'
+            : (daysLeft <= 0 ? 'EXPIRÉ' : `J-${daysLeft}`);
           return `
             <div style="padding:10px 12px; border-radius:10px; background:rgba(15,23,42,0.65); border:1px solid ${badgeColor}; display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
               <div>

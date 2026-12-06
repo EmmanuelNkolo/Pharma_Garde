@@ -150,8 +150,8 @@
 
         <!-- Pied de page -->
         <div style="margin-top:26px;padding-top:10px;border-top:1px solid #cbd5e1;display:flex;justify-content:space-between;font-size:9.5px;color:#64748b;">
-          <span>Pharma-Garde v9.0 — Document certifié généré automatiquement</span>
-          <span>Assistance Pro : +237 694 929 909 · Capbioconsulting@gmail.com</span>
+          <span>Pharma-Garde v28.0 — Document récapitulatif généré</span>
+          <span>pharma-garde.vercel.app · Capbioconsulting@gmail.com</span>
         </div>
       </div>
     `;
@@ -175,11 +175,10 @@
         .then(() => wrapper.remove())
         .catch(() => wrapper.remove());
     } else {
-      const win = window.open('', '_blank', 'width=880,height=720');
-      if (win) {
-        win.document.write(`<!DOCTYPE html><html lang="fr"><head><meta charset="UTF-8"><title>${esc(o.title || 'Rapport Pharma-Garde')}</title></head><body>${htmlString}<script>window.onload=function(){window.print();}<\/script></body></html>`);
-        win.document.close();
-      }
+      const fullDoc = `<!DOCTYPE html><html lang="fr"><head><meta charset="UTF-8"><title>${esc(o.title || 'Rapport Pharma-Garde')}</title></head><body>${htmlString}</body></html>`;
+      const blobUrl = URL.createObjectURL(new Blob([fullDoc], { type: 'text/html;charset=utf-8' }));
+      window.open(blobUrl, '_blank', 'noopener,noreferrer');
+      setTimeout(() => URL.revokeObjectURL(blobUrl), 60000);
     }
     return true;
   }

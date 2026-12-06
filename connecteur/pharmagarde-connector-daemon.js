@@ -38,28 +38,32 @@ let config = {
   secret_token: ''
 };
 
-// Base d'inventaire en mémoire
-let localInventory = [
-  { id: 'MED-001', name: 'Paracétamol 500mg', stock: 120, price: 500, covered_insurances: ['Ascoma', 'Gras Savoye', 'Activa', 'Chanas', 'Saham', 'AXA'] },
-  { id: 'MED-002', name: 'Doliprane 1000mg', stock: 85, price: 1200, covered_insurances: ['Ascoma', 'Gras Savoye', 'Activa', 'Chanas', 'Saham', 'AXA'] },
-  { id: 'MED-003', name: 'Amoxicilline 1g', stock: 45, price: 2500, covered_insurances: ['Ascoma', 'Activa', 'AXA'] },
-  { id: 'MED-004', name: 'Efferalgan 1g', stock: 60, price: 1500, covered_insurances: ['Ascoma', 'Gras Savoye', 'Chanas'] },
-  { id: 'MED-005', name: 'Ibuprofène 400mg', stock: 95, price: 900, covered_insurances: ['Ascoma', 'Gras Savoye', 'Activa', 'Saham'] },
-  { id: 'MED-006', name: 'Coartem 80/480mg', stock: 35, price: 3800, covered_insurances: ['Ascoma', 'Gras Savoye', 'Activa', 'Chanas', 'Saham', 'AXA'] },
-  { id: 'MED-007', name: 'Azithromycine 500mg', stock: 0, price: 4200, covered_insurances: ['Ascoma', 'AXA'] }, // Rupture
-  { id: 'MED-008', name: 'Ceftriaxone 1g', stock: 12, price: 4500, covered_insurances: ['Ascoma', 'Activa'] },
-  { id: 'MED-009', name: 'Spasfon', stock: 40, price: 1800, covered_insurances: ['Ascoma', 'Gras Savoye', 'Activa'] },
-  { id: 'MED-010', name: 'Smecta', stock: 75, price: 1500, covered_insurances: ['Ascoma', 'Gras Savoye', 'Activa', 'Chanas'] },
-  { id: 'MED-011', name: 'Ventoline 100µg', stock: 0, price: 3200, covered_insurances: ['Ascoma', 'Gras Savoye', 'Activa', 'AXA'] }, // Rupture
-  { id: 'MED-012', name: 'Augmentin 1g', stock: 18, price: 6500, covered_insurances: ['Ascoma', 'AXA'] },
-  { id: 'MED-013', name: 'Oméprazole 20mg', stock: 50, price: 2200, covered_insurances: ['Ascoma', 'Gras Savoye', 'Activa', 'Saham'] },
-  { id: 'MED-014', name: 'Zinc 20mg', stock: 110, price: 800, covered_insurances: ['Ascoma', 'Chanas'] },
-  { id: 'MED-015', name: 'Oralite', stock: 90, price: 600, covered_insurances: ['Ascoma', 'Gras Savoye', 'Activa'] }
-];
+// Base d'inventaire en mémoire (vide par défaut : zéro donnée factice tant qu'un fichier CSV/JSON ou POS n'est pas chargé)
+let localInventory = [];
 
 const conventionedInsurances = ['Ascoma', 'Gras Savoye', 'Activa', 'Chanas', 'Saham', 'Sanlam', 'AXA', 'Zenithe'];
 let lastSyncTimestamp = new Date().toISOString();
 let syncCounter = 0;
+
+function parseCsvLine(line, sep) {
+  const out = [];
+  let cur = '';
+  let inQuotes = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (ch === '"') {
+      if (inQuotes && line[i + 1] === '"') { cur += '"'; i++; }
+      else inQuotes = !inQuotes;
+    } else if (ch === sep && !inQuotes) {
+      out.push(cur);
+      cur = '';
+    } else {
+      cur += ch;
+    }
+  }
+  out.push(cur);
+  return out;
+}
 
 // 1. Chargement de la configuration
 function loadConfig() {
@@ -104,15 +108,16 @@ function reloadStockFromSource() {
         const sep = lines[0].includes(';') ? ';' : ',';
         const parsed = [];
         for (let i = 1; i < lines.length; i++) {
-          const cols = lines[i].split(sep).map(cleanCsvCell);
+          const cols = parseCsvLine(lines[i], sep).map(cleanCsvCell);
           if (cols[0]) {
             const stockVal = parseInt(cols[1], 10);
+            const priceVal = parseInt(cols[2], 10);
             parsed.push({
               id: 'CSV-' + i,
               name: cols[0],
-              stock: isNaN(stockVal) ? 10 : stockVal,
-              price: parseInt(cols[2], 10) || 1000,
-              covered_insurances: cols[3] ? cols[3].split('|').map(cleanCsvCell) : ['Ascoma', 'Activa', 'AXA']
+              stock: isNaN(stockVal) ? 0 : stockVal,
+              price: (!isNaN(priceVal) && priceVal > 0) ? priceVal : 0,
+              covered_insurances: cols[3] ? cols[3].split('|').map(cleanCsvCell).filter(Boolean) : []
             });
           }
         }

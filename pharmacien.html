@@ -4,11 +4,13 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="description" content="Pharma-Garde — Espace Pharmacie. Gérez votre officine, répondez aux demandes, recevez les promotions.">
+  <meta name="robots" content="noindex, nofollow">
+  <link rel="canonical" href="https://pharma-garde.vercel.app/pharmacien.html">
   <meta name="theme-color" content="#0a0f1c">
   <title>Pharma-Garde — Espace Pharmacie</title>
 
   <!-- PWA & Mobile App Icons -->
-  <link rel="manifest" href="manifest.json?v=27.0">
+  <link rel="manifest" href="manifest.json?v=28.0">
   <link rel="icon" type="image/png" sizes="64x64" href="favicon.png">
   <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
   <link rel="icon" type="image/svg+xml" href="icon.svg">
@@ -31,14 +33,14 @@
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha384-sHL9NAb7lN7rfvG5lfHpm643Xkcjzp4jFvuavGOndn6pjVqS6ny56CAt3nsEVT4H" crossorigin="anonymous">
-  <link rel="stylesheet" href="css/design-system.css?v=27.0">
-  <link rel="stylesheet" href="css/pro.css?v=27.0">
-  <link rel="stylesheet" href="css/pharma-auth.css?v=27.0">
-  <link rel="stylesheet" href="css/pg-connect.css?v=27.0">
-  <link rel="stylesheet" href="css/pg-share.css?v=27.0">
-  <link rel="stylesheet" href="css/espace-pharmacie-v2.css?v=27.0">
-  <link rel="stylesheet" href="css/wellness-v12.css?v=27.0">
-  <link rel="stylesheet" href="css/pro-polish-v15.css?v=27.0">
+  <link rel="stylesheet" href="css/design-system.css?v=28.0">
+  <link rel="stylesheet" href="css/pro.css?v=28.0">
+  <link rel="stylesheet" href="css/pharma-auth.css?v=28.0">
+  <link rel="stylesheet" href="css/pg-connect.css?v=28.0">
+  <link rel="stylesheet" href="css/pg-share.css?v=28.0">
+  <link rel="stylesheet" href="css/espace-pharmacie-v2.css?v=28.0">
+  <link rel="stylesheet" href="css/wellness-v12.css?v=28.0">
+  <link rel="stylesheet" href="css/pro-polish-v15.css?v=28.0">
 </head>
 <body>
   <div class="app-container">
@@ -392,7 +394,7 @@
             <div>Espace Gestion &amp; Pilotage</div>
             <div style="font-size:11px; font-weight:600; opacity:0.8;">Stats, Stocks &amp; Automatisation</div>
           </div>
-          <span class="pharm-space-tab__badge" id="space-badge-management" style="background:rgba(251,191,36,0.2); color:#fbbf24; border-color:rgba(251,191,36,0.4);">Auto ON</span>
+          <span class="pharm-space-tab__badge" id="space-badge-management" style="background:rgba(251,191,36,0.2); color:#fbbf24; border-color:rgba(251,191,36,0.4);">Manuel</span>
         </button>
 
         <!-- 4. Espace Grossistes & Commandes B2B -->
@@ -436,22 +438,22 @@
             </div>
           </div>
 
-          <!-- Barre de Sélection : Mode Manuel vs Réponse Automatisée (Connecteur Officine) -->
+          <!-- Barre de Sélection : Mode Manuel vs Aide au Pré-remplissage (Stock & Assurances) -->
           <div class="pharm-mode-card">
             <div class="pharm-mode-info">
-              <div class="pharm-mode-indicator" id="pharm-mode-indicator-dot"></div>
+              <div class="pharm-mode-indicator manual" id="pharm-mode-indicator-dot"></div>
               <div>
-                <div class="pharm-mode-text-title" id="pharm-mode-title">Mode Réponse Automatisée (Connecteur Officine Actif)</div>
+                <div class="pharm-mode-text-title" id="pharm-mode-title">Mode Réponse Manuel (Validation Comptoir)</div>
                 <div class="pharm-mode-text-subtitle" id="pharm-mode-desc">
-                  Le programme interroge le stock local et applique les conventions d'assurances pour répondre instantanément au patient (0s).
+                  Chaque demande client attend votre sélection manuelle au comptoir avant d'être transmise.
                 </div>
               </div>
             </div>
             <div class="pharm-mode-switch-group">
-              <button type="button" class="pharm-mode-switch-btn active" id="btn-mode-auto" data-ph-action="set-response-mode" data-mode="auto">
-                ⚡ Automatique (Connecteur)
+              <button type="button" class="pharm-mode-switch-btn" id="btn-mode-auto" data-ph-action="set-response-mode" data-mode="auto">
+                ⚡ Pré-remplissage Stock
               </button>
-              <button type="button" class="pharm-mode-switch-btn" id="btn-mode-manual" data-ph-action="set-response-mode" data-mode="manual">
+              <button type="button" class="pharm-mode-switch-btn active manual" id="btn-mode-manual" data-ph-action="set-response-mode" data-mode="manual">
                 ✍️ Manuel (Validation)
               </button>
             </div>
@@ -460,7 +462,7 @@
           <!-- Sous-onglets internes de l'Espace Patients -->
           <div class="pharm-subtabs">
             <button type="button" class="pharm-subtab-btn active" id="subtab-client-requests" data-ph-action="client-subtab" data-subtab="requests">
-              <span>📥</span> Demandes Actives (Délai 24h)
+              <span>📥</span> Demandes Actives (Délai 2h)
               <span id="requests-count-badge" style="margin-left:4px; font-size:11px; font-weight:800; padding:2px 7px; border-radius:999px; background:rgba(16,185,129,0.25); color:#34d399;">0 en attente</span>
             </button>
             <button type="button" class="pharm-subtab-btn" id="subtab-client-reservations" data-ph-action="client-subtab" data-subtab="reservations">
@@ -472,11 +474,11 @@
             </button>
           </div>
 
-          <!-- Sous-panneau 1A : Demandes Patients Actives (Délai 24h) -->
+          <!-- Sous-panneau 1A : Demandes Patients Actives (Délai 2h) -->
           <div id="subpanel-client-requests">
             <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px; background:rgba(251,191,36,0.06); padding:10px 14px; border-radius:10px; border:1px solid rgba(251,191,36,0.2);">
               <div style="font-size:12.5px; color:#fbbf24; font-weight:700; display:flex; align-items:center; gap:6px;">
-                <span>⏳</span> Règle des 24h : Toute demande validée est archivée avec date/heure. Les demandes sans réponse après 24h sont automatiquement clôturées.
+                <span>⏳</span> Règle des 2h : Toute demande validée est archivée avec date/heure. Les demandes sans réponse après 2h expirent automatiquement.
               </div>
             </div>
 
@@ -592,9 +594,9 @@
                 Statistiques réelles cohérentes, gestion des stocks, conventions d'assurances et configuration du connecteur local.
               </p>
             </div>
-            <div id="connector-quick-badge" style="display:inline-flex; align-items:center; gap:8px; padding:6px 12px; border-radius:999px; background:rgba(16,185,129,0.15); border:1px solid rgba(16,185,129,0.35); color:#34d399; font-size:12px; font-weight:800;">
-              <span class="pharm-mode-indicator" style="width:10px; height:10px;"></span>
-              <span>Connecteur Synchronisé (1h)</span>
+            <div id="connector-quick-badge" style="display:inline-flex; align-items:center; gap:8px; padding:6px 12px; border-radius:999px; background:rgba(239,68,68,0.12); border:1px solid rgba(239,68,68,0.35); color:#f87171; font-size:12px; font-weight:800;">
+              <span class="pharm-mode-indicator" style="width:10px; height:10px; background:#ef4444;"></span>
+              <span>Connecteur : non connecté</span>
             </div>
           </div>
 
@@ -762,7 +764,7 @@
                 </button>
               </div>
               <p style="font-size:12.5px; color:var(--text-muted); margin-bottom:16px;">
-                Cochez les assurances avec lesquelles votre officine dispose d'une convention tiers payant. Le connecteur d'automatisation s'appuie sur cette liste pour attribuer automatiquement le statut <strong>« En stock &amp; assuré »</strong> aux patients éligibles.
+                Cochez les assurances avec lesquelles votre officine dispose d'une convention tiers payant. L'aide au pré-remplissage s'appuie sur cette liste pour pré-sélectionner le statut <strong>« En stock &amp; assuré »</strong> avant votre validation au comptoir.
               </p>
 
               <div id="insurance-conventions-grid" style="display:grid; grid-template-columns:repeat(auto-fill, minmax(280px, 1fr)); gap:12px;">
@@ -868,8 +870,8 @@
                     <div style="font-size:13px; font-weight:800; color:#fbbf24;" id="connector-countdown-text">--:--</div>
                   </div>
                   <div style="background:rgba(0,0,0,0.3); padding:8px 10px; border-radius:8px; border:1px solid rgba(255,255,255,0.06);">
-                    <div style="font-size:10.5px; color:var(--text-muted);">Réponses Auto</div>
-                    <div style="font-size:13px; font-weight:800; color:#34d399;" id="connector-auto-replies-count">0 transmise(s)</div>
+                    <div style="font-size:10.5px; color:var(--text-muted);">Pré-remplissages</div>
+                    <div style="font-size:13px; font-weight:800; color:#34d399;" id="connector-auto-replies-count">0 pré-rempli(s)</div>
                   </div>
                 </div>
 
@@ -1197,6 +1199,20 @@
         <span>🔗</span> <span>Partager l'application &amp; QR Code</span>
       </button>
       <button type="button" id="btn-logout" class="btn btn--secondary btn--block" data-i18n="pharm_logout">Déconnexion</button>
+      <button type="button" id="btn-delete-account" class="btn btn--ghost btn--block" style="margin-top: 8px; color: var(--red-400);" data-i18n="delete_title">Supprimer la fiche officine</button>
+    </div>
+
+    <!-- 5B. MODALE SUPPRESSION FICHE OFFICINE -->
+    <div id="delete-modal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="delete-modal-title" style="display: none;">
+      <div class="modal-content modal-content--sm" style="text-align: center; padding: 28px;">
+        <div style="font-size: 44px; margin-bottom: 10px;">⚠️</div>
+        <h3 id="delete-modal-title" style="color: var(--red-400); margin-bottom: 8px;">Supprimer la fiche officine</h3>
+        <p style="color: #cbd5e1; font-size: 13.5px; margin-bottom: 18px;">Cette action supprimera définitivement votre fiche pharmacie de l'annuaire Pharma-Garde.</p>
+        <div style="display: flex; gap: 10px;">
+          <button type="button" class="btn btn--secondary" style="flex: 1;" id="delete-cancel">Annuler</button>
+          <button type="button" class="btn btn--danger" style="flex: 1;" id="delete-confirm">Supprimer</button>
+        </div>
+      </div>
     </div>
 
 
@@ -1220,20 +1236,19 @@
   <!-- Scripts (SRI SHA-384 sur CDN critiques ; Chart.js, html2pdf, grossiste/*, patient-dmp & admin-portal chargés à la demande) -->
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha384-cxOPjt7s7Iz04uaHJceBmS+qpjv2JkIHNVcuOrM+YHwZOmJGBXI00mdUXEq65HTH" crossorigin="anonymous"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js" integrity="sha384-GFr3yTh5lJznCbZfpTtXnwboFsxqtTQoeTZCRHhE0579KrRmlCzen5AA8ohaB5ug" crossorigin="anonymous"></script>
-  <script src="js/data/pharmacies.js?v=27.0"></script>
-  <script src="js/data/medicines.js?v=27.0"></script>
-  <script src="js/core/supabaseClient.js?v=27.0"></script>
-  <script src="js/core/core.js?v=27.0"></script>
-  <script src="js/core/i18n.js?v=27.0"></script>
-  <script src="js/core/geolocation.js?v=27.0"></script>
-  <script src="js/shared/pg-connect.js?v=27.0"></script>
-  <script src="js/shared/pg-share.js?v=27.0"></script>
-  <script src="js/shared/network.js?v=27.0"></script>
-  <script src="js/shared/subscription.js?v=27.0"></script>
-  <script src="js/shared/pro-geolocation.js?v=27.0"></script>
-  <script src="js/shared/push-notifications.js?v=27.0"></script>
-  <script src="js/pharmacie/pharmacien.js?v=27.0"></script>
-  <script src="js/pharmacie/pharmacie-spaces-controller.js?v=27.0"></script>
-  <script src="js/pharmacie/pharmacy-pro.js?v=27.0"></script>
+  <script src="js/data/medicines.js?v=28.0"></script>
+  <script src="js/core/supabaseClient.js?v=28.0"></script>
+  <script src="js/core/core.js?v=28.0"></script>
+  <script src="js/core/i18n.js?v=28.0"></script>
+  <script src="js/core/geolocation.js?v=28.0"></script>
+  <script src="js/shared/pg-connect.js?v=28.0"></script>
+  <script src="js/shared/pg-share.js?v=28.0"></script>
+  <script src="js/shared/network.js?v=28.0"></script>
+  <script src="js/shared/subscription.js?v=28.0"></script>
+  <script src="js/shared/pro-geolocation.js?v=28.0"></script>
+  <script src="js/shared/push-notifications.js?v=28.0"></script>
+  <script src="js/pharmacie/pharmacien.js?v=28.0"></script>
+  <script src="js/pharmacie/pharmacie-spaces-controller.js?v=28.0"></script>
+  <script src="js/pharmacie/pharmacy-pro.js?v=28.0"></script>
 </body>
 </html>

@@ -71,6 +71,7 @@ const Geolocation = (() => {
    */
   function watchPosition(callback) {
     if (!navigator.geolocation) return;
+    stopWatching();
     watchId = navigator.geolocation.watchPosition(
       (pos) => {
         position = { lat: pos.coords.latitude, lng: pos.coords.longitude };

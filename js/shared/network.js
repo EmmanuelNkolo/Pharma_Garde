@@ -65,6 +65,26 @@
     return str;
   }
 
+  function splitCsvLine(line, sep) {
+    const out = [];
+    let cur = '';
+    let inQuotes = false;
+    for (let i = 0; i < line.length; i++) {
+      const ch = line[i];
+      if (ch === '"') {
+        if (inQuotes && line[i + 1] === '"') { cur += '"'; i++; }
+        else inQuotes = !inQuotes;
+      } else if (ch === sep && !inQuotes) {
+        out.push(cur);
+        cur = '';
+      } else {
+        cur += ch;
+      }
+    }
+    out.push(cur);
+    return out;
+  }
+
   function parseSafeCsv(content) {
     if (!content) return { headers: [], rows: [] };
     const cleanContent = String(content).replace(/^\uFEFF/, '');
@@ -72,11 +92,11 @@
     if (lines.length === 0) return { headers: [], rows: [] };
 
     const sep = lines[0].includes(';') ? ';' : ',';
-    const headers = lines[0].split(sep).map(cleanImportedCsvValue);
+    const headers = splitCsvLine(lines[0], sep).map(cleanImportedCsvValue);
     const rows = [];
 
     for (let i = 1; i < lines.length; i++) {
-      const cols = lines[i].split(sep).map(cleanImportedCsvValue);
+      const cols = splitCsvLine(lines[i], sep).map(cleanImportedCsvValue);
       if (cols.some(Boolean)) {
         rows.push(cols);
       }
@@ -106,8 +126,29 @@
     throw lastError;
   }
 
+  const MAX_CACHE_ENTRIES = 20;
+
+  function pruneCacheIfNeeded() {
+    try {
+      const entries = [];
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (!k || !k.startsWith(CACHE_PREFIX)) continue;
+        let ts = 0;
+        try { const parsed = JSON.parse(localStorage.getItem(k) || '{}'); ts = Number(parsed.ts || 0); } catch (e) {}
+        entries.push({ key: k, ts });
+      }
+      if (entries.length >= MAX_CACHE_ENTRIES) {
+        entries.sort((a, b) => a.ts - b.ts);
+        const toRemove = entries.length - MAX_CACHE_ENTRIES + 1;
+        for (let i = 0; i < toRemove; i++) localStorage.removeItem(entries[i].key);
+      }
+    } catch (e) {}
+  }
+
   function saveCache(key, data, ttlMinutes) {
     try {
+      pruneCacheIfNeeded();
       const ttl = (ttlMinutes || 60) * 60 * 1000;
       localStorage.setItem(CACHE_PREFIX + key, JSON.stringify({
         ts: Date.now(),

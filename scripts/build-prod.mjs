@@ -38,6 +38,7 @@ const ROOT_FILES = [
 ];
 
 const ASSET_DIRS = ['css', 'js'];
+const RAW_DOWNLOAD_DIRS = ['connecteur'];
 
 /**
  * Détermine si un `/` en JS ouvre une RegExp plutôt qu'une division,
@@ -389,6 +390,21 @@ export function buildProduction({ quiet = false } = {}) {
     for (const full of walkFiles(absDir)) {
       const rel = path.relative(ROOT, full);
       processFile(full, rel);
+    }
+  }
+
+  // Copier les connecteurs locaux téléchargeables (daemons .js/.bat non minifiés) dans dist/connecteur/
+  for (const dir of RAW_DOWNLOAD_DIRS) {
+    const absDir = path.join(ROOT, dir);
+    for (const full of walkFiles(absDir)) {
+      const rel = path.relative(ROOT, full);
+      const absDest = path.join(DIST, rel);
+      fs.mkdirSync(path.dirname(absDest), { recursive: true });
+      const rawBuf = fs.readFileSync(full);
+      fs.writeFileSync(absDest, rawBuf);
+      stats.files++;
+      stats.rawBytes += rawBuf.length;
+      stats.distBytes += rawBuf.length;
     }
   }
 

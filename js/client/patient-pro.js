@@ -269,10 +269,12 @@
   function deliverReminderNotification(hhmm, names) {
     notify(`⏰ Rappel médicament (${hhmm}) : ${names}`, 'info');
     if (window.PG && typeof PG.sound === 'function') PG.sound();
+    // v28.0 : Ne jamais exposer le nom/dosage du médicament (PHI) sur l'écran de verrouillage OS
+    const safeOsBody = 'Rappel de prise de médicament programmé — ouvrez Pharma-Garde pour voir les détails.';
     // Passer en priorité par PGNotify / Service Worker (compatible Android Chrome)
     if (window.PGNotify && typeof PGNotify.notify === 'function') {
       PGNotify.notify(`💊 Rappel de prise (${hhmm})`, {
-        body: names,
+        body: safeOsBody,
         tag: 'pg_rem_' + hhmm,
         url: '/index.html',
         force: true
@@ -282,7 +284,7 @@
     if (navigator.serviceWorker && navigator.serviceWorker.ready) {
       navigator.serviceWorker.ready.then((reg) => {
         if (reg && typeof reg.showNotification === 'function') {
-          reg.showNotification(`Pharma-Garde — Rappel (${hhmm})`, { body: names, icon: '/icon-192.png' });
+          reg.showNotification(`Pharma-Garde — Rappel (${hhmm})`, { body: safeOsBody, icon: '/icon-192.png' });
         }
       }).catch(() => {});
     }
@@ -633,7 +635,15 @@
     if (!pos) { notify('Position GPS non détectée.', 'error'); return; }
     const mapsUrl = `https://www.google.com/maps?q=${pos.lat},${pos.lng}`;
     const txt = `🚨 URGENCE SANTÉ (Pharma-Garde) — Voici ma position GPS : ${mapsUrl}`;
-    window.open(`https://wa.me/?text=${encodeURIComponent(txt)}`, '_blank', 'noopener');
+    window.open(`https://wa.me/?text=${encodeURIComponent(txt)}`, '_blank', 'noopener,noreferrer');
+  }
+
+  function shareMyEmergencySms() {
+    const pos = getBestEmergencyPosition();
+    if (!pos) { notify('Position GPS non détectée.', 'error'); return; }
+    const mapsUrl = `https://www.google.com/maps?q=${pos.lat},${pos.lng}`;
+    const txt = `URGENCE SANTE (Pharma-Garde) - Ma position GPS : ${mapsUrl}`;
+    window.location.href = `sms:?body=${encodeURIComponent(txt)}`;
   }
 
   function openSosModal() {
@@ -666,9 +676,14 @@
             <p style="font-size:11px; color:#94a3b8; margin:0; text-align:center;">
               Numéros abrégés d'urgence au Cameroun — vérifiez leur joignabilité auprès de votre opérateur local.
             </p>
-            <button type="button" class="btn btn--secondary btn--block" data-sos-action="share-gps">
-              📍 Partager ma position GPS d'urgence (WhatsApp)
-            </button>
+            <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+              <button type="button" class="btn btn--secondary btn--sm" data-sos-action="share-gps">
+                📍 Position GPS (WhatsApp)
+              </button>
+              <button type="button" class="btn btn--secondary btn--sm" data-sos-action="share-gps-sms">
+                📱 Partager par SMS
+              </button>
+            </div>
           </div>
         </div>
       `;
@@ -680,6 +695,7 @@
         if (act === 'close') modal.classList.remove('active');
         else if (act === 'nearest-guard') triggerNearestGuardRoute();
         else if (act === 'share-gps') shareMyEmergencyGPS();
+        else if (act === 'share-gps-sms') shareMyEmergencySms();
       });
       document.body.appendChild(modal);
     }
@@ -742,7 +758,8 @@
     openSosModal,
     findNearestGuardPharmacyFast,
     triggerNearestGuardRoute,
-    shareMyEmergencyGPS
+    shareMyEmergencyGPS,
+    shareMyEmergencySms
   };
 
   if (document.readyState === 'loading') {

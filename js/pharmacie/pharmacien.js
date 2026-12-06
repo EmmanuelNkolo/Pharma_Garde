@@ -17,6 +17,7 @@
   let controlsInitialized = false;
   let delegatedUiBound = false;
   let settingsBound = false;
+  let pendingConfirmData = null;
 
   const $ = (sel) => document.querySelector(sel);
   const $$ = (sel) => document.querySelectorAll(sel);
@@ -42,32 +43,34 @@
   window.PGLoadHtml2Pdf = () => (window.html2pdf
     ? Promise.resolve(true)
     : loadScriptOnce('https://cdn.jsdelivr.net/npm/html2pdf.js@0.10.1/dist/html2pdf.bundle.min.js', 'sha384-Yv5O+t3uE3hunW8uyrbpPW3iw6/5/Y7HitWJBLgqfMoA36NogMmy+8wWZMpn3HWc'));
-  window.PGLoadChartJs = () => (window.Chart
+  window.PGLoadChartJs = () => (window.Chart && window.PGCharts
     ? Promise.resolve(true)
-    : loadScriptOnce('https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js')
-        .then(() => loadScriptOnce('js/shared/charts.js?v=23.0')));
+    : loadScriptOnce(
+        'https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js',
+        'sha384-NrKB+u6Ts6AtkIhwPixiKTzgSKNblyhlk0Sohlgar9UHUBzai/sgnNNWWd291xqt'
+      ).then(() => loadScriptOnce('js/shared/charts.js?v=28.0')));
   window.PGLoadReports = () => (window.PGReports
     ? Promise.resolve(true)
-    : window.PGLoadHtml2Pdf().then(() => loadScriptOnce('js/shared/reports.js?v=23.0')));
+    : window.PGLoadHtml2Pdf().then(() => loadScriptOnce('js/shared/reports.js?v=28.0')));
   window.PGLoadWholesalerModules = () => (window.GrossisteCatalog && window.GrossisteOrders
     ? Promise.resolve(true)
-    : loadScriptOnce('js/grossiste/auth.js?v=26.0')
-        .then(() => loadScriptOnce('js/grossiste/catalog.js?v=26.0'))
-        .then(() => loadScriptOnce('js/grossiste/orders.js?v=26.0'))
-        .then(() => loadScriptOnce('js/grossiste/campaigns.js?v=26.0')));
+    : loadScriptOnce('js/grossiste/auth.js?v=28.0')
+        .then(() => loadScriptOnce('js/grossiste/catalog.js?v=28.0'))
+        .then(() => loadScriptOnce('js/grossiste/orders.js?v=28.0'))
+        .then(() => loadScriptOnce('js/grossiste/campaigns.js?v=28.0')));
   window.PGLoadPatientDmp = () => (window.PGPatientDMP
     ? Promise.resolve(true)
-    : loadScriptOnce('js/shared/patient-dmp.js?v=23.0'));
+    : loadScriptOnce('js/shared/patient-dmp.js?v=28.0'));
 
   function loadAdminPortalOnDemand() {
     if (window.PGAdmin) return Promise.resolve(true);
     if (!document.querySelector('link[href*="admin-portal.css"]')) {
       const l = document.createElement('link');
       l.rel = 'stylesheet';
-      l.href = 'css/admin-portal.css?v=23.0';
+      l.href = 'css/admin-portal.css?v=28.0';
       document.head.appendChild(l);
     }
-    return loadScriptOnce('js/shared/admin-portal.js?v=23.0');
+    return loadScriptOnce('js/shared/admin-portal.js?v=28.0');
   }
   try {
     if (sessionStorage.getItem('pharmagarde_super_admin_session') || sessionStorage.getItem('pharmagarde_admin_session_v13') || /[?&]admin=1\b/.test(window.location.search)) {
@@ -844,7 +847,10 @@
       if (act === 'select-med-status') { selectMedStatus(el); return; }
       if (act === 'prepare-response') { prepareResponse(el.getAttribute('data-req-id')); return; }
       if (act === 'open-client-geo') {
-        if (window.PGProGeo) PGProGeo.openActorModal('client', { code: el.getAttribute('data-code') || '', distance: el.getAttribute('data-dist') || '' });
+        if (window.PGProGeo) {
+          const distVal = el.getAttribute('data-dist') || '';
+          PGProGeo.openActorModal('client', { code: el.getAttribute('data-code') || '', distanceKm: distVal, distance: distVal });
+        }
         return;
       }
       if (act === 'confirm-arrival') { confirmPatientArrival(el.getAttribute('data-rec-id'), el.getAttribute('data-code')); return; }
@@ -875,7 +881,10 @@
       const act = el.getAttribute('data-ph-input');
       const pd = window.PharmDash || {};
       if (act === 'filter-stock') filterStockProducts(el.value);
-      else if (act === 'filter-wh-catalog') { if (pd.filterWholesalerCatalog) pd.filterWholesalerCatalog(); }
+      else if (act === 'filter-wh-catalog') {
+        if (pd.filterWholesalerCatalogDebounced) pd.filterWholesalerCatalogDebounced();
+        else if (pd.filterWholesalerCatalog) pd.filterWholesalerCatalog();
+      }
       else if (act === 'b2b-modal-qty') { if (pd.updateB2BModalTotal) pd.updateB2BModalTotal(); }
     });
 
@@ -919,7 +928,7 @@
       }
     }
     const coords = {
-      'Douala': { lat: 4.0511, lng: 9.7679 }, 'Yaoundé': { lat: 3.8480, lng: 11.5021 },
+      'Douala': { lat: 4.0511, lng: 9.7085 }, 'Yaoundé': { lat: 3.8480, lng: 11.5021 },
       'Bafoussam': { lat: 5.4764, lng: 10.4175 }, 'Bamenda': { lat: 5.9631, lng: 10.1591 },
       'Garoua': { lat: 9.3014, lng: 13.3977 }, 'Maroua': { lat: 10.5956, lng: 14.3157 },
       'Kribi': { lat: 2.9405, lng: 9.9076 }, 'Limbé': { lat: 4.0247, lng: 9.2032 },
@@ -929,7 +938,7 @@
       'Edéa': { lat: 3.7981, lng: 10.1348 }, 'Dschang': { lat: 5.4438, lng: 10.0531 },
       'Foumban': { lat: 5.7264, lng: 10.9022 }, 'Sangmélima': { lat: 2.9333, lng: 11.9833 },
     };
-    return coords[city] || { lat: 4.0511, lng: 9.7679 };
+    return coords[city] || { lat: 4.0511, lng: 9.7085 };
   }
 
   // ═══════════════════════════════════════════════════════
@@ -1166,12 +1175,18 @@
   }
 
   function handleLogout() {
+    const pid = currentPharmacy && currentPharmacy.id ? String(currentPharmacy.id) : null;
     if (realtimeChannel) { try { supabase.removeChannel(realtimeChannel); } catch (e) {} realtimeChannel = null; }
     if (reservationChannel) { try { supabase.removeChannel(reservationChannel); } catch (e) {} reservationChannel = null; }
     if (delegateChannel) { try { supabase.removeChannel(delegateChannel); } catch (e) {} delegateChannel = null; }
     if (stockAlertChannel) { try { supabase.removeChannel(stockAlertChannel); } catch (e) {} stockAlertChannel = null; }
     if (expirationCheckTimer) { clearInterval(expirationCheckTimer); expirationCheckTimer = null; }
     if (titleFlashTimer) { clearInterval(titleFlashTimer); titleFlashTimer = null; }
+    if (stockFilterTimer) { clearTimeout(stockFilterTimer); stockFilterTimer = null; }
+    stopGpsWatch();
+    if (window.PGNotify && typeof window.PGNotify.stopTitleFlash === 'function') {
+      window.PGNotify.stopTitleFlash();
+    }
     if (window.PGConnect && PGConnect.chat && typeof PGConnect.chat.stopListening === 'function') {
       PGConnect.chat.stopListening();
     }
@@ -1186,10 +1201,24 @@
     }
     Object.values(pendingTimers).forEach(t => clearTimeout(t));
     pendingTimers = {};
+    pendingConfirmData = null;
     pharmacyStock = [];
     window.pharmacyStock = [];
     activeRequests = [];
     activeReservationsList = [];
+    if (pid) {
+      try { sessionStorage.removeItem('pharmagarde_connector_key_' + pid); } catch (e) {}
+      [
+        'pharmagarde_stock_' + pid,
+        'pharmagarde_stock_alerts_' + pid,
+        'pharmagarde_response_mode_' + pid,
+        'pharmagarde_insurance_conventions_' + pid,
+        'pharmagarde_connector_cfg_' + pid,
+        'pharmagarde_guard_schedule_' + pid,
+        'pharmagarde_expiry_batches_' + pid,
+        'pharmagarde_peer_exchanges_v23_' + pid
+      ].forEach((k) => { try { localStorage.removeItem(k); } catch (e) {} });
+    }
     currentPharmacy = null;
     clearSession();
     if (typeof supabase !== 'undefined' && supabase && supabase.auth) {
@@ -1337,8 +1366,8 @@
   function setStock(newList, syncRemote) {
     pharmacyStock = Array.isArray(newList) ? newList : [];
     window.pharmacyStock = pharmacyStock;
-    saveStockDatabase(syncRemote !== false);
     renderStockTable(pharmacyStock);
+    return saveStockDatabase(syncRemote !== false);
   }
 
   async function initStockDatabase() {
@@ -1383,9 +1412,9 @@
     renderStockTable(pharmacyStock);
   }
 
-  function saveStockDatabase(syncRemote) {
+  async function saveStockDatabase(syncRemote) {
     window.pharmacyStock = pharmacyStock;
-    if (!currentPharmacy) return;
+    if (!currentPharmacy) return { ok: false, error: 'Session officine requise' };
     try {
       localStorage.setItem('pharmagarde_stock_' + currentPharmacy.id, JSON.stringify(pharmacyStock));
     } catch (e) {}
@@ -1401,11 +1430,19 @@
         updated_at: new Date().toISOString()
       })).filter((r) => r.product_name && r.product_key);
       if (rows.length > 0) {
-        supabase.from('pharmacy_stock').upsert(rows, { onConflict: 'pharmacy_id,product_key' }).then(({ error }) => {
-          if (error) console.warn('pharmacy_stock upsert warning:', error.message);
-        }).catch(() => {});
+        try {
+          const { error } = await supabase.from('pharmacy_stock').upsert(rows, { onConflict: 'pharmacy_id,product_key' });
+          if (error) {
+            console.warn('pharmacy_stock upsert warning:', error.message);
+            return { ok: false, error: error.message };
+          }
+        } catch (err) {
+          console.warn('pharmacy_stock upsert error:', err);
+          return { ok: false, error: (err && err.message) || 'Erreur réseau' };
+        }
       }
     }
+    return { ok: true, error: null };
   }
 
   function openStockHub(initialTab) {
@@ -1490,14 +1527,18 @@
     return pharmacyStock.find(p => String(p.id) === key || String(p.key) === key || p.name === key);
   }
 
-  function updateProductPrice(idOrName, newPrice) {
+  async function updateProductPrice(idOrName, newPrice) {
     const val = Math.max(0, parseInt(newPrice, 10) || 0);
     const item = findStockItem(idOrName);
     if (item) {
       item.price = val;
       item.last_updated = new Date().toISOString();
-      saveStockDatabase(true);
-      showToast(val > 0 ? `🏷️ Prix public « ${item.name} » enregistré : ${val.toLocaleString('fr-FR')} FCFA` : `🏷️ Prix public retiré pour « ${item.name} »`, 'success');
+      const res = await saveStockDatabase(true);
+      if (res && res.ok === false) {
+        showToast(`⚠️ Prix « ${item.name} » enregistré en local uniquement (erreur synchro serveur).`, 'warning');
+      } else {
+        showToast(val > 0 ? `🏷️ Prix public « ${item.name} » enregistré : ${val.toLocaleString('fr-FR')} FCFA` : `🏷️ Prix public retiré pour « ${item.name} »`, 'success');
+      }
     }
   }
 
@@ -1511,16 +1552,20 @@
     }, 120);
   }
 
-  function toggleProductStock(idOrName) {
+  async function toggleProductStock(idOrName) {
     const item = findStockItem(idOrName);
     if (item) {
       item.status = (item.status === 'rupture') ? 'en_stock' : 'rupture';
       item.last_updated = new Date().toISOString();
-      saveStockDatabase(true);
       const searchVal = document.getElementById('stock-search-input')?.value || document.getElementById('stock-search-mgmt')?.value || '';
       if (searchVal) renderStockTable(pharmacyStock.filter(p => String(p.name || '').toLowerCase().includes(searchVal.toLowerCase().trim())));
       else renderStockTable(pharmacyStock);
-      showToast(`📦 Statut de « ${item.name} » mis à jour : ${item.status === 'rupture' ? 'Rupture' : 'En stock'}`, 'info');
+      const res = await saveStockDatabase(true);
+      if (res && res.ok === false) {
+        showToast(`⚠️ Statut de « ${item.name} » mis à jour en local uniquement (erreur synchro serveur).`, 'warning');
+      } else {
+        showToast(`📦 Statut de « ${item.name} » mis à jour : ${item.status === 'rupture' ? 'Rupture' : 'En stock'}`, 'info');
+      }
     }
   }
 
@@ -1549,9 +1594,13 @@
       status: 'en_stock',
       last_updated: new Date().toISOString()
     });
-    saveStockDatabase(true);
     renderStockTable(pharmacyStock);
-    showToast(`✅ Produit « ${cleanName} » ajouté à votre inventaire (synchronisé).`, 'success');
+    const res = await saveStockDatabase(true);
+    if (res && res.ok === false) {
+      showToast(`⚠️ Produit « ${cleanName} » ajouté en local uniquement (erreur synchro serveur).`, 'warning');
+    } else {
+      showToast(`✅ Produit « ${cleanName} » ajouté à votre inventaire (synchronisé).`, 'success');
+    }
   }
 
   function prepareStockAlert(productName) {
@@ -1880,7 +1929,7 @@
       }).join('');
 
       return `
-        <div class="pharm-card" id="request-card-${escapeHtml(req.id)}" data-expires-at="${escapeHtml(new Date(expMs).toISOString())}" style="margin-bottom:18px; border-color:rgba(16,185,129,0.35); box-shadow:0 8px 30px rgba(0,0,0,0.3);">
+        <div class="pharm-card" id="request-card-${escapeHtml(req.id)}" data-insurance="${escapeHtml(insuranceName)}" data-expires-at="${escapeHtml(new Date(expMs).toISOString())}" style="margin-bottom:18px; border-color:rgba(16,185,129,0.35); box-shadow:0 8px 30px rgba(0,0,0,0.3);">
           <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:8px; margin-bottom:14px; padding-bottom:12px; border-bottom:1px solid rgba(255,255,255,0.08);">
             <div>
               <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
@@ -1920,6 +1969,9 @@
         </div>
       `;
     }).join('');
+    if (window.PharmDash && typeof window.PharmDash.processPendingRequestsAuto === 'function') {
+      window.PharmDash.processPendingRequestsAuto();
+    }
   }
 
   function selectMedStatus(btn) {
@@ -2233,8 +2285,8 @@
         </div>
       `;
     } catch (err) {
-      console.warn('History fallback:', err);
-      list.innerHTML = '<div style="padding:20px; text-align:center; color:var(--text-muted);">Historique synchronisé.</div>';
+      console.warn('History fetch error:', err);
+      list.innerHTML = '<div style="padding:20px; text-align:center; color:#fca5a5;">⚠️ Impossible de charger l\'historique. Vérifiez votre connexion et réessayez.</div>';
     }
   }
 
@@ -2564,18 +2616,22 @@
   // ── Open Delegate Profile Sheet & Full Exchange Timeline (WhatsApp style) ──
   async function openDelegateChat(delegateId, delegateName, labName, phone, whatsapp, cardNum, avatarUrl) {
     if (typeof PGConnect === 'undefined' || !currentPharmacy) return;
+    if (!delegateId || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(delegateId))) {
+      showToast('⚠️ Identifiant du délégué indisponible pour ouvrir la messagerie.', 'warning');
+      return;
+    }
 
     // Fetch past promotions and visits with this delegate
     let events = [];
     try {
       const { data: promos } = await supabase
         .from('promotion_targets')
-        .select('*, delegate_promotions(*)')
+        .select('id, status, sent_at, delegate_promotions(id, delegate_id, product_name, lab_name, description)')
         .eq('pharmacy_id', currentPharmacy.id);
 
       (promos || []).forEach(pr => {
         const p = pr.delegate_promotions || {};
-        if (p.delegate_id === delegateId || !delegateId) {
+        if (p.delegate_id === delegateId) {
           const statusLabel = pr.status === 'interested' ? 'Intéressé' : pr.status === 'ignored' ? 'Ignorée' : 'Offre reçue';
           events.push({
             at: pr.sent_at || pr.created_at,
@@ -2591,7 +2647,7 @@
 
       const { data: visits } = await supabase
         .from('visit_requests')
-        .select('*')
+        .select('id, proposed_date, purpose, status, created_at')
         .eq('pharmacy_id', currentPharmacy.id)
         .eq('delegate_id', delegateId);
 
@@ -2611,24 +2667,25 @@
       console.warn('History fetch error:', e);
     }
 
+    const safeCard = cardNum && cardNum !== 'Non renseigné' ? cardNum : 'Matricule non renseigné';
     PGConnect.openConversation({
       myRole: 'pharmacy',
       pharmacyId: currentPharmacy.id,
-      delegateId: delegateId || 'demo_delegate',
+      delegateId: delegateId,
       contact: {
         name: delegateName || 'Délégué Médical',
-        subtitle: `Laboratoire : ${labName || 'Partenaire Officine'} • N° ${cardNum || 'DP-2023'}`,
+        subtitle: `Laboratoire : ${labName || 'Partenaire Officine'} • ${safeCard}`,
         avatarUrl: avatarUrl || '',
         variant: 'delegate',
-        chips: [labName || 'Laboratoire Partenaire', 'Délégué Accrédité'],
+        chips: [labName || 'Laboratoire Partenaire', 'Délégué Médical'],
         phone: phone || '',
         whatsapp: whatsapp || phone || '',
         details: [
-          { label: 'Nom', value: delegateName },
-          { label: 'Laboratoire', value: labName },
-          { label: 'Carte Pro', value: cardNum },
-          { label: 'Téléphone', value: phone },
-          { label: 'WhatsApp', value: whatsapp || phone }
+          { label: 'Nom', value: delegateName || 'Délégué Médical' },
+          { label: 'Laboratoire', value: labName || 'Non renseigné' },
+          { label: 'Carte Pro', value: safeCard },
+          { label: 'Téléphone', value: phone || 'Non renseigné' },
+          { label: 'WhatsApp', value: whatsapp || phone || 'Non renseigné' }
         ]
       },
       events: events,
@@ -2774,12 +2831,15 @@
         const newlyAdded = activeRequests.find(r => !prevIds.has(r.id));
         if (newlyAdded) {
           showToast('🔔 Nouvelle demande patient dans votre secteur !', 'info');
-          const meds = Array.isArray(newlyAdded.medicines) ? newlyAdded.medicines.slice(0, 3).join(', ') : 'Ordonnance patient';
-          playNotificationSound('Nouvelle demande patient', meds);
+          const medCount = Array.isArray(newlyAdded.medicines) ? newlyAdded.medicines.length : 1;
+          playNotificationSound(
+            'Nouvelle demande patient',
+            `Une demande (${medCount} médicament(s)) attend votre réponse dans votre secteur.`
+          );
           pushBellNotif({
             type: 'patient',
             title: '🔍 Nouvelle recherche patient',
-            desc: meds,
+            desc: `${medCount} médicament(s) recherché(s) dans votre secteur`,
             space: 'clients',
             subtab: 'requests',
             targetId: 'active-requests'

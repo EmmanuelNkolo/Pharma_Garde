@@ -70,7 +70,7 @@
 
   async function ensureDmpLoaded() {
     if (window.PGPatientDMP) return window.PGPatientDMP;
-    await loadScriptOnce('js/shared/patient-dmp.js?v=27.0');
+    await loadScriptOnce('js/shared/patient-dmp.js?v=28.0');
     return window.PGPatientDMP || null;
   }
 
@@ -79,10 +79,10 @@
     if (!document.querySelector('link[href*="admin-portal.css"]')) {
       const l = document.createElement('link');
       l.rel = 'stylesheet';
-      l.href = 'css/admin-portal.css?v=27.0';
+      l.href = 'css/admin-portal.css?v=28.0';
       document.head.appendChild(l);
     }
-    return loadScriptOnce('js/shared/admin-portal.js?v=27.0');
+    return loadScriptOnce('js/shared/admin-portal.js?v=28.0');
   }
 
   try {
@@ -193,6 +193,19 @@
     bindDashboardEvents();
     bindDelegatedEvents();
 
+    // Écoute PASSWORD_RECOVERY pour réinitialisation mot de passe sécurisée
+    if (window.supabase && window.supabase.auth && typeof window.supabase.auth.onAuthStateChange === 'function') {
+      window.supabase.auth.onAuthStateChange((event) => {
+        if (event === 'PASSWORD_RECOVERY') {
+          showAuthView('new-password');
+        }
+      });
+    }
+    if (/[?&]reset=true/.test(window.location.search) || /type=recovery/.test(window.location.hash)) {
+      showAuthView('new-password');
+      return;
+    }
+
     // C6 : Vérifier la session JWT Supabase réelle au démarrage (ne jamais faire confiance à localStorage seul)
     if (window.MedecinStore && typeof MedecinStore.verifyAuthSession === 'function') {
       const verified = await MedecinStore.verifyAuthSession();
@@ -206,7 +219,8 @@
   }
 
   function showAuthView(view) {
-    const targetView = view === 'register' ? 'register' : 'login';
+    const allowed = ['login', 'register', 'reset', 'new-password'];
+    const targetView = allowed.includes(view) ? view : 'login';
     const loginScreen = document.getElementById('doc-login-screen');
     const dash = document.getElementById('doc-dashboard');
     if (loginScreen) {
@@ -217,7 +231,7 @@
       dash.classList.add('hidden');
       dash.style.display = 'none';
     }
-    ['login', 'register'].forEach((v) => {
+    allowed.forEach((v) => {
       const el = document.getElementById('doc-' + v + '-form');
       if (el) {
         el.classList.toggle('hidden', v !== targetView);
@@ -329,6 +343,54 @@
     document.getElementById('btn-doc-login')?.addEventListener('click', doLogin);
     document.getElementById('doc-login-password')?.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') { e.preventDefault(); doLogin(); }
+    });
+
+    document.getElementById('btn-doc-reset')?.addEventListener('click', async () => {
+      const email = (document.getElementById('doc-reset-email')?.value || '').trim().toLowerCase();
+      if (!email || !email.includes('@')) {
+        toast('⚠️ Veuillez saisir une adresse email valide.', 'error');
+        return;
+      }
+      if (!window.supabase || !window.supabase.auth) {
+        toast('❌ Service indisponible. Vérifiez votre connexion.', 'error');
+        return;
+      }
+      const btn = document.getElementById('btn-doc-reset');
+      if (btn) btn.disabled = true;
+      try {
+        const { error } = await window.supabase.auth.resetPasswordForEmail(email, {
+          redirectTo: window.location.origin + '/medecin.html?reset=true'
+        });
+        if (error) throw error;
+        toast('📧 Lien de réinitialisation envoyé à ' + email + '. Vérifiez votre boîte de réception.', 'success');
+        showAuthView('login');
+      } catch (err) {
+        toast('❌ ' + (err && err.message ? err.message : 'Impossible d\'envoyer le lien.'), 'error');
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    });
+
+    document.getElementById('btn-doc-save-new-pwd')?.addEventListener('click', async () => {
+      const p1 = document.getElementById('doc-new-pwd-1')?.value || '';
+      const p2 = document.getElementById('doc-new-pwd-2')?.value || '';
+      if (p1.length < 8) { toast('⚠️ Le mot de passe doit contenir au moins 8 caractères.', 'error'); return; }
+      if (p1 !== p2) { toast('⚠️ Les deux mots de passe ne correspondent pas.', 'error'); return; }
+      if (!window.supabase || !window.supabase.auth) { toast('❌ Service indisponible.', 'error'); return; }
+      const btn = document.getElementById('btn-doc-save-new-pwd');
+      if (btn) btn.disabled = true;
+      try {
+        const { error } = await window.supabase.auth.updateUser({ password: p1 });
+        if (error) throw error;
+        toast('✅ Mot de passe mis à jour ! Vous pouvez vous connecter.', 'success');
+        try { window.history.replaceState({}, document.title, window.location.pathname); } catch (e) {}
+        await window.supabase.auth.signOut().catch(() => {});
+        showAuthView('login');
+      } catch (err) {
+        toast('❌ ' + (err && err.message ? err.message : 'Lien expiré ou invalide.'), 'error');
+      } finally {
+        if (btn) btn.disabled = false;
+      }
     });
 
     document.getElementById('btn-doc-sig-clear')?.addEventListener('click', () => { if (regSigPad) regSigPad.clear(); });

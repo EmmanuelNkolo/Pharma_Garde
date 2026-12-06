@@ -100,345 +100,13 @@
     dim: { active: true, start: '09:00', end: '16:00' }
   };
 
-  // Annuaire National Initial : Grands Spécialistes multi-spécialités dans les 10 Chefs-lieux de Régions du Cameroun
-  const DEFAULT_DOCTORS = [
-    {
-      id: 'doc_kamga_dla',
-      title: 'Dr',
-      full_name: 'Hervé Kamga Fotso',
-      specialty: 'Médecine Générale',
-      specialties: ['Médecine Générale', 'Infectiologie & Médecine Tropicale'],
-      onmc_number: 'ONMC-2017-4821',
-      cni_number: '114288901',
-      diploma_title: 'Doctorat d\'État en Médecine (FMSB Yaoundé I)',
-      university: 'Université de Yaoundé I',
-      graduation_year: 2016,
-      clinic_name: 'Cabinet Médical Bonapriso Santé',
-      region: 'Littoral',
-      city: 'Douala',
-      quarter: 'Bonapriso',
-      is_regional_capital: true,
-      address: 'Rue Tokoto, Bonapriso, Douala',
-      lat: 4.0278, lng: 9.6982,
-      phone: '699412580', whatsapp: '699412580', payout_phone: '699412580', payout_operator: 'om',
-      email: 'dr.kamga@pharmagarde.cm',
-      signature_data_url: DEMO_SIG_SVG,
-      consultation_hours: DEFAULT_SCHEDULE,
-      availability_status: 'available',
-      availability_until: new Date(Date.now() + 6 * 3600000).toISOString(),
-      availability_note: 'Téléconsultation rapide & suivi paludisme/infections',
-      auto_schedule_enabled: true,
-      verification_status: 'verified', subscription_status: 'active', subscription_plan: 'annual'
-    },
-    {
-      id: 'doc_nguefack_dla',
-      title: 'Pr',
-      full_name: 'Alain Nguefack Tchoumi',
-      specialty: 'Cardiologie',
-      specialties: ['Cardiologie', 'Médecine Interne'],
-      onmc_number: 'ONMC-2012-2194',
-      cni_number: '108451209',
-      diploma_title: 'Agrégation Cardiologie & Médecine Vasculaire',
-      university: 'Université de Douala (FMSP)',
-      graduation_year: 2011,
-      clinic_name: 'Institut Cardiovasculaire Akwa (CHU Douala)',
-      region: 'Littoral',
-      city: 'Douala',
-      quarter: 'Akwa',
-      is_regional_capital: true,
-      address: 'Boulevard de la Liberté, Akwa, Douala',
-      lat: 4.0518, lng: 9.7048,
-      phone: '694552100', whatsapp: '694552100', payout_phone: '694552100', payout_operator: 'om',
-      email: 'pr.nguefack@pharmagarde.cm',
-      signature_data_url: DEMO_SIG_SVG,
-      consultation_hours: DEFAULT_SCHEDULE,
-      availability_status: 'available',
-      availability_until: new Date(Date.now() + 4 * 3600000).toISOString(),
-      availability_note: 'HTA, palpitations, ECG & suivi cardiaque',
-      auto_schedule_enabled: true,
-      verification_status: 'verified', subscription_status: 'active', subscription_plan: 'annual'
-    },
-    {
-      id: 'doc_mbarga_yde',
-      title: 'Dr',
-      full_name: 'Clarisse Mbarga Owona',
-      specialty: 'Pédiatrie',
-      specialties: ['Pédiatrie', 'Néonatologie'],
-      onmc_number: 'ONMC-2019-5310',
-      cni_number: '118903421',
-      diploma_title: 'DES Pédiatrie & Néonatologie (FMSB)',
-      university: 'Université de Yaoundé I',
-      graduation_year: 2018,
-      clinic_name: 'Pôle Pédiatrique Bastos (Hôpital Gynéco-Obstétrique)',
-      region: 'Centre',
-      city: 'Yaoundé',
-      quarter: 'Bastos',
-      is_regional_capital: true,
-      address: 'Avenue Rosa Parks, Bastos, Yaoundé',
-      lat: 3.8924, lng: 11.5142,
-      phone: '677823190', whatsapp: '677823190', payout_phone: '677823190', payout_operator: 'momo',
-      email: 'dr.mbarga@pharmagarde.cm',
-      signature_data_url: DEMO_SIG_SVG,
-      consultation_hours: DEFAULT_SCHEDULE,
-      availability_status: 'available',
-      availability_until: new Date(Date.now() + 5 * 3600000).toISOString(),
-      availability_note: 'Nourrissons, fièvres infantiles & calendrier vaccinal',
-      auto_schedule_enabled: true,
-      verification_status: 'verified', subscription_status: 'active', subscription_plan: 'monthly'
-    },
-    {
-      id: 'doc_ebongue_yde',
-      title: 'Dr',
-      full_name: 'Nadine Ebongue Ndongo',
-      specialty: 'Gynécologie-Obstétrique',
-      specialties: ['Gynécologie-Obstétrique', 'Endocrinologie & Diabétologie'],
-      onmc_number: 'ONMC-2020-6044',
-      cni_number: '121044782',
-      diploma_title: 'DES Gynécologie-Obstétrique (FMSB)',
-      university: 'Université de Yaoundé I',
-      graduation_year: 2019,
-      clinic_name: 'Centre Mère-Enfant Nlongkak',
-      region: 'Centre',
-      city: 'Yaoundé',
-      quarter: 'Nlongkak',
-      is_regional_capital: true,
-      address: 'Carrefour Nlongkak, Yaoundé',
-      lat: 3.8781, lng: 11.5229,
-      phone: '675339011', whatsapp: '675339011', payout_phone: '675339011', payout_operator: 'momo',
-      email: 'dr.ebongue@pharmagarde.cm',
-      signature_data_url: DEMO_SIG_SVG,
-      consultation_hours: DEFAULT_SCHEDULE,
-      availability_status: 'available',
-      availability_until: new Date(Date.now() + 3 * 3600000).toISOString(),
-      availability_note: 'Suivi grossesse, fertilité & diabète gestationnel',
-      auto_schedule_enabled: true,
-      verification_status: 'verified', subscription_status: 'active', subscription_plan: 'monthly'
-    },
-    {
-      id: 'doc_fokou_baf',
-      title: 'Pr',
-      full_name: 'Samuel Fokou Talla',
-      specialty: 'Gastro-entérologie & Hépatologie',
-      specialties: ['Gastro-entérologie & Hépatologie', 'Médecine Interne', 'Endocrinologie & Diabétologie'],
-      onmc_number: 'ONMC-2014-3120',
-      cni_number: '110338219',
-      diploma_title: 'DES Hépato-Gastro-Entérologie & Médecine Interne',
-      university: 'Université de Dschang / Yaoundé I',
-      graduation_year: 2013,
-      clinic_name: 'Hôpital Régional de Bafoussam',
-      region: 'Ouest',
-      city: 'Bafoussam',
-      quarter: 'Tamdja',
-      is_regional_capital: true,
-      address: 'Quartier Tamdja, Bafoussam',
-      lat: 5.4778, lng: 10.4176,
-      phone: '699741022', whatsapp: '699741022', payout_phone: '699741022', payout_operator: 'om',
-      email: 'pr.fokou@pharmagarde.cm',
-      signature_data_url: DEMO_SIG_SVG,
-      consultation_hours: DEFAULT_SCHEDULE,
-      availability_status: 'available',
-      availability_until: new Date(Date.now() + 4 * 3600000).toISOString(),
-      availability_note: 'Ulcères, hépatites, diabète & bilans digestifs',
-      auto_schedule_enabled: true,
-      verification_status: 'verified', subscription_status: 'active', subscription_plan: 'annual'
-    },
-    {
-      id: 'doc_nfor_bda',
-      title: 'Dr',
-      full_name: 'Grace Nfor Che',
-      specialty: 'Dermatologie & Vénéréologie',
-      specialties: ['Dermatologie & Vénéréologie', 'Médecine Générale'],
-      onmc_number: 'ONMC-2018-4982',
-      cni_number: '116220944',
-      diploma_title: 'MD & Specialist Dermatology (UB Buea)',
-      university: 'University of Buea',
-      graduation_year: 2017,
-      clinic_name: 'Regional Hospital Bamenda Clinic',
-      region: 'Nord-Ouest',
-      city: 'Bamenda',
-      quarter: 'Commercial Avenue',
-      is_regional_capital: true,
-      address: 'Commercial Avenue, Bamenda',
-      lat: 5.9631, lng: 10.1591,
-      phone: '677409812', whatsapp: '677409812', payout_phone: '677409812', payout_operator: 'momo',
-      email: 'dr.nfor@pharmagarde.cm',
-      signature_data_url: DEMO_SIG_SVG,
-      consultation_hours: DEFAULT_SCHEDULE,
-      availability_status: 'available',
-      availability_until: null,
-      availability_note: 'Bilingue FR/EN · Dermatologie clinique',
-      auto_schedule_enabled: true,
-      verification_status: 'verified', subscription_status: 'active', subscription_plan: 'monthly'
-    },
-    {
-      id: 'doc_hamadou_gar',
-      title: 'Dr',
-      full_name: 'Ibrahima Hamadou Bello',
-      specialty: 'Pneumologie',
-      specialties: ['Pneumologie', 'Infectiologie & Médecine Tropicale', 'Médecine Générale'],
-      onmc_number: 'ONMC-2016-4012',
-      cni_number: '113870415',
-      diploma_title: 'DES Pneumologie & Allergologie (Hôpital Régional Garoua)',
-      university: 'Université de Garoua / Yaoundé I',
-      graduation_year: 2015,
-      clinic_name: 'Hôpital Général de Garoua',
-      region: 'Nord',
-      city: 'Garoua',
-      quarter: 'Plateau',
-      is_regional_capital: true,
-      address: 'Quartier Plateau, Garoua',
-      lat: 9.3014, lng: 13.3977,
-      phone: '698114509', whatsapp: '698114509', payout_phone: '698114509', payout_operator: 'om',
-      email: 'dr.hamadou@pharmagarde.cm',
-      signature_data_url: DEMO_SIG_SVG,
-      consultation_hours: DEFAULT_SCHEDULE,
-      availability_status: 'available',
-      availability_until: new Date(Date.now() + 7 * 3600000).toISOString(),
-      availability_note: 'Asthme, allergies respiratoires & infections tropicales',
-      auto_schedule_enabled: true,
-      verification_status: 'verified', subscription_status: 'active', subscription_plan: 'annual'
-    },
-    {
-      id: 'doc_ewane_buea',
-      title: 'Dr',
-      full_name: 'Victor Ewane Lyonga',
-      specialty: 'Neurologie',
-      specialties: ['Neurologie', 'Psychiatrie & Bien-être Mental', 'Ophtalmologie'],
-      onmc_number: 'ONMC-2015-3788',
-      cni_number: '112004871',
-      diploma_title: 'Fellowship Neurology & Neuro-Ophthalmology',
-      university: 'University of Buea (FHS)',
-      graduation_year: 2014,
-      clinic_name: 'Buea Regional Specialist Center',
-      region: 'Sud-Ouest',
-      city: 'Buéa',
-      quarter: 'Molyko',
-      is_regional_capital: true,
-      address: 'Molyko High Street, Buéa',
-      lat: 4.1560, lng: 9.2320,
-      phone: '674908123', whatsapp: '674908123', payout_phone: '674908123', payout_operator: 'momo',
-      email: 'dr.ewane@pharmagarde.cm',
-      signature_data_url: DEMO_SIG_SVG,
-      consultation_hours: DEFAULT_SCHEDULE,
-      availability_status: 'available',
-      availability_until: null,
-      availability_note: 'Migraines, troubles du sommeil, stress & AVC',
-      auto_schedule_enabled: true,
-      verification_status: 'verified', subscription_status: 'active', subscription_plan: 'monthly'
-    },
-    {
-      id: 'doc_amina_mar',
-      title: 'Dr',
-      full_name: 'Amina Oumarou Sadou',
-      specialty: 'Ophtalmologie',
-      specialties: ['Ophtalmologie', 'ORL & Chirurgie Cervico-Faciale'],
-      onmc_number: 'ONMC-2019-5601',
-      cni_number: '119442010',
-      diploma_title: 'DES Ophtalmologie & ORL',
-      university: 'Université de Yaoundé I',
-      graduation_year: 2018,
-      clinic_name: 'Hôpital Régional de Maroua',
-      region: 'Extrême-Nord',
-      city: 'Maroua',
-      quarter: 'Domayo',
-      is_regional_capital: true,
-      address: 'Quartier Domayo, Maroua',
-      lat: 10.5956, lng: 14.3247,
-      phone: '695332198', whatsapp: '695332198', payout_phone: '695332198', payout_operator: 'om',
-      email: 'dr.amina@pharmagarde.cm',
-      signature_data_url: DEMO_SIG_SVG,
-      consultation_hours: DEFAULT_SCHEDULE,
-      availability_status: 'busy',
-      availability_until: new Date(Date.now() + 45 * 60000).toISOString(),
-      availability_note: 'En consultation cabinet — libre sous 45 min',
-      auto_schedule_enabled: true,
-      verification_status: 'verified', subscription_status: 'active', subscription_plan: 'monthly'
-    },
-    {
-      id: 'doc_aboubakar_ngd',
-      title: 'Dr',
-      full_name: 'Aboubakar Nana Mohamadou',
-      specialty: 'Urologie',
-      specialties: ['Urologie', 'Néphrologie', 'Chirurgie Générale'],
-      onmc_number: 'ONMC-2016-4299',
-      cni_number: '115091823',
-      diploma_title: 'DES Urologie & Néphrologie',
-      university: 'Université de Yaoundé I',
-      graduation_year: 2015,
-      clinic_name: 'Hôpital Régional de Ngaoundéré',
-      region: 'Adamaoua',
-      city: 'Ngaoundéré',
-      quarter: 'Dang / Centre',
-      is_regional_capital: true,
-      address: 'Centre Ville, Ngaoundéré',
-      lat: 7.3167, lng: 13.5833,
-      phone: '696883104', whatsapp: '696883104', payout_phone: '696883104', payout_operator: 'om',
-      email: 'dr.aboubakar@pharmagarde.cm',
-      signature_data_url: DEMO_SIG_SVG,
-      consultation_hours: DEFAULT_SCHEDULE,
-      availability_status: 'available',
-      availability_until: null,
-      availability_note: 'Urologie, calculs rénaux & bilans prostatiques',
-      auto_schedule_enabled: true,
-      verification_status: 'verified', subscription_status: 'active', subscription_plan: 'annual'
-    },
-    {
-      id: 'doc_mbida_ber',
-      title: 'Dr',
-      full_name: 'Christian Mbida Ze',
-      specialty: 'Orthopédie & Traumatologie',
-      specialties: ['Orthopédie & Traumatologie', 'Rhumatologie', 'Médecine Générale'],
-      onmc_number: 'ONMC-2018-5092',
-      cni_number: '117552901',
-      diploma_title: 'DES Orthopédie, Traumatologie & Rhumatologie',
-      university: 'Université de Yaoundé I',
-      graduation_year: 2017,
-      clinic_name: 'Hôpital Régional de Bertoua / Ebolowa',
-      region: 'Est',
-      city: 'Bertoua',
-      quarter: 'Mokolo II',
-      is_regional_capital: true,
-      address: 'Avenue de l\'Hôpital Régional, Bertoua',
-      lat: 4.5773, lng: 13.6846,
-      phone: '697441820', whatsapp: '697441820', payout_phone: '697441820', payout_operator: 'om',
-      email: 'dr.mbida@pharmagarde.cm',
-      signature_data_url: DEMO_SIG_SVG,
-      consultation_hours: DEFAULT_SCHEDULE,
-      availability_status: 'available',
-      availability_until: null,
-      availability_note: 'Douleurs articulaires, lombalgies & traumatologie',
-      auto_schedule_enabled: true,
-      verification_status: 'verified', subscription_status: 'active', subscription_plan: 'monthly'
-    },
-    {
-      id: 'doc_mvondo_ebo',
-      title: 'Dr',
-      full_name: 'Estelle Mvondo Ntyam',
-      specialty: 'Endocrinologie & Diabétologie',
-      specialties: ['Endocrinologie & Diabétologie', 'Médecine Générale', 'Pédiatrie'],
-      onmc_number: 'ONMC-2020-6218',
-      cni_number: '122190441',
-      diploma_title: 'DES Endocrinologie & Diabétologie',
-      university: 'Université de Yaoundé I',
-      graduation_year: 2019,
-      clinic_name: 'Hôpital Régional d\'Ebolowa',
-      region: 'Sud',
-      city: 'Ebolowa',
-      quarter: 'Nko\'ovos',
-      is_regional_capital: true,
-      address: 'Quartier Nko\'ovos, Ebolowa',
-      lat: 2.9000, lng: 11.1500,
-      phone: '678550192', whatsapp: '678550192', payout_phone: '678550192', payout_operator: 'momo',
-      email: 'dr.mvondo@pharmagarde.cm',
-      signature_data_url: DEMO_SIG_SVG,
-      consultation_hours: DEFAULT_SCHEDULE,
-      availability_status: 'available',
-      availability_until: null,
-      availability_note: 'Diabète, thyroïde, nutrition & médecine familiale',
-      auto_schedule_enabled: true,
-      verification_status: 'verified', subscription_status: 'active', subscription_plan: 'monthly'
-    }
-  ];
+  // Annuaire initial vide en production : zéro médecin fictif (synchronisé exclusivement via RPC verified `get_public_doctors_directory`)
+  const DEFAULT_DOCTORS = [];
+  const LEGACY_DEMO_DOCTOR_IDS = new Set([
+    'doc_kamga_dla', 'doc_nguefack_dla', 'doc_mbarga_yde', 'doc_ebongue_yde',
+    'doc_fokou_baf', 'doc_nfor_bda', 'doc_hamadou_gar', 'doc_ewane_buea',
+    'doc_amina_mar', 'doc_aboubakar_ngd', 'doc_mbida_ber', 'doc_mvondo_ebo'
+  ]);
 
   const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
@@ -513,18 +181,17 @@
     return [doc.specialty || 'Médecine Générale'];
   }
 
-  const DEFAULT_DOCTOR_IDS = new Set(DEFAULT_DOCTORS.map((d) => d.id));
-
   function isDemoDoctor(doc) {
     if (!doc) return true;
     if (doc.is_demo === true) return true;
-    return DEFAULT_DOCTOR_IDS.has(doc.id);
+    const id = String(doc.id || '');
+    return LEGACY_DEMO_DOCTOR_IDS.has(id) || /^doc_demo_/i.test(id);
   }
 
   function normalizeDoctor(doc) {
     const specs = getDoctorSpecialties(doc);
     const regInfo = resolveRegionInfo(doc.city, doc.region);
-    const isDemo = doc.is_demo === true || DEFAULT_DOCTOR_IDS.has(doc.id);
+    const isDemo = isDemoDoctor(doc);
     return Object.assign({}, doc, {
       specialty: specs[0],
       specialties: specs,
@@ -534,21 +201,20 @@
     });
   }
 
-  // ── Annuaire Médecins National (fusion v12 + v14, 0 ms) ────────
+  // ── Annuaire Médecins National (uniquement praticiens réels vérifiés, zéro profil démo) ────────
   function getDoctors() {
     let saved = readLS(DOC_DIR_KEY, null);
-    if (!Array.isArray(saved) || saved.length === 0) {
+    if (!Array.isArray(saved)) {
       const legacy = readLS(LEGACY_DOC_DIR_KEY, []);
-      const merged = DEFAULT_DOCTORS.map(normalizeDoctor);
-      (Array.isArray(legacy) ? legacy : []).forEach((d) => {
-        if (d && !merged.some((m) => m.id === d.id || (m.email && d.email && m.email === d.email))) {
-          merged.unshift(normalizeDoctor(d));
-        }
-      });
-      writeLS(DOC_DIR_KEY, merged);
-      saved = merged;
+      const clean = (Array.isArray(legacy) ? legacy : [])
+        .map(normalizeDoctor)
+        .filter((d) => !isDemoDoctor(d));
+      writeLS(DOC_DIR_KEY, clean);
+      return clean;
     }
-    return saved;
+    const filtered = saved.map(normalizeDoctor).filter((d) => !isDemoDoctor(d));
+    if (filtered.length !== saved.length) writeLS(DOC_DIR_KEY, filtered);
+    return filtered;
   }
 
   async function syncDoctors() {
@@ -559,19 +225,17 @@
       const { data, error } = (typeof window.supabase.rpc === 'function')
         ? await window.supabase.rpc('get_public_doctors_directory')
         : { data: null, error: null };
-      if (!error && Array.isArray(data) && data.length > 0) {
-        const merged = data.map(normalizeDoctor);
-        local.forEach((d) => {
-          if (!merged.some((m) => m.id === d.id || (m.email && m.email === d.email))) merged.push(normalizeDoctor(d));
-        });
-        writeLS(DOC_DIR_KEY, merged);
-        return merged;
+      if (!error && Array.isArray(data)) {
+        const clean = data.map(normalizeDoctor).filter((d) => !isDemoDoctor(d));
+        writeLS(DOC_DIR_KEY, clean);
+        return clean;
       }
     } catch (e) {}
     return local;
   }
 
   function saveDoctorInDirectory(doc) {
+    if (!doc || isDemoDoctor(doc)) return getDoctors();
     const norm = stripDoctorPII(normalizeDoctor(doc));
     const list = getDoctors().slice();
     const idx = list.findIndex((d) => d.id === norm.id);
@@ -583,21 +247,20 @@
 
   function loadSession() {
     try {
-      const raw = sessionStorage.getItem(DOC_SESSION_KEY) || localStorage.getItem(DOC_SESSION_KEY);
+      const raw = sessionStorage.getItem(DOC_SESSION_KEY);
+      try { localStorage.removeItem(DOC_SESSION_KEY); } catch (e2) {}
       if (!raw) return null;
       const parsed = normalizeDoctor(JSON.parse(raw));
       if (isDemoDoctor(parsed)) return null;
       return parsed;
     } catch (e) { return null; }
   }
-  function saveSession(doc, opts) {
+  function saveSession(doc) {
     const norm = normalizeDoctor(doc);
     delete norm._local_pwd_hash;
-    const sessionOnly = !!(opts && opts.sessionOnly);
     try {
       sessionStorage.setItem(DOC_SESSION_KEY, JSON.stringify(norm));
-      if (sessionOnly) localStorage.removeItem(DOC_SESSION_KEY);
-      else localStorage.setItem(DOC_SESSION_KEY, JSON.stringify(norm));
+      localStorage.removeItem(DOC_SESSION_KEY);
     } catch (e) {}
     if (!isDemoDoctor(norm) && norm.verification_status === 'verified') {
       saveDoctorInDirectory(norm);
@@ -1038,13 +701,17 @@
     return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('').toUpperCase();
   }
 
+  let _memPatientSid = null;
   function getPatientSessionId() {
-    let sid = localStorage.getItem('pg_patient_uid_v12');
+    let sid = null;
+    try { sid = localStorage.getItem('pg_patient_uid_v12'); } catch (e) {}
+    if (!sid && _memPatientSid) sid = _memPatientSid;
     // v19.0 : Exige au moins 24 caractères (entropie CSPRNG 128 bits)
     if (!sid || sid.length < 24) {
       sid = 'PAT-' + generateSecureHex(16);
-      localStorage.setItem('pg_patient_uid_v12', sid);
+      try { localStorage.setItem('pg_patient_uid_v12', sid); } catch (e) {}
     }
+    _memPatientSid = sid;
     return sid;
   }
 
@@ -1282,7 +949,7 @@
           const ap = (payload && payload.new) || {};
           const fn = typeof PGNotify.alert === 'function' ? PGNotify.alert : PGNotify.notify;
           fn('📅 Nouveau rendez-vous médical', {
-            body: `${ap.patient_name || 'Un patient'} sollicite un RDV (${ap.mode === 'cabinet' ? 'cabinet' : 'téléconsultation'}).`,
+            body: `Un patient sollicite un RDV (${ap.mode === 'cabinet' ? 'cabinet' : 'téléconsultation'}) — ouvrez Pharma-Garde.`,
             tag: 'pg_appt_' + (ap.id || Date.now()),
             url: '/medecin.html'
           });
@@ -1352,7 +1019,9 @@
     if (!window.supabase || typeof window.supabase.rpc !== 'function') {
       throw new Error('Connexion au serveur Supabase requise pour enregistrer la téléconsultation.');
     }
-    const dbRow = Object.assign({}, consult);
+    const dbRow = Object.assign({}, consult, {
+      consent_accepted: payload.consent_accepted !== false
+    });
     delete dbRow.doctor_specialty; delete dbRow.doctor_onmc; delete dbRow.doctor_phone;
     const { data: createdRow, error: createErr } = await window.supabase.rpc('patient_create_consultation', { p_payload: dbRow });
     if (createErr || !createdRow || !createdRow.id) {
@@ -1427,7 +1096,7 @@
     if (!isAdmin) {
       const realVerifiedDoctors = getDoctors().filter((d) => !isDemoDoctor(d) && d.verification_status === 'verified');
       const prefId = payload.preferred_doctor_id || payload.doctorId;
-      if (prefId && DEFAULT_DOCTOR_IDS.has(prefId)) {
+      if (prefId && isDemoDoctor({ id: prefId })) {
         throw new Error('Ce profil est une fiche de démonstration non facturable. Aucun débit n\'a été effectué.');
       }
       if (realVerifiedDoctors.length === 0) {
@@ -1831,7 +1500,7 @@
       status: 'pending',
       created_at: new Date().toISOString()
     };
-    if (window.supabase && typeof window.supabase.rpc === 'function' && !DEFAULT_DOCTOR_IDS.has(payload.doctor_id)) {
+    if (window.supabase && typeof window.supabase.rpc === 'function' && !isDemoDoctor({ id: payload.doctor_id })) {
       const { error: rpcErr } = await window.supabase.rpc('patient_book_appointment', { p_payload: appt });
       if (rpcErr) {
         throw new Error(rpcErr.message || 'Impossible d\'enregistrer le rendez-vous auprès du serveur.');

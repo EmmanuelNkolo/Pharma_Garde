@@ -268,7 +268,8 @@
   }
 
   /**
-   * Création d'une commande B2B depuis pharmacien.html vers un Grossiste réel (avec pharmacy_id vérifié)
+   * Création d'une commande B2B depuis pharmacien.html vers un Grossiste réel
+   * via RPC serveur `create_b2b_order` (tarification catalogue serveur + code CSPRNG)
    */
   async function createOrderFromPharmacy(orderPayload) {
     const p = orderPayload || {};
@@ -288,44 +289,39 @@
     if (rawItems.length === 0) throw new Error('Aucun produit sélectionné dans la commande.');
 
     const items = rawItems.map((it) => {
-      const qty = Math.max(1, parseInt(it.qty, 10) || 1);
-      const unitPrice = Math.max(0, Number(it.unit_price) || 0);
+      const qty = Math.min(10000, Math.max(1, parseInt(it.qty, 10) || 1));
+      const catId = it.catalog_id && UUID_RE.test(String(it.catalog_id)) ? String(it.catalog_id) : null;
       return {
+        catalog_id: catId,
         product_name: String(it.product_name || 'Produit').trim(),
-        cip_code: String(it.cip_code || '').trim(),
-        qty,
-        unit_price: unitPrice,
-        subtotal: qty * unitPrice
+        cip_code: String(it.cip_code || it.product_code || '').trim(),
+        qty
       };
     });
-    const totalAmount = items.reduce((sum, it) => sum + it.subtotal, 0);
     const rawUrg = String(p.urgency || p.delivery_urgency || 'urgent').toLowerCase();
     const urgency = ALLOWED_URGENCIES.includes(rawUrg) ? rawUrg : 'urgent';
+    const deliveryAddress = String(p.delivery_address || p.pharmacy_city || 'Officine').trim();
+    const notes = String(p.notes || '').trim() || null;
 
-    const insertPayload = {
-      order_code: generateOrderCode(),
-      wholesaler_id: wholesalerId,
-      pharmacy_id: pharmacyId,
-      pharmacy_name: String(p.pharmacy_name || 'Pharmacie Officine').trim(),
-      pharmacy_phone: sanitizePhoneDigits(p.pharmacy_phone || ''),
-      pharmacy_city: String(p.pharmacy_city || 'Douala').trim(),
-      urgency,
-      status: 'pending',
-      items,
-      total_amount: totalAmount,
-      delivery_address: String(p.delivery_address || p.pharmacy_city || 'Officine').trim(),
-      notes: String(p.notes || '').trim() || null
-    };
+    if (typeof window.supabase.rpc !== 'function') {
+      throw new Error('RPC serveur create_b2b_order indisponible.');
+    }
 
-    const { data, error } = await window.supabase
-      .from('wholesaler_orders')
-      .insert([insertPayload])
-      .select('*')
-      .single();
+    const { data, error } = await window.supabase.rpc('create_b2b_order', {
+      p_wholesaler_id: wholesalerId,
+      p_items: items,
+      p_urgency: urgency,
+      p_delivery_address: deliveryAddress,
+      p_notes: notes
+    });
 
-    if (error) throw new Error(error.message || 'Impossible d\'enregistrer la commande B2B.');
-    orders.unshift(data);
-    return data;
+    if (error || !data) {
+      throw new Error((error && error.message) || 'Impossible d\'enregistrer la commande B2B.');
+    }
+
+    const created = Object.assign({ pharmacy_id: pharmacyId, order_code: generateOrderCode() }, data);
+    orders.unshift(created);
+    return created;
   }
 
   async function exportDeliveryNotePDF(orderId) {

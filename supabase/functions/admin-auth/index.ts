@@ -16,11 +16,31 @@
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
 
-const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
-  "Access-Control-Allow-Methods": "POST, OPTIONS",
-};
+const ALLOWED_ORIGINS = [
+  "https://pharma-garde.vercel.app",
+  "https://pharmagarde.cm",
+  "https://www.pharmagarde.cm",
+  "http://localhost:3000",
+  "http://127.0.0.1:3000",
+  "http://localhost:5500",
+  "http://127.0.0.1:5500",
+];
+
+function getCorsHeaders(req?: Request): Record<string, string> {
+  const origin = req?.headers.get("origin") || "";
+  const allowed = origin && (
+    ALLOWED_ORIGINS.includes(origin) ||
+    /^https:\/\/pharma-garde[a-z0-9-]*\.vercel\.app$/i.test(origin)
+  ) ? origin : "https://pharma-garde.vercel.app";
+  return {
+    "Access-Control-Allow-Origin": allowed,
+    "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+    "Access-Control-Allow-Methods": "POST, OPTIONS",
+    "Vary": "Origin",
+  };
+}
+
+let activeCorsHeaders: Record<string, string> = getCorsHeaders();
 
 const LEGACY_SALT = "PG_CM_SUPERADMIN_V10::";
 const SESSION_TTL_MS = 4 * 60 * 60 * 1000; // 4 heures
@@ -29,7 +49,7 @@ const PBKDF2_ITERATIONS = 100_000;
 function jsonResp(payload: Record<string, unknown>, status = 200): Response {
   return new Response(JSON.stringify(payload), {
     status,
-    headers: { ...corsHeaders, "Content-Type": "application/json" },
+    headers: { ...activeCorsHeaders, "Content-Type": "application/json" },
   });
 }
 
@@ -178,8 +198,9 @@ async function verifyToken(token: string, secret: string, sb: any): Promise<Reco
 }
 
 Deno.serve(async (req: Request) => {
+  activeCorsHeaders = getCorsHeaders(req);
   if (req.method === "OPTIONS") {
-    return new Response("ok", { headers: corsHeaders });
+    return new Response("ok", { headers: activeCorsHeaders });
   }
   if (req.method !== "POST") {
     return jsonResp({ success: false, error: "Méthode POST requise." }, 405);

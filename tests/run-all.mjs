@@ -117,7 +117,7 @@ function makeSandbox(extra = {}) {
   return vm.createContext(win);
 }
 
-console.log('🧪 Pharma-Garde v27.0 — Suite de Tests Automatisés (17 Suites)\n');
+console.log('🧪 Pharma-Garde v28.0 — Suite de Tests Automatisés (18 Suites)\n');
 
 // ════════════════════════════════════════════════════════════════
 // SUITE 1 — Syntaxe JS de tous les scripts du dépôt
@@ -328,14 +328,23 @@ console.log('▶ Suite 6 : Runtime E2E DMP & Espace Médecin');
   try { await ctx.PGPatientDMP.redeemShareCode(grant.share_code, 'doctor', 'Dr. Test'); } catch { revokedRejected = true; }
   assert(revokedRejected === true, 'Revoked DMP share code is rejected');
 
-  // MédecinStore
+  // MédecinStore (v28.0 : zéro profil démo par défaut, ajout d'un médecin vérifié pour tester filtres & disponibilité)
   const mCtx = makeSandbox();
   vm.runInContext(fs.readFileSync(path.join(ROOT, 'js/medecin/store.js'), 'utf8'), mCtx);
-  const docs = mCtx.MedecinStore.getDoctors();
-  assert(docs.length >= 6, `MedecinStore directory has >= 6 doctors (got ${docs.length})`);
+  assert(mCtx.MedecinStore.getDoctors().length === 0, 'MedecinStore ships with ZERO built-in demo doctors in production');
+  mCtx.MedecinStore.saveDoctorInDirectory({
+    id: '11111111-1111-4111-8111-111111111111',
+    full_name: 'Dr. Test Cardio',
+    specialty: 'Cardiologie',
+    city: 'Douala',
+    region: 'Littoral',
+    verification_status: 'verified',
+    availability_status: 'available'
+  });
+  const seededDoc = mCtx.MedecinStore.getDoctors()[0];
   const cardio = mCtx.MedecinStore.filterDoctors({ specialty: 'Cardiologie' });
-  assert(cardio.length >= 1, 'Multi-specialty filter finds Cardiologie doctors');
-  const updatedDoc = await mCtx.MedecinStore.setDoctorTimedAvailability(docs[0], 'busy', 60, 'En bloc');
+  assert(cardio.length === 1 && seededDoc && cardio[0].id === seededDoc.id, 'Multi-specialty filter finds registered Cardiologie doctor');
+  const updatedDoc = await mCtx.MedecinStore.setDoctorTimedAvailability(seededDoc, 'busy', 60, 'En bloc');
   const eff = mCtx.MedecinStore.getEffectiveAvailability(updatedDoc);
   assert(eff.status === 'busy' && eff.isAvailableNow === false, 'Timed auto-availability switches doctor to busy');
 }
@@ -598,10 +607,10 @@ console.log('▶ Suite 8 : Rotation PWA, Anti-Coupure UI & Connexions Comptes (6
 // ════════════════════════════════════════════════════════════════
 console.log('▶ Suite 9 : Audit Sécurité v19.0 (RLS SQL, CSPRNG, Edge Functions, CSP & SW)');
 {
-  // 1. Service Worker v27.0 : couverture 100% CSS + JS, allSettled, fallback HTML strict
+  // 1. Service Worker v28.0 : couverture 100% CSS + JS, allSettled, fallback HTML strict
   const swText = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
-  assert(swText.includes('Service Worker v27.0') && !swText.includes('Service Worker v6'), 'sw.js header version matches v27.0 (no stale v6 comment)');
-  assert(swText.includes("const CACHE_NAME = 'pharma-garde-v27.0'"), 'sw.js CACHE_NAME is pharma-garde-v27.0');
+  assert(swText.includes('Service Worker v28.0') && !swText.includes('Service Worker v6'), 'sw.js header version matches v28.0 (no stale v6 comment)');
+  assert(swText.includes("const CACHE_NAME = 'pharma-garde-v28.0'"), 'sw.js CACHE_NAME is pharma-garde-v28.0');
   assert(swText.includes('Promise.allSettled('), 'sw.js uses Promise.allSettled for resilient precaching');
   assert(swText.includes('isNavigation') && swText.includes('status: 503'), 'sw.js restricts /index.html offline fallback to HTML navigations only');
 
@@ -957,18 +966,18 @@ console.log('▶ Suite 12 : Audit Espace Client Phase 2 v22.0 (SRI, Lazy-Load, X
   const dmpUiCodeOnly = fs.readFileSync(path.join(ROOT, 'js/client/patient-dmp-ui.js'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*/g, '');
   assert(!dmpUiCodeOnly.includes('enterDemo') && !dmpUiCodeOnly.includes('pin_plain_hint') && dmpUiCodeOnly.includes('AUTO_LOCK_MS'), 'patient-dmp-ui.js removes demo shortcut & enforces inactivity auto-lock');
 
-  // 7. Runtime medecin/store.js & etablissement/store.js : détection démos & blocage paiement 2600F sur médecin fictif
+  // 7. Runtime medecin/store.js & etablissement/store.js : zéro démo par défaut + détection legacy démos & blocage paiement 2600F
   const careStoreCtx = makeSandbox();
   vm.runInContext(fs.readFileSync(path.join(ROOT, 'js/medecin/store.js'), 'utf8'), careStoreCtx);
   vm.runInContext(fs.readFileSync(path.join(ROOT, 'js/etablissement/store.js'), 'utf8'), careStoreCtx);
-  const demoDoc = careStoreCtx.MedecinStore.getDoctors()[0];
-  const demoFac = careStoreCtx.FacilityStore.getFacilities()[0];
-  assert(careStoreCtx.MedecinStore.isDemoDoctor(demoDoc) === true, 'MedecinStore.isDemoDoctor() identifies built-in demo doctors');
-  assert(careStoreCtx.FacilityStore.isDemoFacility(demoFac) === true, 'FacilityStore.isDemoFacility() identifies built-in demo facilities');
+  assert(careStoreCtx.MedecinStore.getDoctors().length === 0, 'MedecinStore defaults to 0 doctors (no fake profiles)');
+  assert(careStoreCtx.FacilityStore.getFacilities().length === 0, 'FacilityStore defaults to 0 facilities (no fake profiles)');
+  assert(careStoreCtx.MedecinStore.isDemoDoctor({ id: 'doc_kamga_dla' }) === true, 'MedecinStore.isDemoDoctor() still rejects legacy demo doctor IDs');
+  assert(careStoreCtx.FacilityStore.isDemoFacility({ id: 'fac_cpc_dla' }) === true, 'FacilityStore.isDemoFacility() still rejects legacy demo facility IDs');
   let demoPayBlocked = false;
   try {
     await careStoreCtx.MedecinStore.initiatePatientConsultation({
-      doctorId: demoDoc.id,
+      doctorId: 'doc_kamga_dla',
       patientName: 'Test Patient',
       patientPhone: '677001122',
       operator: 'momo',
@@ -1393,7 +1402,101 @@ console.log('▶ Suite 17 : Audit v27.0 (Interconnexions, Alertes Realtime, Géo
   assert(!delJs17.includes('zoom=10') && delJs17.includes('PGLocation.reverse') && delJs17.includes('CAMEROON_DEPARTMENT_HUBS'), 'delegue.js uses exact quarter reverse geocoding and 58 Cameroon departments');
   assert(wsStatV27.includes('lookupCityHub') && phJs.includes('lookupCityHub'), 'grossiste/stats.js & pharmacien.js resolve all 58 Cameroon department hubs via PGProGeo');
   assert(coreV27.includes('coarseWait') && coreV27.includes('zoom=18'), 'core.js implements 2-stage GPS (fast coarse + GNSS) and zoom=18 quarter reverse');
-  assert(swV27.includes("CACHE_NAME = 'pharma-garde-v27.0'"), 'sw.js CACHE_NAME bumped to pharma-garde-v27.0');
+  assert(swV27.includes("CACHE_NAME = 'pharma-garde-v28.0'"), 'sw.js CACHE_NAME bumped to pharma-garde-v28.0');
+}
+
+// ════════════════════════════════════════════════════════════════
+// SUITE 18 — v28.0 : Zéro Défaut & Mise en Production Propre
+//            (SQL, Edge Functions, Zéro onclick/Démo/PHI/QR-tiers,
+//             Auto-Flag SIL, Paiement 686-689, Connecteur & CSP)
+// ════════════════════════════════════════════════════════════════
+console.log('▶ Suite 18 : Audit v28.0 (Zéro Défaut, Backend Durci, Zéro Démo/PHI/onclick, QR Local, Auto-Flag & Connecteur)');
+{
+  const stripC = (s) => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*/g, '');
+
+  // 1. SQL v28.0 : pg_cron, create_b2b_order serveur, column privacy, consent_accepted_at
+  const sqlV28Path = path.join(ROOT, 'supabase/sql/supabase_schema_v28_zero_defect_hardening.sql');
+  assert(fs.existsSync(sqlV28Path), 'SQL v28.0 zero-defect hardening migration exists');
+  const sqlV28 = fs.readFileSync(sqlV28Path, 'utf8');
+  assert(sqlV28.includes('sync_scheduled_guard_status') && sqlV28.includes('expire_overdue_reservations') && sqlV28.includes('cron.schedule'), 'SQL v28.0 configures guard sync, reservation expiry & pg_cron jobs');
+  assert(sqlV28.includes('create_b2b_order') && sqlV28.includes('consent_accepted_at') && sqlV28.includes('REVOKE SELECT ON public.requests'), 'SQL v28.0 enforces server-priced B2B orders, consent timestamp & column-level privacy');
+
+  // 2. Edge Functions v28.0 : XAF, préfixes 686-689, CORS strict, anti-replay / rate-limit
+  const npPay = fs.readFileSync(path.join(ROOT, 'supabase/functions/notchpay-payment/index.ts'), 'utf8');
+  const npWh = fs.readFileSync(path.join(ROOT, 'supabase/functions/notchpay-webhook/index.ts'), 'utf8');
+  const subRem = fs.readFileSync(path.join(ROOT, 'supabase/functions/subscription-reminders/index.ts'), 'utf8');
+  const admFn18 = fs.readFileSync(path.join(ROOT, 'supabase/functions/admin-auth/index.ts'), 'utf8');
+  assert(/currency:\s*["']XAF["']/.test(npPay) && npPay.includes('68[6-9]') && !npPay.includes('"Access-Control-Allow-Origin": "*"'), 'notchpay-payment uses XAF, ART 686-689 Orange prefixes & strict CORS');
+  assert(subRem.includes('pharma-garde.vercel.app') && admFn18.includes('pharma-garde.vercel.app') && npWh.includes('verifyNotchPaySignature'), 'Browser Edge Functions lock CORS origins & webhook verifies HMAC signature');
+
+  // 3. Zéro onclick dans pg-share.js & patient-dmp.js + zéro api.qrserver.com partout
+  const pgShareCode = stripC(fs.readFileSync(path.join(ROOT, 'js/shared/pg-share.js'), 'utf8'));
+  const dmpCode18 = stripC(fs.readFileSync(path.join(ROOT, 'js/shared/patient-dmp.js'), 'utf8'));
+  const vercelTxt = fs.readFileSync(path.join(ROOT, 'vercel.json'), 'utf8');
+  assert(!/\sonclick\s*=\s*["']/i.test(pgShareCode) && !/\sonclick\s*=\s*["']/i.test(dmpCode18), 'pg-share.js and patient-dmp.js have ZERO inline onclick handlers');
+  assert(!pgShareCode.includes('api.qrserver.com') && !vercelTxt.includes('api.qrserver.com'), 'Zero third-party api.qrserver.com leak in pg-share.js & vercel.json');
+  assert(vercelTxt.includes('/etablissement.html') && vercelTxt.includes('http://localhost:*'), 'vercel.json allows LAN/localhost SIL/SIH connector on /etablissement.html');
+
+  // 4. Runtime QR Code ISO 18004 local (pg-share.js)
+  const qrCtx = makeSandbox();
+  vm.runInContext(fs.readFileSync(path.join(ROOT, 'js/shared/pg-share.js'), 'utf8'), qrCtx);
+  const qrMat = qrCtx.PharmaShare.encodeQrMatrix('https://pharma-garde.vercel.app/');
+  assert(Array.isArray(qrMat) && qrMat.length >= 25 && qrMat[0][0] === 1 && qrMat[0][qrMat.length - 1] === 1 && qrMat[qrMat.length - 1][0] === 1, 'PharmaShare.encodeQrMatrix generates valid local ISO 18004 finder patterns');
+  const qrSvg = qrCtx.PharmaShare.buildLocalQrSvg('https://pharma-garde.vercel.app/');
+  assert(qrSvg.startsWith('<svg') && qrSvg.includes('id="pg-qr-svg"') && !qrSvg.includes('qrserver'), 'PharmaShare.buildLocalQrSvg outputs pure offline SVG');
+
+  // 5. Runtime Payment : 686-689 Orange Money, zéro téléphone dans cookie, zéro bypass PGAdmin
+  const payCtx18 = makeSandbox();
+  payCtx18.PGAdmin = { isAdmin: () => true };
+  vm.runInContext(fs.readFileSync(path.join(ROOT, 'js/client/payment.js'), 'utf8'), payCtx18);
+  assert(payCtx18.Payment.validatePhone('687123456', 'om').valid === true && payCtx18.Payment.validatePhone('687123456', 'momo').valid === false, 'Payment.validatePhone routes 686-689 to Orange Money (ART Cameroon)');
+  assert(payCtx18.Payment.validatePhone('00237677112233', 'momo').valid === true, 'Payment.normalizePhone strips 00237 prefix cleanly');
+  assert(payCtx18.Payment.hasActiveSession() === false, 'Payment.hasActiveSession ignores spoofable client-side PGAdmin.isAdmin()');
+  payCtx18.Payment.createSession('TX_V28_TEST', '677998877');
+  assert(!String(payCtx18.document.cookie || '').includes('677998877'), 'Payment session cookie omits plaintext phone number (PII)');
+
+  // 6. Runtime Subscription : zéro demo_user, zéro bypass PGAdmin, essai ancré sur created_at
+  const subCtx18 = makeSandbox();
+  subCtx18.PGAdmin = { isAdmin: () => true };
+  vm.runInContext(fs.readFileSync(path.join(ROOT, 'js/shared/subscription.js'), 'utf8'), subCtx18);
+  assert(subCtx18.PGSubscription.getStatusInfo(null, 'pharmacy').isActive === false, 'PGSubscription rejects null user and ignores client-side PGAdmin bypass');
+  const oldCreatedIso = new Date(Date.now() - 30 * 86400000).toISOString();
+  const oldTrialInfo = subCtx18.PGSubscription.getStatusInfo({ id: 'u-old-30d', created_at: oldCreatedIso }, 'pharmacy');
+  assert(oldTrialInfo.isActive === false && oldTrialInfo.status === 'expired', 'PGSubscription anchors 14-day trial to user.created_at (cannot reset on new device)');
+
+  // 7. Runtime Lab Auto-Flag (lab-results-module.js)
+  const labCtx18 = makeSandbox();
+  vm.runInContext(fs.readFileSync(path.join(ROOT, 'js/etablissement/lab-results-module.js'), 'utf8'), labCtx18);
+  assert(labCtx18.PGLabManager.computeAutoFlag('0.95', '0.70 - 1.10') === 'normal', 'Lab auto-flag classifies in-range glycemia as normal');
+  assert(labCtx18.PGLabManager.computeAutoFlag('1.45', '0.70 - 1.10') === 'high', 'Lab auto-flag classifies elevated glycemia as high');
+  assert(labCtx18.PGLabManager.computeAutoFlag('2.80', '0.70 - 1.10') === 'critical', 'Lab auto-flag classifies severe hyperglycemia as critical');
+  assert(labCtx18.PGLabManager.computeAutoFlag('0.55', '0.70 - 1.10') === 'low', 'Lab auto-flag classifies mild hypoglycemia as low');
+  assert(labCtx18.PGLabManager.computeAutoFlag('Positif', 'Négatif') === 'high' && labCtx18.PGLabManager.computeAutoFlag('Positif +++', 'Négatif') === 'critical', 'Lab auto-flag classifies qualitative Positif / Positif +++ results accurately');
+
+  // 8. Pharmacie, Grossiste, Délégué, Médecin, Établissement, Connecteur & Admin hardening
+  const phHtml18 = fs.readFileSync(path.join(ROOT, 'pharmacien.html'), 'utf8');
+  const phRaw18 = fs.readFileSync(path.join(ROOT, 'js/pharmacie/pharmacien.js'), 'utf8');
+  const phJs18 = stripC(phRaw18);
+  const phPro18 = stripC(fs.readFileSync(path.join(ROOT, 'js/pharmacie/pharmacy-pro.js'), 'utf8'));
+  const phSp18 = stripC(fs.readFileSync(path.join(ROOT, 'js/pharmacie/pharmacie-spaces-controller.js'), 'utf8'));
+  const ordJs18 = stripC(fs.readFileSync(path.join(ROOT, 'js/grossiste/orders.js'), 'utf8'));
+  const medHtml18 = fs.readFileSync(path.join(ROOT, 'medecin.html'), 'utf8');
+  const etabHtml18 = fs.readFileSync(path.join(ROOT, 'etablissement.html'), 'utf8');
+  const daemon18 = fs.readFileSync(path.join(ROOT, 'connecteur/pharmagarde-connector-daemon.js'), 'utf8');
+  const admJs18 = stripC(fs.readFileSync(path.join(ROOT, 'js/shared/admin-portal.js'), 'utf8'));
+  const patPro18 = stripC(fs.readFileSync(path.join(ROOT, 'js/client/patient-pro.js'), 'utf8'));
+  const buildScript18 = fs.readFileSync(path.join(ROOT, 'scripts/build-prod.mjs'), 'utf8');
+
+  assert(!phHtml18.includes('Délai 24h') && !phHtml18.includes('Règle des 24h') && phHtml18.includes('btn-delete-account'), 'pharmacien.html fixes 24h->2h copy and includes account deletion');
+  assert(phJs18.includes('let pendingConfirmData') && phRaw18.includes('sha384-NrKB+u6Ts6AtkIhwPixiKTzgSKNblyhlk0Sohlgar9UHUBzai/sgnNNWWd291xqt') && !phRaw18.includes('demo_delegate'), 'pharmacien.js fixes pendingConfirmData, locks Chart.js SRI & removes demo_delegate');
+  assert(phPro18.includes("row.type === 'urgent_need'") && phPro18.includes('Number.isFinite(daysLeft)'), 'pharmacy-pro.js fixes Realtime peer-exchange check & J-NaN guard');
+  assert(phSp18.includes('normalizeInsuranceStr') && phSp18.includes('filterWholesalerCatalogDebounced'), 'pharmacie-spaces-controller.js fixes Pro Assur false positive & debounces B2B catalog');
+  assert(ordJs18.includes("rpc('create_b2b_order'"), 'grossiste/orders.js creates B2B orders via server-priced create_b2b_order RPC');
+  assert(medHtml18.includes('doc-reset-form') && etabHtml18.includes('fac-reset-form'), 'medecin.html & etablissement.html include forgot-password recovery forms');
+  assert(daemon18.includes('let localInventory = []') && daemon18.includes('parseCsvLine'), 'connector-daemon.js ships with empty inventory (0 fake items) & quote-aware CSV parser');
+  assert(!admJs18.includes('adm_founder') && !admJs18.includes('getExpectedMasterHash'), 'admin-portal.js removes insecure localStorage offline auth fallback');
+  assert(patPro18.includes('shareMyEmergencySms') && patPro18.includes('safeOsBody'), 'patient-pro.js adds offline SMS GPS SOS and masks medicine names in OS notifications');
+  assert(buildScript18.includes("'connecteur'"), 'scripts/build-prod.mjs packages connecteur/ into dist/connecteur/');
 }
 
 console.log('\n════════════════════════════════════════════════════════════════');

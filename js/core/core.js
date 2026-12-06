@@ -346,8 +346,10 @@
       if (window.html2pdf) {
         await window.html2pdf().set({ margin: 10, filename, html2canvas: { scale: 2, backgroundColor: '#ffffff' }, jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' }, pagebreak: { mode: ['css', 'legacy'] } }).from(wrap.firstElementChild || wrap).save();
       } else {
-        const w = window.open('', '_blank', 'noopener,noreferrer');
-        if (w) { w.document.write(html); w.document.close(); w.print(); }
+        const fullDoc = '<!DOCTYPE html><html lang="fr"><head><meta charset="UTF-8"><title>' + esc(filename || 'Document Pharma-Garde') + '</title></head><body>' + html + '</body></html>';
+        const blobUrl = URL.createObjectURL(new Blob([fullDoc], { type: 'text/html;charset=utf-8' }));
+        window.open(blobUrl, '_blank', 'noopener,noreferrer');
+        setTimeout(() => URL.revokeObjectURL(blobUrl), 60000);
       }
     } finally { wrap.remove(); }
   }

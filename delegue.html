@@ -4,11 +4,13 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="description" content="Pharma-Garde — Espace Délégué Médical. Gérez vos promotions, visites officines et suivis laboratoires.">
+  <meta name="robots" content="noindex, nofollow">
+  <link rel="canonical" href="https://pharma-garde.vercel.app/delegue.html">
   <meta name="theme-color" content="#0a0f1c">
   <title>Pharma-Garde — Espace Délégué Médical</title>
 
   <!-- PWA & Mobile App Icons -->
-  <link rel="manifest" href="manifest.json?v=20.2">
+  <link rel="manifest" href="manifest.json?v=28.0">
   <link rel="icon" type="image/png" sizes="64x64" href="favicon.png">
   <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
   <link rel="icon" type="image/svg+xml" href="icon.svg">
@@ -19,21 +21,24 @@
   <!-- Open Graph -->
   <meta property="og:type" content="website">
   <meta property="og:title" content="Pharma-Garde — Espace Délégué Médical">
+  <meta property="og:url" content="https://pharma-garde.vercel.app/delegue.html">
   <meta property="og:description" content="Pilotez vos tournées officines, promotions laboratoires et visites médicales au Cameroun.">
   <meta property="og:image" content="https://pharma-garde.vercel.app/icon-512.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:image" content="https://pharma-garde.vercel.app/icon-512.png">
 
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha384-sHL9NAb7lN7rfvG5lfHpm643Xkcjzp4jFvuavGOndn6pjVqS6ny56CAt3nsEVT4H" crossorigin="anonymous">
-  <link rel="stylesheet" href="css/design-system.css?v=27.0">
-  <link rel="stylesheet" href="css/pro.css?v=27.0">
-  <link rel="stylesheet" href="css/pharma-auth.css?v=27.0">
-  <link rel="stylesheet" href="css/delegue-theme.css?v=27.0">
-  <link rel="stylesheet" href="css/pg-connect.css?v=27.0">
-  <link rel="stylesheet" href="css/pg-share.css?v=27.0">
-  <link rel="stylesheet" href="css/wellness-v12.css?v=27.0">
-  <link rel="stylesheet" href="css/pro-polish-v15.css?v=27.0">
+  <link rel="stylesheet" href="css/design-system.css?v=28.0">
+  <link rel="stylesheet" href="css/pro.css?v=28.0">
+  <link rel="stylesheet" href="css/pharma-auth.css?v=28.0">
+  <link rel="stylesheet" href="css/delegue-theme.css?v=28.0">
+  <link rel="stylesheet" href="css/pg-connect.css?v=28.0">
+  <link rel="stylesheet" href="css/pg-share.css?v=28.0">
+  <link rel="stylesheet" href="css/wellness-v12.css?v=28.0">
+  <link rel="stylesheet" href="css/pro-polish-v15.css?v=28.0">
 </head>
 <body>
   <div class="app-container">
@@ -323,6 +328,9 @@
       <div id="bottom-sheet" class="delegate-sidebar">
         <div id="sheet-handle" class="bottom-sheet__handle delegate-sidebar__handle" role="presentation" aria-hidden="true"></div>
         <div class="delegate-sidebar__content">
+
+          <!-- Bannière Vérification Compte Délégué -->
+          <div id="delegate-verification-banner" style="display:none; margin-bottom:10px; padding:10px 14px; border-radius:12px; background:rgba(245,158,11,0.12); border:1px solid rgba(251,191,36,0.45); color:#fde68a; font-size:12.5px; line-height:1.45;"></div>
 
           <!-- Bannière Rappel Échéance Abonnement J-7 / J-3 / J-1 -->
           <div id="delegate-reminder-banner"></div>
@@ -856,18 +864,18 @@
   <!-- Scripts (Versions CDN figées avec SRI SHA-384 + Lazy-Loading Chart.js / html2pdf / reports / admin-portal) -->
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha384-cxOPjt7s7Iz04uaHJceBmS+qpjv2JkIHNVcuOrM+YHwZOmJGBXI00mdUXEq65HTH" crossorigin="anonymous"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js" integrity="sha384-GFr3yTh5lJznCbZfpTtXnwboFsxqtTQoeTZCRHhE0579KrRmlCzen5AA8ohaB5ug" crossorigin="anonymous"></script>
-  <script src="js/core/supabaseClient.js?v=27.0"></script>
-  <script src="js/core/core.js?v=27.0"></script>
-  <script src="js/core/i18n.js?v=27.0"></script>
-  <script src="js/core/geolocation.js?v=27.0"></script>
-  <script src="js/client/location-intel.js?v=27.0"></script>
-  <script src="js/shared/network.js?v=27.0"></script>
-  <script src="js/shared/subscription.js?v=27.0"></script>
-  <script src="js/shared/pro-geolocation.js?v=27.0"></script>
-  <script src="js/shared/pg-connect.js?v=27.0"></script>
-  <script src="js/shared/pg-share.js?v=27.0"></script>
-  <script src="js/shared/push-notifications.js?v=27.0"></script>
-  <script src="js/delegue/delegate-pro.js?v=27.0"></script>
-  <script src="js/delegue/delegue.js?v=27.0"></script>
+  <script src="js/core/supabaseClient.js?v=28.0"></script>
+  <script src="js/core/core.js?v=28.0"></script>
+  <script src="js/core/i18n.js?v=28.0"></script>
+  <script src="js/core/geolocation.js?v=28.0"></script>
+  <script src="js/client/location-intel.js?v=28.0"></script>
+  <script src="js/shared/network.js?v=28.0"></script>
+  <script src="js/shared/subscription.js?v=28.0"></script>
+  <script src="js/shared/pro-geolocation.js?v=28.0"></script>
+  <script src="js/shared/pg-connect.js?v=28.0"></script>
+  <script src="js/shared/pg-share.js?v=28.0"></script>
+  <script src="js/shared/push-notifications.js?v=28.0"></script>
+  <script src="js/delegue/delegate-pro.js?v=28.0"></script>
+  <script src="js/delegue/delegue.js?v=28.0"></script>
 </body>
 </html>

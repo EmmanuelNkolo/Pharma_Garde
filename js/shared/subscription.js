@@ -80,10 +80,22 @@
   }
 
   /**
-   * Récupère ou initialise l'état d'abonnement (avec essai gratuit de 14 jours à la création)
+   * Récupère ou initialise l'état d'abonnement (essai 14j strictement ancré sur trial_ends_at ou created_at)
    */
   function getLocalSubscription(user, role) {
-    const uid = (user && user.id) ? user.id : 'demo_user';
+    const uid = (user && user.id) ? String(user.id).trim() : '';
+    if (!uid) {
+      return {
+        subscriberId: '',
+        role: role || 'delegate',
+        status: 'expired',
+        planId: 'none',
+        planLabel: 'Compte non authentifié',
+        startsAt: 0,
+        expiresAt: 0,
+        reference: ''
+      };
+    }
     const key = getStorageKey(uid, role);
     try {
       const saved = localStorage.getItem(key);
@@ -93,9 +105,9 @@
       }
     } catch (e) {}
 
-    // Initialiser depuis les champs Supabase de l'utilisateur ou créer une période d'essai 14 jours
+    // Initialiser depuis les champs Supabase de l'utilisateur (ne jamais réinitialiser 14j sur un nouvel appareil)
     const now = Date.now();
-    let expMs = now + TRIAL_DAYS * 24 * 60 * 60 * 1000;
+    let expMs = 0;
     let status = 'trial';
     let planId = 'trial';
 
@@ -105,6 +117,12 @@
     } else if (user && user.trial_ends_at) {
       const parsedTrial = new Date(user.trial_ends_at).getTime();
       if (!isNaN(parsedTrial)) expMs = parsedTrial;
+    } else if (user && user.created_at) {
+      const parsedCreated = new Date(user.created_at).getTime();
+      if (!isNaN(parsedCreated)) expMs = parsedCreated + TRIAL_DAYS * 24 * 60 * 60 * 1000;
+    }
+    if (!expMs) {
+      expMs = now + TRIAL_DAYS * 24 * 60 * 60 * 1000;
     }
 
     if (user && user.subscription_status) {
@@ -120,7 +138,7 @@
       status,
       planId,
       planLabel: planId === 'trial' ? `Essai Pro Gratuit (${TRIAL_DAYS}j)` : planId,
-      startsAt: now,
+      startsAt: (user && user.created_at) ? (new Date(user.created_at).getTime() || now) : now,
       expiresAt: expMs,
       reference: 'TRIAL_' + uid.slice(0, 8)
     };
@@ -130,6 +148,7 @@
   }
 
   function saveLocalSubscription(userId, role, subData) {
+    if (!userId) return;
     try {
       localStorage.setItem(getStorageKey(userId, role), JSON.stringify(subData));
     } catch (e) {}
@@ -137,30 +156,15 @@
 
   function normalizeUserAndRole(arg1, arg2) {
     if (typeof arg1 === 'string' && (!arg2 || typeof arg2 === 'object')) {
-      return { role: arg1, user: arg2 || { id: 'demo_user' } };
+      return { role: arg1, user: arg2 || null };
     }
-    return { user: arg1 || { id: 'demo_user' }, role: typeof arg2 === 'string' ? arg2 : 'delegate' };
+    return { user: arg1 || null, role: typeof arg2 === 'string' ? arg2 : 'delegate' };
   }
 
   /**
-   * Calcule l'état détaillé de l'abonnement
+   * Calcule l'état détaillé de l'abonnement (v28.0 : zéro bypass client-side PGAdmin)
    */
   function getStatusInfo(userOrRole, roleOrUser) {
-    if (window.PGAdmin && typeof window.PGAdmin.isAdmin === 'function' && window.PGAdmin.isAdmin()) {
-      return {
-        isActive: true,
-        isTrial: false,
-        status: 'active',
-        planId: 'admin',
-        planLabel: '👑 Admin Plateforme',
-        daysLeft: 999,
-        expiresAt: new Date(Date.now() + 999 * 24 * 3600 * 1000).toISOString(),
-        expiresFormatted: 'Illimité',
-        reminderLevel: null,
-        reference: 'SUPER_ADMIN',
-        amount: 0
-      };
-    }
     const { user, role } = normalizeUserAndRole(userOrRole, roleOrUser);
     const sub = getLocalSubscription(user, role);
     const now = Date.now();
@@ -611,10 +615,14 @@
           return;
         }
 
+        if (!user || !user.id) {
+          throw new Error('Compte professionnel non authentifié. Veuillez vous reconnecter avant de payer.');
+        }
+
         const { data, error } = await window.supabase.functions.invoke('subscription-payment', {
           body: {
             action: 'collect',
-            subscriber_id: (user && user.id) ? user.id : 'pro_user',
+            subscriber_id: user.id,
             subscriber_role: effectiveRole,
             subscriber_name: (user && (user.name || user.full_name || user.company_name || user.last_name)) || 'Professionnel',
             subscriber_email: (user && user.email) || 'pro@pharmagarde.cm',
@@ -699,17 +707,20 @@
     const rolePlans = (PLANS_BY_ROLE[role] && PLANS_BY_ROLE[role].plans) || [];
     const matchedPlan = rolePlans.find(p => p.id === info.planId) || rolePlans[0];
     const resolvedAmount = Number(info.amount) > 0 ? Number(info.amount) : (matchedPlan ? Number(matchedPlan.amount) : 0);
+    const statusLabel = info.isTrial
+      ? 'PÉRIODE D\'ESSAI'
+      : (info.isActive ? 'ACTIF (SYNCHRONISÉ)' : 'EXPIRÉ');
     window.PGReports.exportPDF({
-      filename: `Recu_Abonnement_PharmaGarde_${info.reference || Date.now()}.pdf`,
-      title: 'REÇU D\'ABONNEMENT PROFESSIONNEL',
+      filename: `Justificatif_Abonnement_PharmaGarde_${info.reference || Date.now()}.pdf`,
+      title: 'JUSTIFICATIF RÉCAPITULATIF D\'ABONNEMENT',
       subtitle: 'Licence & Accès Plateforme Santé Pharma-Garde Cameroun',
       entityName,
       entityCode: info.reference || 'SUB-PRO',
       periodLabel: `Valide jusqu'au ${info.expiresFormatted}`,
       kpis: [
         { label: 'Formule souscrite', value: info.planLabel },
-        { label: 'Montant réglé', value: resolvedAmount > 0 ? `${resolvedAmount.toLocaleString('fr-FR')} FCFA` : 'Essai gratuit' },
-        { label: 'Statut', value: 'ACTIF & PAYÉ' },
+        { label: 'Montant déclaré', value: (!info.isTrial && resolvedAmount > 0) ? `${resolvedAmount.toLocaleString('fr-FR')} FCFA` : 'Essai gratuit' },
+        { label: 'Statut', value: statusLabel },
         { label: 'Jours restants', value: `${info.daysLeft} jours` }
       ],
       tables: [

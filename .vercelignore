@@ -1,4 +1,4 @@
-# Fichiers et dossiers exclus du déploiement statique Vercel (v16.0)
+# Fichiers et dossiers exclus du déploiement statique Vercel (v28.0)
 archive/
 supabase/
 .git/
@@ -6,6 +6,5 @@ supabase/
 .env
 .env.*
 *.md
-connecteur/
 tests/
 .github/

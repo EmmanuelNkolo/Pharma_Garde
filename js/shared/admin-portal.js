@@ -17,16 +17,13 @@
   'use strict';
 
   const SESSION_KEY = 'pharmagarde_super_admin_session';
-  const HASH_KEY = 'pharmagarde_super_admin_hash_v10';
-  const ADMINS_KEY = 'pharmagarde_super_admins_registry_v11';
   const VERIFY_KEY = 'pharmagarde_oncp_verifications_v11';
   const AUDIT_KEY = 'pharmagarde_super_admin_audit';
   const LOCK_KEY = 'pharmagarde_super_admin_lock';
   const SESSION_TTL_MS = 4 * 60 * 60 * 1000; // 4 heures
-  const SALT = 'PG_CM_SUPERADMIN_V10::';
 
-  // v16.0 : Zéro code maître ou empreinte par défaut dans le bundle client.
-  // L'authentification Super-Admin est vérifiée côté serveur par l'Edge Function `admin-auth` + Supabase `platform_admins`.
+  // v28.0 : Authentification Super-Admin 100 % serveur (Edge Function `admin-auth` PBKDF2/HMAC ou Supabase Auth `super_admin`).
+  // Zéro repli localStorage / empreinte locale exploitable hors-ligne.
 
   const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
@@ -40,45 +37,6 @@
     if (p.includes('delegue')) return 'delegate';
     if (p.includes('grossiste')) return 'wholesaler';
     return 'client';
-  }
-
-  async function sha256Hex(text) {
-    const data = new TextEncoder().encode(SALT + String(text || '').trim());
-    if (window.crypto && window.crypto.subtle) {
-      const buf = await window.crypto.subtle.digest('SHA-256', data);
-      return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, '0')).join('');
-    }
-    let h = 2166136261;
-    for (let i = 0; i < data.length; i++) { h ^= data[i]; h = Math.imul(h, 16777619); }
-    return ('00000000' + (h >>> 0).toString(16)).slice(-8);
-  }
-
-  function getExpectedMasterHash() {
-    try { return localStorage.getItem(HASH_KEY) || ''; } catch (e) { return ''; }
-  }
-
-  // ── Registre Multi-Super-Administrateurs ───────────────────────
-  function getAdminsRegistry() {
-    try {
-      const saved = JSON.parse(localStorage.getItem(ADMINS_KEY) || 'null');
-      if (Array.isArray(saved) && saved.length > 0) return saved;
-    } catch (e) { }
-    const rootAdmin = [{
-      id: 'adm_founder',
-      full_name: 'Administrateur Principal (Fondateur)',
-      email: 'admin@pharmagarde.cm',
-      role: 'super_admin',
-      is_founder: true,
-      is_active: true,
-      access_code_hash: getExpectedMasterHash(),
-      created_at: '2026-01-01T00:00:00.000Z'
-    }];
-    saveAdminsRegistry(rootAdmin);
-    return rootAdmin;
-  }
-
-  function saveAdminsRegistry(list) {
-    try { localStorage.setItem(ADMINS_KEY, JSON.stringify(list)); } catch (e) { }
   }
 
   // ── Registre Certifications ONCP / DPML ────────────────────────
@@ -221,26 +179,10 @@
       } catch (e) { }
     }
 
-    // 3. Repli hors-ligne uniquement si une empreinte personnalisée a déjà été configurée par l'admin sur ce poste
-    if (!matchedAdmin) {
-      const computed = await sha256Hex(code);
-      const localHash = getExpectedMasterHash();
-      const registry = getAdminsRegistry();
-      if (localHash && computed === localHash) {
-        matchedAdmin = registry.find((a) => a.is_founder) || registry[0];
-      } else {
-        matchedAdmin = registry.find((a) =>
-          a.is_active !== false &&
-          a.access_code_hash &&
-          a.access_code_hash === computed &&
-          (!cleanEmail || (a.email || '').toLowerCase() === cleanEmail)
-        );
-      }
-    }
-
+    // v28.0 : Zéro repli localStorage hors-ligne — la vérification est strictement serveur (`admin-auth` / Supabase Auth).
     if (!matchedAdmin) {
       recordAuthFailure();
-      throw new Error(serverErrMsg || 'Code ou identifiant Administrateur invalide.');
+      throw new Error(serverErrMsg || 'Code ou identifiant Administrateur invalide (vérification serveur requise).');
     }
 
     clearAuthFailures();

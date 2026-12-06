@@ -75,21 +75,21 @@
     : loadScriptOnce(
         'https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js',
         'sha384-NrKB+u6Ts6AtkIhwPixiKTzgSKNblyhlk0Sohlgar9UHUBzai/sgnNNWWd291xqt'
-      ).then(() => loadScriptOnce('js/shared/charts.js?v=26.0')));
+      ).then(() => loadScriptOnce('js/shared/charts.js?v=28.0')));
 
   window.PGLoadReports = () => (window.PGReports
     ? Promise.resolve(true)
-    : loadScriptOnce('js/shared/reports.js?v=26.0'));
+    : loadScriptOnce('js/shared/reports.js?v=28.0'));
 
   function loadAdminPortalOnDemand() {
     if (window.PGAdmin) return Promise.resolve(true);
     if (!document.querySelector('link[href*="admin-portal.css"]')) {
       const l = document.createElement('link');
       l.rel = 'stylesheet';
-      l.href = 'css/admin-portal.css?v=26.0';
+      l.href = 'css/admin-portal.css?v=28.0';
       document.head.appendChild(l);
     }
-    return loadScriptOnce('js/shared/admin-portal.js?v=26.0');
+    return loadScriptOnce('js/shared/admin-portal.js?v=28.0');
   }
 
   try {
@@ -1163,8 +1163,6 @@
     }
   }
 
-  let delegateChatChannel = null;
-
   function unsubscribeRealtime() {
     if (delegateRealtimeChannel) {
       try {
@@ -1174,12 +1172,8 @@
       } catch (e) {}
       delegateRealtimeChannel = null;
     }
-    if (delegateChatChannel) {
-      try {
-        if (typeof delegateChatChannel === 'function') delegateChatChannel();
-        else if (typeof supabase !== 'undefined' && typeof supabase.removeChannel === 'function') supabase.removeChannel(delegateChatChannel);
-      } catch (e) {}
-      delegateChatChannel = null;
+    if (window.PGConnect && PGConnect.chat && typeof PGConnect.chat.stopListening === 'function') {
+      try { PGConnect.chat.stopListening(); } catch (e) {}
     }
     if (window.PGSubscription && typeof window.PGSubscription.unsubscribeReminders === 'function') {
       window.PGSubscription.unsubscribeReminders();
@@ -1315,6 +1309,26 @@
       const labsDiv = $('settings-labs');
       if (labsDiv) labsDiv.textContent = sessionLabs.join(', ') || 'Aucun';
       updateDelegateProfileUI();
+
+      // Bannière de statut de vérification du compte Délégué
+      const verBanner = $('delegate-verification-banner');
+      if (verBanner) {
+        const isVer = Boolean(currentDelegate.is_verified || currentDelegate.verification_status === 'verified');
+        const isRej = String(currentDelegate.verification_status || '').toLowerCase() === 'rejected';
+        if (isVer) {
+          verBanner.style.display = 'none';
+          verBanner.textContent = '';
+        } else {
+          verBanner.style.display = 'block';
+          verBanner.innerHTML = isRej
+            ? '❌ <strong>Compte délégué refusé :</strong> votre carte professionnelle n\'a pas été validée. Contactez l\'assistance.'
+            : '⏳ <strong>Vérification carte pro en cours :</strong> votre profil délégué apparaîtra avec le badge ✔️ Vérifié dès validation par l\'équipe Pharma-Garde.';
+        }
+      }
+    }
+
+    if (window.PGConnect && typeof PGConnect.mountSupport === 'function') {
+      PGConnect.mountSupport('delegate-support-container', 'Espace Délégué Médical');
     }
 
     // Abonnement Pro : badge Header & rappels J-7 / J-3 / J-1 (dont Broadcast serveur)
@@ -1337,7 +1351,7 @@
     // Default to Douala coordinates if not yet set
     if (!userLat || !userLng) {
       userLat = 4.0511;
-      userLng = 9.7679;
+      userLng = 9.7085;
     }
 
     if (!delegateMap) {
@@ -3396,7 +3410,7 @@
 
     // Messagerie directe temps réel Pharmacie -> Délégué (PGConnect)
     if (window.PGConnect && PGConnect.chat && typeof PGConnect.chat.listen === 'function') {
-      delegateChatChannel = PGConnect.chat.listen('delegate', currentDelegate.id, (payload) => {
+      PGConnect.chat.listen('delegate', currentDelegate.id, (payload) => {
         if (typeof PGConnect.handleIncoming === 'function') PGConnect.handleIncoming(payload);
         if (payload && payload.eventType === 'INSERT' && payload.new && payload.new.sender_role !== 'delegate') {
           showToast('💬 Nouveau message d\'une officine partenaire !', 'info');

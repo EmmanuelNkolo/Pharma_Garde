@@ -61,7 +61,7 @@
 
   async function ensureDmpLoaded() {
     if (window.PGPatientDMP) return window.PGPatientDMP;
-    await loadScriptOnce('js/shared/patient-dmp.js?v=27.0');
+    await loadScriptOnce('js/shared/patient-dmp.js?v=28.0');
     return window.PGPatientDMP || null;
   }
 
@@ -70,10 +70,10 @@
     if (!document.querySelector('link[href*="admin-portal.css"]')) {
       const l = document.createElement('link');
       l.rel = 'stylesheet';
-      l.href = 'css/admin-portal.css?v=27.0';
+      l.href = 'css/admin-portal.css?v=28.0';
       document.head.appendChild(l);
     }
-    return loadScriptOnce('js/shared/admin-portal.js?v=27.0');
+    return loadScriptOnce('js/shared/admin-portal.js?v=28.0');
   }
 
   try {
@@ -122,7 +122,8 @@
   }
 
   function showAuthView(view) {
-    const targetView = view === 'register' ? 'register' : 'login';
+    const allowed = ['login', 'register', 'reset', 'new-password'];
+    const targetView = allowed.includes(view) ? view : 'login';
     const loginScreen = document.getElementById('fac-login-screen');
     const dash = document.getElementById('fac-dashboard');
     if (loginScreen) {
@@ -133,7 +134,7 @@
       dash.classList.add('hidden');
       dash.style.display = 'none';
     }
-    ['login', 'register'].forEach((k) => {
+    allowed.forEach((k) => {
       const el = document.getElementById('fac-' + k + '-form');
       if (el) {
         el.classList.toggle('hidden', k !== targetView);
@@ -151,6 +152,18 @@
   async function init() {
     bindAuthEvents();
     bindDelegatedEvents();
+
+    if (window.supabase && window.supabase.auth && typeof window.supabase.auth.onAuthStateChange === 'function') {
+      window.supabase.auth.onAuthStateChange((event) => {
+        if (event === 'PASSWORD_RECOVERY') {
+          showAuthView('new-password');
+        }
+      });
+    }
+    if (/[?&]reset=true/.test(window.location.search) || /type=recovery/.test(window.location.hash)) {
+      showAuthView('new-password');
+      return;
+    }
 
     // C4 : Vérifier la session JWT Supabase réelle au démarrage
     if (window.FacilityStore && typeof FacilityStore.verifyAuthSession === 'function') {
@@ -192,6 +205,54 @@
     document.getElementById('btn-fac-login')?.addEventListener('click', doLogin);
     document.getElementById('fac-login-password')?.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') { e.preventDefault(); doLogin(); }
+    });
+
+    document.getElementById('btn-fac-reset')?.addEventListener('click', async () => {
+      const email = (document.getElementById('fac-reset-email')?.value || '').trim().toLowerCase();
+      if (!email || !email.includes('@')) {
+        toast('⚠️ Veuillez saisir une adresse email valide.', 'error');
+        return;
+      }
+      if (!window.supabase || !window.supabase.auth) {
+        toast('❌ Service indisponible. Vérifiez votre connexion.', 'error');
+        return;
+      }
+      const btn = document.getElementById('btn-fac-reset');
+      if (btn) btn.disabled = true;
+      try {
+        const { error } = await window.supabase.auth.resetPasswordForEmail(email, {
+          redirectTo: window.location.origin + '/etablissement.html?reset=true'
+        });
+        if (error) throw error;
+        toast('📧 Lien de réinitialisation envoyé à ' + email + '. Vérifiez votre boîte de réception.', 'success');
+        showAuthView('login');
+      } catch (err) {
+        toast('❌ ' + (err && err.message ? err.message : 'Impossible d\'envoyer le lien.'), 'error');
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    });
+
+    document.getElementById('btn-fac-save-new-pwd')?.addEventListener('click', async () => {
+      const p1 = document.getElementById('fac-new-pwd-1')?.value || '';
+      const p2 = document.getElementById('fac-new-pwd-2')?.value || '';
+      if (p1.length < 8) { toast('⚠️ Le mot de passe doit contenir au moins 8 caractères.', 'error'); return; }
+      if (p1 !== p2) { toast('⚠️ Les deux mots de passe ne correspondent pas.', 'error'); return; }
+      if (!window.supabase || !window.supabase.auth) { toast('❌ Service indisponible.', 'error'); return; }
+      const btn = document.getElementById('btn-fac-save-new-pwd');
+      if (btn) btn.disabled = true;
+      try {
+        const { error } = await window.supabase.auth.updateUser({ password: p1 });
+        if (error) throw error;
+        toast('✅ Mot de passe mis à jour ! Vous pouvez vous connecter.', 'success');
+        try { window.history.replaceState({}, document.title, window.location.pathname); } catch (e) {}
+        await window.supabase.auth.signOut().catch(() => {});
+        showAuthView('login');
+      } catch (err) {
+        toast('❌ ' + (err && err.message ? err.message : 'Lien expiré ou invalide.'), 'error');
+      } finally {
+        if (btn) btn.disabled = false;
+      }
     });
 
     document.getElementById('btn-fac-gps')?.addEventListener('click', async () => {
@@ -366,9 +427,11 @@
           if (activeTab === 'bookings') renderBookingsPanel();
           if (payload && payload.eventType === 'INSERT' && payload.new) {
             const b = payload.new;
-            const title = `🧪 Nouvelle réservation : ${b.service_name || 'Examen'}`;
-            const body = `${b.patient_name || 'Patient'}${b.home_sampling ? ' (🏠 Prélèvement à domicile)' : ''}`;
-            toast(title + ' — ' + body, 'success');
+            const title = '🧪 Nouvelle réservation patient reçue';
+            const body = b.home_sampling
+              ? 'Demande de prélèvement à domicile — ouvrez Pharma-Garde pour confirmer.'
+              : 'Nouvelle demande de rendez-vous — ouvrez Pharma-Garde pour confirmer.';
+            toast(title, 'success');
             if (window.PGNotify && PGNotify.alert) {
               PGNotify.alert(title, {
                 body,
@@ -391,11 +454,11 @@
           }
           if (payload && payload.eventType === 'INSERT' && payload.new && payload.new.source_system && payload.new.source_system !== 'web_portal') {
             const o = payload.new;
-            const title = `🔬 Résultat SIL/SIH reçu : ${o.order_code || o.exam_name}`;
+            const title = `🔬 Résultat SIL/SIH reçu (${o.order_code || 'SIL'})`;
             toast(title, 'info');
             if (window.PGNotify && PGNotify.alert) {
               PGNotify.alert(title, {
-                body: `${o.patient_name || 'Patient'} — ${o.exam_name || 'Analyse'}`,
+                body: 'Un nouveau compte-rendu SIL/SIH est disponible dans votre portail sécurisé.',
                 tag: 'pg_lab_sil_' + (o.id || Date.now()),
                 url: '/etablissement.html'
               });
