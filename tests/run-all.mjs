@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Pharma-Garde v30.0 — Suite de Tests Automatisés Complète (20 Suites, Zéro Dépendance)
+ * Pharma-Garde v31.0 — Suite de Tests Automatisés Complète (21 Suites, Zéro Dépendance)
  * ────────────────────────────────────────────────────────────────────────────────────
  * Exécutable localement (`node tests/run-all.mjs`) et dans GitHub Actions CI.
  */
@@ -117,7 +117,7 @@ function makeSandbox(extra = {}) {
   return vm.createContext(win);
 }
 
-console.log('🧪 Pharma-Garde v30.0 — Suite de Tests Automatisés (20 Suites)\n');
+console.log('🧪 Pharma-Garde v31.0 — Suite de Tests Automatisés (21 Suites)\n');
 
 // ════════════════════════════════════════════════════════════════
 // SUITE 1 — Syntaxe JS de tous les scripts du dépôt
@@ -607,10 +607,10 @@ console.log('▶ Suite 8 : Rotation PWA, Anti-Coupure UI & Connexions Comptes (6
 // ════════════════════════════════════════════════════════════════
 console.log('▶ Suite 9 : Audit Sécurité v19.0 (RLS SQL, CSPRNG, Edge Functions, CSP & SW)');
 {
-  // 1. Service Worker v30.0 : couverture 100% CSS + JS, allSettled, fallback HTML strict
+  // 1. Service Worker v31.0 : couverture 100% CSS + JS, allSettled, fallback HTML strict
   const swText = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
-  assert(swText.includes('Service Worker v30.0') && !swText.includes('Service Worker v6'), 'sw.js header version matches v30.0 (no stale v6 comment)');
-  assert(swText.includes("const CACHE_NAME = 'pharma-garde-v30.0'"), 'sw.js CACHE_NAME is pharma-garde-v30.0');
+  assert(swText.includes('Service Worker v31.0') && !swText.includes('Service Worker v6'), 'sw.js header version matches v31.0 (no stale v6 comment)');
+  assert(swText.includes("const CACHE_NAME = 'pharma-garde-v31.0'"), 'sw.js CACHE_NAME is pharma-garde-v31.0');
   assert(swText.includes('Promise.allSettled('), 'sw.js uses Promise.allSettled for resilient precaching');
   assert(swText.includes('isNavigation') && swText.includes('status: 503'), 'sw.js restricts /index.html offline fallback to HTML navigations only');
 
@@ -1402,7 +1402,7 @@ console.log('▶ Suite 17 : Audit v27.0 (Interconnexions, Alertes Realtime, Géo
   assert(!delJs17.includes('zoom=10') && delJs17.includes('PGLocation.reverse') && delJs17.includes('CAMEROON_DEPARTMENT_HUBS'), 'delegue.js uses exact quarter reverse geocoding and 58 Cameroon departments');
   assert(wsStatV27.includes('lookupCityHub') && phJs.includes('lookupCityHub'), 'grossiste/stats.js & pharmacien.js resolve all 58 Cameroon department hubs via PGProGeo');
   assert(coreV27.includes('coarseWait') && coreV27.includes('zoom=18'), 'core.js implements 2-stage GPS (fast coarse + GNSS) and zoom=18 quarter reverse');
-  assert(swV27.includes("CACHE_NAME = 'pharma-garde-v30.0'"), 'sw.js CACHE_NAME bumped to pharma-garde-v30.0');
+  assert(swV27.includes("CACHE_NAME = 'pharma-garde-v31.0'"), 'sw.js CACHE_NAME bumped to pharma-garde-v31.0');
 }
 
 // ════════════════════════════════════════════════════════════════
@@ -1543,12 +1543,12 @@ console.log('▶ Suite 19 : Audit v29.0 (Messagerie Unifiée, Tickets Support & 
   assert(msgCtx.PGMessaging && typeof msgCtx.PGMessaging.openInbox === 'function' && typeof msgCtx.PGMessaging.openThread === 'function', 'PGMessaging runtime loads cleanly with openInbox & openThread');
   assert(typeof msgCtx.PGMessaging.openSupportTicketModal === 'function' && typeof msgCtx.PGMessaging.startInboxWatch === 'function' && typeof msgCtx.PGMessaging.cleanup === 'function', 'PGMessaging exposes openSupportTicketModal, startInboxWatch & cleanup');
 
-  // 4. All 6 HTML pages mount pg-messaging.js, inbox button, and zero stale ?v=28.0/?v=29.0
+  // 4. All 6 HTML pages mount pg-messaging.js, inbox button, and zero stale query strings
   for (const htmlFile of ['index.html', 'pharmacien.html', 'medecin.html', 'etablissement.html', 'delegue.html', 'grossiste.html']) {
     const htmlTxt = fs.readFileSync(path.join(ROOT, htmlFile), 'utf8');
-    assert(htmlTxt.includes('js/shared/pg-messaging.js?v=30.0'), `${htmlFile} loads js/shared/pg-messaging.js?v=30.0`);
+    assert(htmlTxt.includes('js/shared/pg-messaging.js?v=31.0'), `${htmlFile} loads js/shared/pg-messaging.js?v=31.0`);
     assert(htmlTxt.includes('data-pgm-open-inbox'), `${htmlFile} mounts unified messaging inbox button`);
-    assert(!htmlTxt.includes('?v=28.0') && !htmlTxt.includes('?v=29.0'), `${htmlFile} has zero stale ?v=28.0/?v=29.0 asset query strings`);
+    assert(!htmlTxt.includes('?v=28.0') && !htmlTxt.includes('?v=29.0') && !htmlTxt.includes('?v=30.0'), `${htmlFile} has zero stale ?v=28.0/?v=29.0/?v=30.0 asset query strings`);
   }
 
   // 5. Chain 1 (ORD-* Ordonnance Sécurisée + Anti-Double-Dispensation + Chat Médecin)
@@ -1676,11 +1676,97 @@ console.log('▶ Suite 20 : Audit v30.0 (ERP Pharmacie POS/FEFO/Z/Ordonnancier/R
   const facApp20 = stripC(fs.readFileSync(path.join(ROOT, 'js/etablissement/app.js'), 'utf8'));
   const sw20 = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
 
-  assert(phHtml20.includes('id="tab-space-erp"') && phHtml20.includes('id="space-erp"') && phHtml20.includes('js/pharmacie/pharmacy-erp.js?v=30.0'), 'pharmacien.html mounts ERP space & loads pharmacy-erp.js?v=30.0');
+  assert(phHtml20.includes('id="tab-space-erp"') && phHtml20.includes('id="space-erp"') && phHtml20.includes('js/pharmacie/pharmacy-erp.js?v=31.0'), 'pharmacien.html mounts ERP space & loads pharmacy-erp.js?v=31.0');
   assert(phSp20.includes("spaceName === 'erp'") && phJs20.includes('PGPharmacyERP.cleanup'), 'Pharmacy space controller mounts ERP & logout cleans up ERP state');
-  assert(facHtml20.includes('id="ftab-sil"') && facHtml20.includes('id="ftab-billing"') && facHtml20.includes('js/etablissement/lab-sil-pro.js?v=30.0'), 'etablissement.html mounts SIL & Billing tabs and loads lab-sil-pro.js?v=30.0');
+  assert(facHtml20.includes('id="ftab-sil"') && facHtml20.includes('id="ftab-billing"') && facHtml20.includes('js/etablissement/lab-sil-pro.js?v=31.0'), 'etablissement.html mounts SIL & Billing tabs and loads lab-sil-pro.js?v=31.0');
   assert(facApp20.includes('PGLabSIL.mountSilTab') && facApp20.includes('PGLabSIL.mountBillingTab') && facApp20.includes('PGLabSIL.cleanup'), 'Facility controller wires SIL/Billing tabs & logout cleanup');
   assert(sw20.includes("'/js/pharmacie/pharmacy-erp.js'") && sw20.includes("'/js/etablissement/lab-sil-pro.js'"), 'sw.js precaches pharmacy-erp.js and lab-sil-pro.js');
+}
+
+// ════════════════════════════════════════════════════════════════
+// SUITE 21 — v31.0 : Mini-SIH Hôpital/Clinique & Cabinet Médecin DPI + WebRTC
+//            (ADT/Urgences P1→P4, Lits temps réel, DPI/CRH→DMP, PUI, Séjour/Quitus,
+//             SOAP/IMC, Certificats PDF signés, Créneaux Anti-Conflit, WebRTC)
+// ════════════════════════════════════════════════════════════════
+console.log('▶ Suite 21 : Audit v31.0 (Mini-SIH Hôpital ADT/Lits/DPI/PUI/Quitus & Cabinet Médecin DPI/SOAP/Certificats/Créneaux/WebRTC)');
+{
+  const stripC = (s) => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*/g, '');
+
+  // 1. SQL v31.0 : 7 tables + RLS + Realtime + 9 RPCs + verrou anti-conflit
+  const sqlV31Path = path.join(ROOT, 'supabase/sql/supabase_schema_v31_hospital_sih_doctor_dpi.sql');
+  assert(fs.existsSync(sqlV31Path), 'SQL v31.0 Hospital Mini-SIH & Doctor DPI migration exists');
+  const sqlV31 = fs.readFileSync(sqlV31Path, 'utf8');
+  for (const tbl of ['hospital_beds', 'hospital_admissions', 'hospital_vitals_and_care', 'hospital_pui_stock', 'hospital_stay_invoices', 'doctor_dpi_records', 'doctor_certificates']) {
+    assert(sqlV31.includes(`CREATE TABLE IF NOT EXISTS public.${tbl}`), `SQL v31.0 creates table public.${tbl}`);
+    assert(sqlV31.includes(`ALTER TABLE public.${tbl} ENABLE ROW LEVEL SECURITY`), `SQL v31.0 enables RLS on public.${tbl}`);
+  }
+  for (const rpc of [
+    'hospital_admit_patient', 'hospital_update_bed_status', 'hospital_dispense_pui',
+    'hospital_record_stay_payment', 'hospital_discharge_patient',
+    'doctor_save_dpi_visit', 'doctor_issue_certificate', 'doctor_book_slot_safe', 'doctor_get_booked_slots'
+  ]) {
+    assert(sqlV31.includes(`FUNCTION public.${rpc}`), `SQL v31.0 defines RPC public.${rpc}`);
+  }
+  assert(sqlV31.includes('pg_advisory_xact_lock'), 'SQL v31.0 protects doctor appointment slots with pg_advisory_xact_lock');
+
+  // 2. Mini-SIH Hôpital (hospital-sih.js) : zéro onclick, alertes constantes, occupation lits, CRH/Facture
+  const sihRaw = fs.readFileSync(path.join(ROOT, 'js/etablissement/hospital-sih.js'), 'utf8');
+  const sihCode = stripC(sihRaw);
+  assert(!/\sonclick\s*=\s*["']/i.test(sihCode) && !/\sonchange\s*=\s*["']/i.test(sihCode), 'js/etablissement/hospital-sih.js has ZERO inline onclick/onchange handlers');
+  assert(sihCode.includes('hospital_admit_patient') && sihCode.includes('hospital_dispense_pui') && sihCode.includes('hospital_record_stay_payment') && sihCode.includes('hospital_discharge_patient'), 'hospital-sih.js wires all Hospital Mini-SIH RPCs');
+
+  const sihCtx = makeSandbox();
+  vm.runInContext(sihRaw, sihCtx);
+  assert(sihCtx.PGHospitalSIH && typeof sihCtx.PGHospitalSIH.evaluateVitalAlerts === 'function', 'PGHospitalSIH loads cleanly in VM runtime');
+  const vCrit = sihCtx.PGHospitalSIH.evaluateVitalAlerts({ spo2: 88, temperature: 39.5, bp_systolic: 190, bp_diastolic: 115, heart_rate: 140 });
+  const vOk = sihCtx.PGHospitalSIH.evaluateVitalAlerts({ spo2: 98, temperature: 37.0, bp_systolic: 120, bp_diastolic: 80, heart_rate: 72 });
+  assert(vCrit.length >= 4 && vOk.length === 0, 'PGHospitalSIH.evaluateVitalAlerts detects critical vitals accurately');
+  const bStat = sihCtx.PGHospitalSIH.computeBedStats([{ status: 'occupied' }, { status: 'occupied' }, { status: 'available' }, { status: 'cleaning' }]);
+  assert(bStat.total === 4 && bStat.occupied === 2 && bStat.available === 1 && bStat.cleaning === 1 && bStat.occupancyRate === 50, 'PGHospitalSIH.computeBedStats calculates real-time occupancy rate accurately');
+  const crhHtml = sihCtx.PGHospitalSIH.buildCrhHtml({ admission_code: 'ADM-2026-001', patient_name: 'Patient H', ward_name: 'Médecine', triage_level: 'P2', chief_complaint: 'Fièvre', discharge_diagnosis: 'Paludisme grave', discharge_summary: 'Guérison' }, [], { name: 'Hôpital Central' });
+  assert(crhHtml.includes('ADM-2026-001') && crhHtml.includes('Paludisme grave') && !/\sonclick\s*=/i.test(crhHtml), 'PGHospitalSIH.buildCrhHtml generates clean printable CRH with zero inline onclick');
+
+  // 3. Cabinet Médecin DPI (doctor-dpi.js) : zéro onclick, IMC, détection conflit créneau, Certificat PDF
+  const dpiRaw = fs.readFileSync(path.join(ROOT, 'js/medecin/doctor-dpi.js'), 'utf8');
+  const dpiCode = stripC(dpiRaw);
+  assert(!/\sonclick\s*=\s*["']/i.test(dpiCode) && !/\sonchange\s*=\s*["']/i.test(dpiCode), 'js/medecin/doctor-dpi.js has ZERO inline onclick/onchange handlers');
+  assert(dpiCode.includes('doctor_save_dpi_visit') && dpiCode.includes('doctor_issue_certificate') && dpiCode.includes('doctor_book_slot_safe') && dpiCode.includes('doctor_get_booked_slots'), 'doctor-dpi.js wires all Doctor DPI & anti-conflict slot RPCs');
+
+  const dpiCtx = makeSandbox();
+  vm.runInContext(dpiRaw, dpiCtx);
+  assert(dpiCtx.PGDoctorDPI && typeof dpiCtx.PGDoctorDPI.computeBmi === 'function', 'PGDoctorDPI loads cleanly in VM runtime');
+  const bmiNorm = dpiCtx.PGDoctorDPI.computeBmi(75, 175);
+  const bmiOb = dpiCtx.PGDoctorDPI.computeBmi(100, 170);
+  assert(bmiNorm && bmiNorm.bmi === 24.5 && bmiNorm.category === 'Corpulence normale' && bmiOb && bmiOb.category === 'Obésité', 'PGDoctorDPI.computeBmi computes BMI & clinical category accurately');
+  const bookedSample = [{ scheduled_at: '2026-12-10T09:00:00+01:00', duration_minutes: 30 }];
+  assert(dpiCtx.PGDoctorDPI.isSlotOccupied('09:00', '2026-12-10', bookedSample) === true && dpiCtx.PGDoctorDPI.isSlotOccupied('09:30', '2026-12-10', bookedSample) === false, 'PGDoctorDPI.isSlotOccupied detects overlapping 30-min slots accurately');
+  const certHtml = dpiCtx.PGDoctorDPI.buildCertificateHtml({ cert_code: 'CERT-2026-77', cert_type: 'sick_leave', doctor_name: 'Dr Test', doctor_onmc: 'ONMC-99', patient_name: 'Patient M', days_count: 3, start_date: '2026-12-10', findings: 'Repos médical', verification_code: 'ONMC-ABC123' }, { city: 'Douala' });
+  assert(certHtml.includes('CERT-2026-77') && certHtml.includes('ONMC-ABC123') && !/\sonclick\s*=/i.test(certHtml), 'PGDoctorDPI.buildCertificateHtml renders signed medical certificate with zero inline onclick');
+
+  // 4. WebRTC Audio/Video (pg-webrtc.js) : zéro onclick, runtime VM clean
+  const rtcRaw = fs.readFileSync(path.join(ROOT, 'js/shared/pg-webrtc.js'), 'utf8');
+  const rtcCode = stripC(rtcRaw);
+  assert(!/\sonclick\s*=\s*["']/i.test(rtcCode), 'js/shared/pg-webrtc.js has ZERO inline onclick handlers');
+  const rtcCtx = makeSandbox();
+  vm.runInContext(rtcRaw, rtcCtx);
+  assert(rtcCtx.PGTeleconsultRTC && typeof rtcCtx.PGTeleconsultRTC.openRoom === 'function' && typeof rtcCtx.PGTeleconsultRTC.hangup === 'function' && rtcCtx.PGTeleconsultRTC.buildRoomChannelName('c-123') === 'pg_rtc_c-123', 'PGTeleconsultRTC runtime loads cleanly and scopes WebRTC channels');
+
+  // 5. Intégration HTML, Contrôleurs, Store & Service Worker v31.0
+  const facHtml21 = fs.readFileSync(path.join(ROOT, 'etablissement.html'), 'utf8');
+  const facApp21 = stripC(fs.readFileSync(path.join(ROOT, 'js/etablissement/app.js'), 'utf8'));
+  const medHtml21 = fs.readFileSync(path.join(ROOT, 'medecin.html'), 'utf8');
+  const medApp21 = stripC(fs.readFileSync(path.join(ROOT, 'js/medecin/app.js'), 'utf8'));
+  const medStore21 = stripC(fs.readFileSync(path.join(ROOT, 'js/medecin/store.js'), 'utf8'));
+  const idxHtml21 = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+  const patCare21 = stripC(fs.readFileSync(path.join(ROOT, 'js/client/patient-care.js'), 'utf8'));
+  const sw21 = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
+
+  assert(facHtml21.includes('id="ftab-sih"') && facHtml21.includes('id="fpanel-sih"') && facHtml21.includes('js/etablissement/hospital-sih.js?v=31.0'), 'etablissement.html mounts Mini-SIH tab & loads hospital-sih.js?v=31.0');
+  assert(facApp21.includes('PGHospitalSIH.mountSihTab') && facApp21.includes('PGHospitalSIH.cleanup'), 'etablissement/app.js wires Mini-SIH tab & logout cleanup');
+  assert(medHtml21.includes('id="dtab-dpi"') && medHtml21.includes('id="dpanel-dpi"') && medHtml21.includes('js/medecin/doctor-dpi.js?v=31.0') && medHtml21.includes('js/shared/pg-webrtc.js?v=31.0'), 'medecin.html mounts DPI tab & loads doctor-dpi.js + pg-webrtc.js');
+  assert(medApp21.includes('PGDoctorDPI.mountDpiTab') && medApp21.includes('PGDoctorDPI.cleanup') && medApp21.includes('PGTeleconsultRTC.openRoom') && medApp21.includes('PGTeleconsultRTC.hangup'), 'medecin/app.js wires DPI tab, WebRTC launch & logout cleanup');
+  assert(idxHtml21.includes('js/shared/pg-webrtc.js?v=31.0') && patCare21.includes('PGTeleconsultRTC.openRoom') && medStore21.includes('doctor_book_slot_safe'), 'Patient side wires WebRTC teleconsultation & anti-conflict slot booking');
+  assert(sw21.includes("'/js/shared/pg-webrtc.js'") && sw21.includes("'/js/medecin/doctor-dpi.js'") && sw21.includes("'/js/etablissement/hospital-sih.js'"), 'sw.js precaches pg-webrtc.js, doctor-dpi.js & hospital-sih.js');
 }
 
 console.log('\n════════════════════════════════════════════════════════════════');

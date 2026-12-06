@@ -70,7 +70,7 @@
 
   async function ensureDmpLoaded() {
     if (window.PGPatientDMP) return window.PGPatientDMP;
-    await loadScriptOnce('js/shared/patient-dmp.js?v=30.0');
+    await loadScriptOnce('js/shared/patient-dmp.js?v=31.0');
     return window.PGPatientDMP || null;
   }
 
@@ -79,10 +79,10 @@
     if (!document.querySelector('link[href*="admin-portal.css"]')) {
       const l = document.createElement('link');
       l.rel = 'stylesheet';
-      l.href = 'css/admin-portal.css?v=30.0';
+      l.href = 'css/admin-portal.css?v=31.0';
       document.head.appendChild(l);
     }
-    return loadScriptOnce('js/shared/admin-portal.js?v=30.0');
+    return loadScriptOnce('js/shared/admin-portal.js?v=31.0');
   }
 
   try {
@@ -461,11 +461,17 @@
       if (window.PGMessaging && typeof window.PGMessaging.cleanup === 'function') {
         window.PGMessaging.cleanup();
       }
+      if (window.PGDoctorDPI && typeof window.PGDoctorDPI.cleanup === 'function') {
+        window.PGDoctorDPI.cleanup();
+      }
+      if (window.PGTeleconsultRTC && typeof window.PGTeleconsultRTC.hangup === 'function') {
+        window.PGTeleconsultRTC.hangup(true);
+      }
       currentDoctor = null;
       selectedConsultId = null;
       MedecinStore.clearSession();
       // C6 : Purger immédiatement les panneaux PHI du DOM
-      ['consults', 'prescriptions', 'schedule', 'finance', 'profile'].forEach((t) => {
+      ['consults', 'prescriptions', 'dpi', 'schedule', 'finance', 'profile'].forEach((t) => {
         const p = document.getElementById('dpanel-' + t);
         if (p) p.innerHTML = '';
       });
@@ -562,6 +568,17 @@
             peerName: btn.getAttribute('data-fac-name') || 'Laboratoire',
             quickReplies: ['Pouvez-vous confirmer cette valeur critique ?', 'Merci de préciser la méthode analytique utilisée.']
           });
+        }
+      } else if (action === 'start-webrtc') {
+        if (window.PGTeleconsultRTC && typeof window.PGTeleconsultRTC.openRoom === 'function') {
+          window.PGTeleconsultRTC.openRoom({
+            consultId: btn.getAttribute('data-id') || '',
+            role: 'doctor',
+            peerName: btn.getAttribute('data-peer') || 'Patient',
+            video: btn.getAttribute('data-video') !== '0'
+          });
+        } else {
+          toast('Module Audio/Vidéo indisponible.', 'error');
         }
       } else if (action === 'refresh-consults') {
         if (currentDoctor) {
@@ -786,13 +803,14 @@
       profSigPad = null;
     }
     activeTab = tab;
-    ['consults', 'prescriptions', 'schedule', 'finance', 'profile'].forEach((t) => {
+    ['consults', 'prescriptions', 'dpi', 'schedule', 'finance', 'profile'].forEach((t) => {
       document.getElementById('dtab-' + t)?.classList.toggle('active', t === tab);
       const p = document.getElementById('dpanel-' + t);
       if (p) p.style.display = (t === tab) ? 'block' : 'none';
     });
     if (tab === 'consults') renderConsultsPanel();
     else if (tab === 'prescriptions') renderPrescriptionsPanel();
+    else if (tab === 'dpi' && window.PGDoctorDPI) PGDoctorDPI.mountDpiTab(document.getElementById('dpanel-dpi'));
     else if (tab === 'schedule') renderSchedulePanel();
     else if (tab === 'finance') renderFinancePanel();
     else if (tab === 'profile') renderProfilePanel();
@@ -902,6 +920,10 @@
                 <div style="font-size:11.5px; color:#94a3b8;">${activeConsult.status === 'completed' ? '✓ Consultation clôturée' : '⏱️ ' + esc(MedecinStore.remaining48hLabel(activeConsult.session_expires_at))} · Confidentiel</div>
               </div>
               <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                ${!expiredOrClosed ? `
+                  <button type="button" class="btn btn--secondary btn--sm" data-action="start-webrtc" data-id="${esc(activeConsult.id)}" data-peer="${esc(activeConsult.patient_alias || 'Patient')}" data-video="1" style="border-color:rgba(56,189,248,0.5); color:#38bdf8; font-weight:800;">📹 Vidéo</button>
+                  <button type="button" class="btn btn--secondary btn--sm" data-action="start-webrtc" data-id="${esc(activeConsult.id)}" data-peer="${esc(activeConsult.patient_alias || 'Patient')}" data-video="0" style="border-color:rgba(45,212,191,0.5); color:#2dd4bf; font-weight:800;">🎙️ Audio</button>
+                ` : ''}
                 <button type="button" class="btn btn--primary btn--sm" data-action="open-rx-consult" data-id="${esc(activeConsult.id)}" ${isVerified ? '' : 'disabled'} style="background:linear-gradient(135deg,#fbbf24,#d97706)!important; color:#0f172a!important; border:none!important; font-weight:900;">
                   📝 Prescrire
                 </button>

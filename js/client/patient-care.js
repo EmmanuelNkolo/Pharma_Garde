@@ -79,7 +79,7 @@
     if (kind === 'medecin' && window.MedecinStore) return Promise.resolve(window.MedecinStore);
     if (kind === 'facility' && window.FacilityStore) return Promise.resolve(window.FacilityStore);
     if (!storePromises[kind]) {
-      const src = kind === 'medecin' ? 'js/medecin/store.js?v=30.0' : 'js/etablissement/store.js?v=30.0';
+      const src = kind === 'medecin' ? 'js/medecin/store.js?v=31.0' : 'js/etablissement/store.js?v=31.0';
       storePromises[kind] = new Promise((resolve) => {
         const s = document.createElement('script');
         s.src = src;
@@ -400,7 +400,11 @@
         <div style="margin-bottom:12px; padding:11px; border-radius:14px; background:rgba(15,23,42,0.8); border:1px solid rgba(45,212,191,0.4);">
           <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; margin-bottom:8px;">
             <strong style="color:#2dd4bf; font-size:13px;">💬 Ma Session 48h — ${esc(activeConsult.doctor_name)}</strong>
-            <span style="font-size:11px; font-weight:800; color:#fbbf24;">⏱️ ${esc(MedecinStore.remaining48hLabel(activeConsult.session_expires_at))}</span>
+            <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+              <button type="button" class="btn btn--secondary btn--sm" data-care-action="start-webrtc" data-id="${esc(activeConsult.id)}" data-peer="${esc(activeConsult.doctor_name || 'Médecin')}" data-video="1" style="padding:3px 8px; font-size:11px; border-color:rgba(56,189,248,0.5); color:#38bdf8;">📹 Vidéo</button>
+              <button type="button" class="btn btn--secondary btn--sm" data-care-action="start-webrtc" data-id="${esc(activeConsult.id)}" data-peer="${esc(activeConsult.doctor_name || 'Médecin')}" data-video="0" style="padding:3px 8px; font-size:11px; border-color:rgba(45,212,191,0.5); color:#2dd4bf;">🎙️ Audio</button>
+              <span style="font-size:11px; font-weight:800; color:#fbbf24;">⏱️ ${esc(MedecinStore.remaining48hLabel(activeConsult.session_expires_at))}</span>
+            </div>
           </div>
           <div class="pg-consult-chat" id="pat-consult-chat" style="max-height:175px; margin-bottom:8px; overflow-y:auto;">
             ${MedecinStore.getMessages(activeConsult.id).map((m) => `
@@ -698,6 +702,17 @@
       } else if (act === 'clear-exam-order') {
         activeExamOrderForBooking = null;
         renderCarePanel();
+      } else if (act === 'start-webrtc') {
+        if (window.PGTeleconsultRTC && typeof window.PGTeleconsultRTC.openRoom === 'function') {
+          window.PGTeleconsultRTC.openRoom({
+            consultId: el.getAttribute('data-id') || '',
+            role: 'patient',
+            peerName: el.getAttribute('data-peer') || 'Médecin ONMC',
+            video: el.getAttribute('data-video') !== '0'
+          });
+        } else {
+          notify('Module Audio/Vidéo indisponible.', 'error');
+        }
       } else if (act === 'book-doc') {
         openBookApptModal(el.getAttribute('data-doc-id'), el.getAttribute('data-doc-name'));
       } else if (act === 'book-fac') {

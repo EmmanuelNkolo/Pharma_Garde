@@ -48,29 +48,29 @@
     : loadScriptOnce(
         'https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js',
         'sha384-NrKB+u6Ts6AtkIhwPixiKTzgSKNblyhlk0Sohlgar9UHUBzai/sgnNNWWd291xqt'
-      ).then(() => loadScriptOnce('js/shared/charts.js?v=30.0')));
+      ).then(() => loadScriptOnce('js/shared/charts.js?v=31.0')));
   window.PGLoadReports = () => (window.PGReports
     ? Promise.resolve(true)
-    : window.PGLoadHtml2Pdf().then(() => loadScriptOnce('js/shared/reports.js?v=30.0')));
+    : window.PGLoadHtml2Pdf().then(() => loadScriptOnce('js/shared/reports.js?v=31.0')));
   window.PGLoadWholesalerModules = () => (window.GrossisteCatalog && window.GrossisteOrders
     ? Promise.resolve(true)
-    : loadScriptOnce('js/grossiste/auth.js?v=30.0')
-        .then(() => loadScriptOnce('js/grossiste/catalog.js?v=30.0'))
-        .then(() => loadScriptOnce('js/grossiste/orders.js?v=30.0'))
-        .then(() => loadScriptOnce('js/grossiste/campaigns.js?v=30.0')));
+    : loadScriptOnce('js/grossiste/auth.js?v=31.0')
+        .then(() => loadScriptOnce('js/grossiste/catalog.js?v=31.0'))
+        .then(() => loadScriptOnce('js/grossiste/orders.js?v=31.0'))
+        .then(() => loadScriptOnce('js/grossiste/campaigns.js?v=31.0')));
   window.PGLoadPatientDmp = () => (window.PGPatientDMP
     ? Promise.resolve(true)
-    : loadScriptOnce('js/shared/patient-dmp.js?v=30.0'));
+    : loadScriptOnce('js/shared/patient-dmp.js?v=31.0'));
 
   function loadAdminPortalOnDemand() {
     if (window.PGAdmin) return Promise.resolve(true);
     if (!document.querySelector('link[href*="admin-portal.css"]')) {
       const l = document.createElement('link');
       l.rel = 'stylesheet';
-      l.href = 'css/admin-portal.css?v=30.0';
+      l.href = 'css/admin-portal.css?v=31.0';
       document.head.appendChild(l);
     }
-    return loadScriptOnce('js/shared/admin-portal.js?v=30.0');
+    return loadScriptOnce('js/shared/admin-portal.js?v=31.0');
   }
   try {
     if (sessionStorage.getItem('pharmagarde_super_admin_session') || sessionStorage.getItem('pharmagarde_admin_session_v13') || /[?&]admin=1\b/.test(window.location.search)) {

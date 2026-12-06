@@ -61,7 +61,7 @@
 
   async function ensureDmpLoaded() {
     if (window.PGPatientDMP) return window.PGPatientDMP;
-    await loadScriptOnce('js/shared/patient-dmp.js?v=30.0');
+    await loadScriptOnce('js/shared/patient-dmp.js?v=31.0');
     return window.PGPatientDMP || null;
   }
 
@@ -70,10 +70,10 @@
     if (!document.querySelector('link[href*="admin-portal.css"]')) {
       const l = document.createElement('link');
       l.rel = 'stylesheet';
-      l.href = 'css/admin-portal.css?v=30.0';
+      l.href = 'css/admin-portal.css?v=31.0';
       document.head.appendChild(l);
     }
-    return loadScriptOnce('js/shared/admin-portal.js?v=30.0');
+    return loadScriptOnce('js/shared/admin-portal.js?v=31.0');
   }
 
   try {
@@ -310,12 +310,15 @@
       if (window.PGLabSIL && typeof PGLabSIL.cleanup === 'function') {
         PGLabSIL.cleanup();
       }
+      if (window.PGHospitalSIH && typeof PGHospitalSIH.cleanup === 'function') {
+        PGHospitalSIH.cleanup();
+      }
       if (window.PGMessaging && typeof PGMessaging.cleanup === 'function') {
         PGMessaging.cleanup();
       }
       FacilityStore.clearSession();
       // C4 : Purger immédiatement tous les panneaux PHI & clés API du DOM
-      ['analyses', 'sil', 'billing', 'connector', 'services', 'promos', 'bookings', 'profile'].forEach((t) => {
+      ['analyses', 'sil', 'billing', 'sih', 'connector', 'services', 'promos', 'bookings', 'profile'].forEach((t) => {
         const p = document.getElementById('fpanel-' + t);
         if (p) p.innerHTML = '';
       });
@@ -519,7 +522,7 @@
 
   function switchTab(tab) {
     activeTab = tab;
-    ['analyses', 'sil', 'billing', 'connector', 'services', 'promos', 'bookings', 'profile'].forEach((t) => {
+    ['analyses', 'sil', 'billing', 'sih', 'connector', 'services', 'promos', 'bookings', 'profile'].forEach((t) => {
       const btn = document.getElementById('ftab-' + t);
       if (btn) {
         btn.classList.toggle('active', t === tab);
@@ -531,6 +534,7 @@
     if (tab === 'analyses' && window.PGLabManager) PGLabManager.renderAnalysesPanel(document.getElementById('fpanel-analyses'), currentFacility);
     else if (tab === 'sil' && window.PGLabSIL) PGLabSIL.mountSilTab(document.getElementById('fpanel-sil'), currentFacility);
     else if (tab === 'billing' && window.PGLabSIL) PGLabSIL.mountBillingTab(document.getElementById('fpanel-billing'), currentFacility);
+    else if (tab === 'sih' && window.PGHospitalSIH) PGHospitalSIH.mountSihTab(document.getElementById('fpanel-sih'), currentFacility);
     else if (tab === 'connector' && window.PGLabManager) PGLabManager.renderConnectorPanel(document.getElementById('fpanel-connector'), currentFacility);
     else if (tab === 'services') renderServicesPanel();
     else if (tab === 'promos') renderPromosPanel();

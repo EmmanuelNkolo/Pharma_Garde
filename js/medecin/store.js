@@ -1586,9 +1586,26 @@
       created_at: new Date().toISOString()
     };
     if (window.supabase && typeof window.supabase.rpc === 'function' && !isDemoDoctor({ id: payload.doctor_id })) {
-      const { error: rpcErr } = await window.supabase.rpc('patient_book_appointment', { p_payload: appt });
-      if (rpcErr) {
-        throw new Error(rpcErr.message || 'Impossible d\'enregistrer le rendez-vous auprès du serveur.');
+      const { data: slotData, error: slotErr } = await window.supabase.rpc('doctor_book_slot_safe', {
+        p_doctor_id: appt.doctor_id,
+        p_doctor_name: appt.doctor_name,
+        p_patient_name: appt.patient_name,
+        p_patient_phone: appt.patient_phone,
+        p_scheduled_at: appt.scheduled_at,
+        p_duration_minutes: 30,
+        p_mode: appt.mode,
+        p_reason: appt.reason,
+        p_session_id: appt.patient_session_id
+      });
+      if (slotErr) {
+        throw new Error(slotErr.message || 'Impossible d\'enregistrer le rendez-vous auprès du serveur.');
+      }
+      if (slotData && slotData.ok === false) {
+        throw new Error(slotData.error || 'Ce créneau est déjà réservé — choisissez un autre horaire.');
+      }
+      if (slotData && slotData.appointment && slotData.appointment.id) {
+        appt.id = slotData.appointment.id;
+        appt.status = slotData.appointment.status || appt.status;
       }
     }
     const list = getAppointments().slice();

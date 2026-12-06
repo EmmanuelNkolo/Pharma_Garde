@@ -69,16 +69,16 @@
     : loadScriptOnce(
         'https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js',
         'sha384-NrKB+u6Ts6AtkIhwPixiKTzgSKNblyhlk0Sohlgar9UHUBzai/sgnNNWWd291xqt'
-      ).then(() => loadScriptOnce('js/shared/charts.js?v=30.0')));
+      ).then(() => loadScriptOnce('js/shared/charts.js?v=31.0')));
 
   window.PGLoadReports = () => (window.PGReports
     ? Promise.resolve(true)
-    : loadScriptOnce('js/shared/reports.js?v=30.0'));
+    : loadScriptOnce('js/shared/reports.js?v=31.0'));
 
   function loadAdminPortalOnDemand() {
     if (window.PGAdmin) return Promise.resolve(true);
-    loadCssOnce('css/admin-portal.css?v=30.0');
-    return loadScriptOnce('js/shared/admin-portal.js?v=30.0');
+    loadCssOnce('css/admin-portal.css?v=31.0');
+    return loadScriptOnce('js/shared/admin-portal.js?v=31.0');
   }
 
   try {
