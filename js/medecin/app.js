@@ -70,7 +70,7 @@
 
   async function ensureDmpLoaded() {
     if (window.PGPatientDMP) return window.PGPatientDMP;
-    await loadScriptOnce('js/shared/patient-dmp.js?v=31.0');
+    await loadScriptOnce('js/shared/patient-dmp.js?v=32.0');
     return window.PGPatientDMP || null;
   }
 
@@ -79,10 +79,10 @@
     if (!document.querySelector('link[href*="admin-portal.css"]')) {
       const l = document.createElement('link');
       l.rel = 'stylesheet';
-      l.href = 'css/admin-portal.css?v=31.0';
+      l.href = 'css/admin-portal.css?v=32.0';
       document.head.appendChild(l);
     }
-    return loadScriptOnce('js/shared/admin-portal.js?v=31.0');
+    return loadScriptOnce('js/shared/admin-portal.js?v=32.0');
   }
 
   try {

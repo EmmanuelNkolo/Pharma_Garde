@@ -79,7 +79,7 @@
     if (kind === 'medecin' && window.MedecinStore) return Promise.resolve(window.MedecinStore);
     if (kind === 'facility' && window.FacilityStore) return Promise.resolve(window.FacilityStore);
     if (!storePromises[kind]) {
-      const src = kind === 'medecin' ? 'js/medecin/store.js?v=31.0' : 'js/etablissement/store.js?v=31.0';
+      const src = kind === 'medecin' ? 'js/medecin/store.js?v=32.0' : 'js/etablissement/store.js?v=32.0';
       storePromises[kind] = new Promise((resolve) => {
         const s = document.createElement('script');
         s.src = src;
@@ -102,7 +102,8 @@
     }
   }
 
-  async function switchMode(mode) {
+  async function switchMode(mode, opts) {
+    const o = opts || {};
     currentMode = mode || 'pharmacies';
     docLimit = PAGE_SIZE;
     facLimit = PAGE_SIZE;
@@ -111,6 +112,13 @@
       b.classList.toggle('active', isAct);
       b.setAttribute('aria-selected', isAct ? 'true' : 'false');
     });
+
+    // Synchronisation bidirectionnelle v32.0 avec les boutons carte (Pharmacies / Labos / Hôpitaux)
+    if (!o.fromMapFilter && window.App && typeof App.setMapActorFilter === 'function') {
+      if (currentMode === 'pharmacies') App.setMapActorFilter('pharmacy', { fromHubTab: true });
+      else if (currentMode === 'labs') App.setMapActorFilter('lab', { fromHubTab: true });
+      else if (currentMode === 'hospitals') App.setMapActorFilter('hospital', { fromHubTab: true });
+    }
 
     const mainActions = document.getElementById('main-actions');
     const counts = document.getElementById('pharmacy-counts');
@@ -599,8 +607,9 @@
         <span style="font-size:11px; color:#94a3b8;">${!expandedFallback ? `Dans un rayon de ${radius} km` : `Hors rayon (${radius} km)`}</span>
       </div>
       ${expandedFallback ? `
-        <div style="padding:8px 11px; border-radius:10px; background:rgba(245,158,11,0.12); border:1px solid rgba(245,158,11,0.4); color:#fde68a; font-size:11.5px; margin-bottom:10px;">
-          ⚠️ Aucun établissement trouvé dans un rayon de ${radius} km. Affichage des ${pool.length} plus proches au Cameroun — vérifiez bien la distance avant de vous déplacer.
+        <div style="padding:9px 11px; border-radius:10px; background:rgba(245,158,11,0.12); border:1px solid rgba(245,158,11,0.4); color:#fde68a; font-size:11.5px; margin-bottom:10px; display:flex; flex-direction:column; gap:7px;">
+          <div>⚠️ Aucun établissement trouvé dans un rayon de ${radius} km. Affichage des ${pool.length} plus proches au Cameroun — cliquez <strong>« 📍 Localiser »</strong> ou élargissez le rayon.</div>
+          ${radius < 50 ? `<button type="button" class="btn btn--sm btn--secondary" data-care-action="expand-radius" data-radius="${radius < 10 ? 10 : (radius < 20 ? 20 : 50)}" style="align-self:flex-start; font-size:11.5px; min-height:32px; padding:4px 10px;">🔭 Élargir le rayon à ${radius < 10 ? 10 : (radius < 20 ? 20 : 50)} km</button>` : ''}
         </div>
       ` : ''}
       ${displayed.length === 0 ? `
@@ -614,7 +623,10 @@
           const promos = f.promotions || [];
           const svcs = f.services || [];
           const isDemo = isFacDemo(f);
+          const isDirectory = f.source === 'directory';
           const isOsm = f.source === 'osm' || (!f.isRegistered && String(f.id || '').startsWith('osm_'));
+          const isExternalRef = isDirectory || isOsm || !f.isRegistered;
+          const actorKind = wantLabs ? 'lab' : 'hospital';
           return `
             <div class="pharma-card" style="border-color:${f.emergency_24_7 ? 'rgba(244,63,94,0.45)' : 'rgba(167,139,250,0.35)'};">
               <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px; margin-bottom:8px;">
@@ -623,7 +635,8 @@
                     <span>${esc(f.name)}</span>
                     ${isDemo ? '<span style="font-size:10px; color:#fbbf24; background:rgba(245,158,11,0.16); border:1px solid rgba(245,158,11,0.4); padding:1px 6px; border-radius:999px;">🧪 Fiche démo</span>' : ''}
                     ${!isDemo && f.isRegistered ? '<span style="font-size:10px; color:#34d399; background:rgba(16,185,129,0.16); border:1px solid rgba(52,211,153,0.4); padding:1px 6px; border-radius:999px;">✓ Partenaire vérifié</span>' : ''}
-                    ${!isDemo && isOsm ? '<span style="font-size:10px; color:#94a3b8; background:rgba(148,163,184,0.14); border:1px solid rgba(148,163,184,0.32); padding:1px 6px; border-radius:999px;">🗺️ OpenStreetMap</span>' : ''}
+                    ${!isDemo && isDirectory ? '<span style="font-size:10px; color:#38bdf8; background:rgba(56,189,248,0.14); border:1px solid rgba(56,189,248,0.35); padding:1px 6px; border-radius:999px;">🗺️ Annuaire Cameroun</span>' : ''}
+                    ${!isDemo && !isDirectory && isOsm ? '<span style="font-size:10px; color:#94a3b8; background:rgba(148,163,184,0.14); border:1px solid rgba(148,163,184,0.32); padding:1px 6px; border-radius:999px;">🗺️ OpenStreetMap</span>' : ''}
                   </div>
                   <div style="font-size:12px; color:#94a3b8; margin-top:2px;">📍 ${esc(f.address || f.city || 'Cameroun')} · 🕒 ${esc(f.opening_hours || 'Horaires non renseignés')}</div>
                   <div style="display:flex; gap:6px; flex-wrap:wrap; margin-top:6px;">
@@ -657,12 +670,13 @@
               ` : ''}
 
               <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                <button type="button" class="pharma-btn" data-care-action="focus-fac" data-lat="${esc(f.lat)}" data-lng="${esc(f.lng)}" data-name="${esc(f.name)}" data-actor="${actorKind}" style="background:${wantLabs ? 'rgba(139,92,246,0.18)' : 'rgba(239,68,68,0.16)'}; border:1px solid ${wantLabs ? 'rgba(167,139,250,0.5)' : 'rgba(248,113,113,0.5)'}; color:${wantLabs ? '#ddd6fe' : '#fecaca'};">📍 Localiser</button>
                 ${cleanPh ? `<button type="button" class="pharma-btn btn-call" data-care-action="call" data-phone="${esc(cleanPh)}">📞 Appeler</button>` : ''}
                 ${cleanPh ? `<button type="button" class="pharma-btn btn-whatsapp" data-care-action="whatsapp" data-phone="${esc(cleanPh)}">💬 WhatsApp</button>` : ''}
                 <button type="button" class="pharma-btn btn-route" data-care-action="route-fac" data-lat="${esc(f.lat)}" data-lng="${esc(f.lng)}" data-name="${esc(f.name)}">🧭 Y aller</button>
                 ${isDemo
                   ? '<button type="button" class="pharma-btn" disabled style="opacity:0.65; cursor:not-allowed; background:rgba(148,163,184,0.12); color:#94a3b8; border:1px solid rgba(148,163,184,0.3);">🧪 Démo</button>'
-                  : (!isOsm ? `<button type="button" class="pharma-btn" data-care-action="book-fac" data-fac-id="${esc(f.id)}" style="background:rgba(167,139,250,0.16); border:1px solid rgba(167,139,250,0.45); color:#c4b5fd;">📅 RDV Examen</button>` : '')}
+                  : (!isExternalRef ? `<button type="button" class="pharma-btn" data-care-action="book-fac" data-fac-id="${esc(f.id)}" style="background:rgba(167,139,250,0.16); border:1px solid rgba(167,139,250,0.45); color:#c4b5fd;">📅 RDV Examen</button>` : '')}
               </div>
             </div>
           `;
@@ -723,6 +737,19 @@
         if (window.App) App.openWhatsApp(el.getAttribute('data-phone'));
       } else if (act === 'route-fac') {
         if (window.App) App.getRoute(Number(el.getAttribute('data-lat')), Number(el.getAttribute('data-lng')), el.getAttribute('data-name'));
+      } else if (act === 'focus-fac') {
+        if (window.App && typeof App.focusActorOnMap === 'function') {
+          App.focusActorOnMap(
+            Number(el.getAttribute('data-lat')),
+            Number(el.getAttribute('data-lng')),
+            el.getAttribute('data-name'),
+            el.getAttribute('data-actor') || 'hospital'
+          );
+        }
+      } else if (act === 'expand-radius') {
+        if (window.App && typeof App.setRadiusManual === 'function') {
+          App.setRadiusManual(parseInt(el.getAttribute('data-radius'), 10) || 20);
+        }
       } else if (act === 'more-docs') {
         docLimit += PAGE_SIZE;
         renderCarePanel();

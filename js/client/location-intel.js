@@ -23,7 +23,8 @@
   const LOC_CACHE_MAX_ENTRIES = 15;
   const OVERPASS_MIRRORS = [
     'https://overpass-api.de/api/interpreter',
-    'https://overpass.kumi.systems/api/interpreter'
+    'https://overpass.kumi.systems/api/interpreter',
+    'https://overpass.private.coffee/api/interpreter'
   ];
 
   const memo = new Map();

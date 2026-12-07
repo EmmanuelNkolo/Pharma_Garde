@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Pharma-Garde v31.0 — Suite de Tests Automatisés Complète (21 Suites, Zéro Dépendance)
+ * Pharma-Garde v32.0 — Suite de Tests Automatisés Complète (22 Suites, Zéro Dépendance)
  * ────────────────────────────────────────────────────────────────────────────────────
  * Exécutable localement (`node tests/run-all.mjs`) et dans GitHub Actions CI.
  */
@@ -117,7 +117,7 @@ function makeSandbox(extra = {}) {
   return vm.createContext(win);
 }
 
-console.log('🧪 Pharma-Garde v31.0 — Suite de Tests Automatisés (21 Suites)\n');
+console.log('🧪 Pharma-Garde v32.0 — Suite de Tests Automatisés (22 Suites)\n');
 
 // ════════════════════════════════════════════════════════════════
 // SUITE 1 — Syntaxe JS de tous les scripts du dépôt
@@ -607,10 +607,10 @@ console.log('▶ Suite 8 : Rotation PWA, Anti-Coupure UI & Connexions Comptes (6
 // ════════════════════════════════════════════════════════════════
 console.log('▶ Suite 9 : Audit Sécurité v19.0 (RLS SQL, CSPRNG, Edge Functions, CSP & SW)');
 {
-  // 1. Service Worker v31.0 : couverture 100% CSS + JS, allSettled, fallback HTML strict
+  // 1. Service Worker v32.0 : couverture 100% CSS + JS, allSettled, fallback HTML strict
   const swText = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
-  assert(swText.includes('Service Worker v31.0') && !swText.includes('Service Worker v6'), 'sw.js header version matches v31.0 (no stale v6 comment)');
-  assert(swText.includes("const CACHE_NAME = 'pharma-garde-v31.0'"), 'sw.js CACHE_NAME is pharma-garde-v31.0');
+  assert(swText.includes('Service Worker v32.0') && !swText.includes('Service Worker v6'), 'sw.js header version matches v32.0 (no stale v6 comment)');
+  assert(swText.includes("const CACHE_NAME = 'pharma-garde-v32.0'"), 'sw.js CACHE_NAME is pharma-garde-v32.0');
   assert(swText.includes('Promise.allSettled('), 'sw.js uses Promise.allSettled for resilient precaching');
   assert(swText.includes('isNavigation') && swText.includes('status: 503'), 'sw.js restricts /index.html offline fallback to HTML navigations only');
 
@@ -1402,7 +1402,7 @@ console.log('▶ Suite 17 : Audit v27.0 (Interconnexions, Alertes Realtime, Géo
   assert(!delJs17.includes('zoom=10') && delJs17.includes('PGLocation.reverse') && delJs17.includes('CAMEROON_DEPARTMENT_HUBS'), 'delegue.js uses exact quarter reverse geocoding and 58 Cameroon departments');
   assert(wsStatV27.includes('lookupCityHub') && phJs.includes('lookupCityHub'), 'grossiste/stats.js & pharmacien.js resolve all 58 Cameroon department hubs via PGProGeo');
   assert(coreV27.includes('coarseWait') && coreV27.includes('zoom=18'), 'core.js implements 2-stage GPS (fast coarse + GNSS) and zoom=18 quarter reverse');
-  assert(swV27.includes("CACHE_NAME = 'pharma-garde-v31.0'"), 'sw.js CACHE_NAME bumped to pharma-garde-v31.0');
+  assert(swV27.includes("CACHE_NAME = 'pharma-garde-v32.0'"), 'sw.js CACHE_NAME bumped to pharma-garde-v32.0');
 }
 
 // ════════════════════════════════════════════════════════════════
@@ -1546,9 +1546,9 @@ console.log('▶ Suite 19 : Audit v29.0 (Messagerie Unifiée, Tickets Support & 
   // 4. All 6 HTML pages mount pg-messaging.js, inbox button, and zero stale query strings
   for (const htmlFile of ['index.html', 'pharmacien.html', 'medecin.html', 'etablissement.html', 'delegue.html', 'grossiste.html']) {
     const htmlTxt = fs.readFileSync(path.join(ROOT, htmlFile), 'utf8');
-    assert(htmlTxt.includes('js/shared/pg-messaging.js?v=31.0'), `${htmlFile} loads js/shared/pg-messaging.js?v=31.0`);
+    assert(htmlTxt.includes('js/shared/pg-messaging.js?v=32.0'), `${htmlFile} loads js/shared/pg-messaging.js?v=32.0`);
     assert(htmlTxt.includes('data-pgm-open-inbox'), `${htmlFile} mounts unified messaging inbox button`);
-    assert(!htmlTxt.includes('?v=28.0') && !htmlTxt.includes('?v=29.0') && !htmlTxt.includes('?v=30.0'), `${htmlFile} has zero stale ?v=28.0/?v=29.0/?v=30.0 asset query strings`);
+    assert(!htmlTxt.includes('?v=28.0') && !htmlTxt.includes('?v=29.0') && !htmlTxt.includes('?v=30.0') && !htmlTxt.includes('?v=31.0'), `${htmlFile} has zero stale ?v=28.0..31.0 asset query strings`);
   }
 
   // 5. Chain 1 (ORD-* Ordonnance Sécurisée + Anti-Double-Dispensation + Chat Médecin)
@@ -1676,9 +1676,9 @@ console.log('▶ Suite 20 : Audit v30.0 (ERP Pharmacie POS/FEFO/Z/Ordonnancier/R
   const facApp20 = stripC(fs.readFileSync(path.join(ROOT, 'js/etablissement/app.js'), 'utf8'));
   const sw20 = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
 
-  assert(phHtml20.includes('id="tab-space-erp"') && phHtml20.includes('id="space-erp"') && phHtml20.includes('js/pharmacie/pharmacy-erp.js?v=31.0'), 'pharmacien.html mounts ERP space & loads pharmacy-erp.js?v=31.0');
+  assert(phHtml20.includes('id="tab-space-erp"') && phHtml20.includes('id="space-erp"') && phHtml20.includes('js/pharmacie/pharmacy-erp.js?v=32.0'), 'pharmacien.html mounts ERP space & loads pharmacy-erp.js?v=32.0');
   assert(phSp20.includes("spaceName === 'erp'") && phJs20.includes('PGPharmacyERP.cleanup'), 'Pharmacy space controller mounts ERP & logout cleans up ERP state');
-  assert(facHtml20.includes('id="ftab-sil"') && facHtml20.includes('id="ftab-billing"') && facHtml20.includes('js/etablissement/lab-sil-pro.js?v=31.0'), 'etablissement.html mounts SIL & Billing tabs and loads lab-sil-pro.js?v=31.0');
+  assert(facHtml20.includes('id="ftab-sil"') && facHtml20.includes('id="ftab-billing"') && facHtml20.includes('js/etablissement/lab-sil-pro.js?v=32.0'), 'etablissement.html mounts SIL & Billing tabs and loads lab-sil-pro.js?v=32.0');
   assert(facApp20.includes('PGLabSIL.mountSilTab') && facApp20.includes('PGLabSIL.mountBillingTab') && facApp20.includes('PGLabSIL.cleanup'), 'Facility controller wires SIL/Billing tabs & logout cleanup');
   assert(sw20.includes("'/js/pharmacie/pharmacy-erp.js'") && sw20.includes("'/js/etablissement/lab-sil-pro.js'"), 'sw.js precaches pharmacy-erp.js and lab-sil-pro.js');
 }
@@ -1761,12 +1761,94 @@ console.log('▶ Suite 21 : Audit v31.0 (Mini-SIH Hôpital ADT/Lits/DPI/PUI/Quit
   const patCare21 = stripC(fs.readFileSync(path.join(ROOT, 'js/client/patient-care.js'), 'utf8'));
   const sw21 = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
 
-  assert(facHtml21.includes('id="ftab-sih"') && facHtml21.includes('id="fpanel-sih"') && facHtml21.includes('js/etablissement/hospital-sih.js?v=31.0'), 'etablissement.html mounts Mini-SIH tab & loads hospital-sih.js?v=31.0');
+  assert(facHtml21.includes('id="ftab-sih"') && facHtml21.includes('id="fpanel-sih"') && facHtml21.includes('js/etablissement/hospital-sih.js?v=32.0'), 'etablissement.html mounts Mini-SIH tab & loads hospital-sih.js?v=32.0');
   assert(facApp21.includes('PGHospitalSIH.mountSihTab') && facApp21.includes('PGHospitalSIH.cleanup'), 'etablissement/app.js wires Mini-SIH tab & logout cleanup');
-  assert(medHtml21.includes('id="dtab-dpi"') && medHtml21.includes('id="dpanel-dpi"') && medHtml21.includes('js/medecin/doctor-dpi.js?v=31.0') && medHtml21.includes('js/shared/pg-webrtc.js?v=31.0'), 'medecin.html mounts DPI tab & loads doctor-dpi.js + pg-webrtc.js');
+  assert(medHtml21.includes('id="dtab-dpi"') && medHtml21.includes('id="dpanel-dpi"') && medHtml21.includes('js/medecin/doctor-dpi.js?v=32.0') && medHtml21.includes('js/shared/pg-webrtc.js?v=32.0'), 'medecin.html mounts DPI tab & loads doctor-dpi.js + pg-webrtc.js');
   assert(medApp21.includes('PGDoctorDPI.mountDpiTab') && medApp21.includes('PGDoctorDPI.cleanup') && medApp21.includes('PGTeleconsultRTC.openRoom') && medApp21.includes('PGTeleconsultRTC.hangup'), 'medecin/app.js wires DPI tab, WebRTC launch & logout cleanup');
-  assert(idxHtml21.includes('js/shared/pg-webrtc.js?v=31.0') && patCare21.includes('PGTeleconsultRTC.openRoom') && medStore21.includes('doctor_book_slot_safe'), 'Patient side wires WebRTC teleconsultation & anti-conflict slot booking');
+  assert(idxHtml21.includes('js/shared/pg-webrtc.js?v=32.0') && patCare21.includes('PGTeleconsultRTC.openRoom') && medStore21.includes('doctor_book_slot_safe'), 'Patient side wires WebRTC teleconsultation & anti-conflict slot booking');
   assert(sw21.includes("'/js/shared/pg-webrtc.js'") && sw21.includes("'/js/medecin/doctor-dpi.js'") && sw21.includes("'/js/etablissement/hospital-sih.js'"), 'sw.js precaches pg-webrtc.js, doctor-dpi.js & hospital-sih.js');
+}
+
+// ════════════════════════════════════════════════════════════════
+// SUITE 22 — v32.0 : Référentiel National Santé Cameroun (10 Régions)
+//            + Overpass Unifié Anti-429 + Synchronisation Boutons Carte/Liste
+// ════════════════════════════════════════════════════════════════
+console.log('▶ Suite 22 : Audit v32.0 (Référentiel National Cameroun, Overpass Unifié & Localisation Multi-Acteurs)');
+{
+  const stripC = (s) => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*/g, '');
+
+  // 1. Module js/data/health-facilities-cm.js : présent, zéro onclick, stats nationales vérifiées
+  const dirPath = path.join(ROOT, 'js/data/health-facilities-cm.js');
+  assert(fs.existsSync(dirPath), 'js/data/health-facilities-cm.js exists');
+  const dirRaw = fs.readFileSync(dirPath, 'utf8');
+  assert(!/\sonclick\s*=\s*["']/i.test(stripC(dirRaw)), 'js/data/health-facilities-cm.js has ZERO inline onclick handlers');
+
+  // 2. Exécution VM hors-ligne : PG_CM_HEALTH_DIRECTORY + PGPharmacyService sur Japoma & les 10 chefs-lieux
+  const dirCtx = makeSandbox();
+  dirCtx.fetch = async () => { throw new Error('offline-test'); };
+  vm.runInContext(fs.readFileSync(path.join(ROOT, 'js/data/pharmacies.js'), 'utf8'), dirCtx);
+  vm.runInContext(dirRaw, dirCtx);
+  vm.runInContext(fs.readFileSync(path.join(ROOT, 'js/client/pharmacy-service.js'), 'utf8'), dirCtx);
+
+  const dir = dirCtx.PG_CM_HEALTH_DIRECTORY;
+  assert(dir && dir.stats && dir.stats.pharmacies >= 400 && dir.stats.labs >= 80 && dir.stats.hospitals >= 1000, 'PG_CM_HEALTH_DIRECTORY exposes verified national coverage (>=400 pharmacies, >=80 labs, >=1000 hospitals/clinics)');
+
+  const japomaPos = { lat: 4.010, lng: 9.815 };
+  const japPhAll = await dirCtx.PGPharmacyService.load(japomaPos, null, 10);
+  const japFacAll = await dirCtx.PGPharmacyService.loadFacilities(japomaPos, null, 10);
+  const japPh10 = japPhAll.filter((p) => p.distance <= 10);
+  const japLabs10 = japFacAll.labs.filter((f) => f.distance <= 10);
+  const japHosp10 = japFacAll.hospitals.filter((f) => f.distance <= 10);
+
+  assert(japPh10.length >= 20, `Japoma (10 km) returns >=20 real pharmacies offline (found ${japPh10.length})`);
+  assert(japLabs10.length >= 5, `Japoma (10 km) returns >=5 real laboratories offline (found ${japLabs10.length})`);
+  assert(japHosp10.length >= 25, `Japoma (10 km) returns >=25 real hospitals/clinics offline (found ${japHosp10.length})`);
+  assert(japLabs10.some((l) => /adona|labmry|bionov|beatitudes|hgoped/i.test(l.name)), 'Japoma labs include real local Douala III labs (Adonaï / Labmry / Bionov / HGOPED)');
+  assert(japHosp10.some((h) => /hgoped|gyn[eé]co|japoma|logbaba/i.test(h.name)), 'Japoma hospitals include real Douala III hospitals (HGOPED / CMA Japoma / HD Logbaba)');
+
+  // Vérification des 10 chefs-lieux de régions du Cameroun (chacun >=1 pharmacie, >=1 labo, >=1 hôpital dans 10 km)
+  const regionCapitals = [
+    ['Douala', 4.0511, 9.7085],
+    ['Yaoundé', 3.8667, 11.5167],
+    ['Bafoussam', 5.4778, 10.4176],
+    ['Bamenda', 5.9597, 10.1460],
+    ['Buéa', 4.1560, 9.2632],
+    ['Garoua', 9.3014, 13.3977],
+    ['Maroua', 10.5956, 14.3157],
+    ['Ngaoundéré', 7.3277, 13.5847],
+    ['Bertoua', 4.5773, 13.6846],
+    ['Ebolowa', 2.9000, 11.1500]
+  ];
+  const allDirPh = dir.getPharmacies();
+  const allDirLabs = dir.getLabs();
+  const allDirHosp = dir.getHospitals();
+  let coveredRegions = 0;
+  for (const [, cla, clo] of regionCapitals) {
+    const hasPh = allDirPh.some((x) => dirCtx.PGPharmacyService.haversine(cla, clo, x.lat, x.lng) <= 10);
+    const hasLb = allDirLabs.some((x) => dirCtx.PGPharmacyService.haversine(cla, clo, x.lat, x.lng) <= 10);
+    const hasHs = allDirHosp.some((x) => dirCtx.PGPharmacyService.haversine(cla, clo, x.lat, x.lng) <= 10);
+    if (hasPh && hasLb && hasHs) coveredRegions++;
+  }
+  assert(coveredRegions === 10, `All 10 Cameroon regional capitals have Pharmacies + Labs + Hospitals within 10 km (${coveredRegions}/10)`);
+
+  // 3. Requête Overpass unifiée anti-429 & déduplication par actorType
+  const svcCode22 = stripC(fs.readFileSync(path.join(ROOT, 'js/client/pharmacy-service.js'), 'utf8'));
+  assert(svcCode22.includes('fetchOsmUnified') && svcCode22.includes('osmUnifiedPending') && svcCode22.includes('getLocalFacilities'), 'pharmacy-service.js uses single unified Overpass query (anti-429) & merges local Cameroon directory');
+  const dedupCheck = dirCtx.PGPharmacyService.merge([
+    [{ name: 'Centre Médical Test', lat: 4.01, lng: 9.81, actorType: 'hospital' }],
+    [{ name: 'Centre Médical Test', lat: 4.01, lng: 9.81, actorType: 'lab' }]
+  ]);
+  assert(dedupCheck.length === 2, 'PGPharmacyService.merge preserves distinct actor types at the same medical complex');
+
+  // 4. Synchronisation bidirectionnelle boutons carte (#map-actor-filters) <-> onglets liste (#patient-hub-tabs) + focusActorOnMap
+  const appCode22 = stripC(fs.readFileSync(path.join(ROOT, 'js/client/app.js'), 'utf8'));
+  const careCode22 = stripC(fs.readFileSync(path.join(ROOT, 'js/client/patient-care.js'), 'utf8'));
+  const idxHtml22 = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+  const sw22 = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
+
+  assert(appCode22.includes('PGPatientCare.switchMode(targetHub') && appCode22.includes('function focusActorOnMap') && appCode22.includes('function setRadiusManual') && appCode22.includes('data-action="focus-ph"'), 'app.js syncs map filter chips with left panel and exposes focusActorOnMap / setRadiusManual');
+  assert(careCode22.includes('App.setMapActorFilter') && careCode22.includes('data-care-action="focus-fac"') && careCode22.includes('data-care-action="expand-radius"'), 'patient-care.js syncs left panel tabs with map filter and adds Localiser & Élargir le rayon buttons');
+  assert(idxHtml22.includes('js/data/health-facilities-cm.js?v=32.0') && sw22.includes("'/js/data/health-facilities-cm.js'") && sw22.includes("CACHE_NAME = 'pharma-garde-v32.0'"), 'index.html & sw.js load and precache health-facilities-cm.js under v32.0');
 }
 
 console.log('\n════════════════════════════════════════════════════════════════');

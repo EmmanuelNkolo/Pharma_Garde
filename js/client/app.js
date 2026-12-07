@@ -23,9 +23,9 @@ const App = (() => {
 
   const MAX_MED_LENGTH = 80;
   const MAX_MED_COUNT = 30;
-  const MAX_MARKERS = 55;
-  const MAX_LAB_MARKERS = 25;
-  const MAX_HOSP_MARKERS = 25;
+  const MAX_MARKERS = 100;
+  const MAX_LAB_MARKERS = 80;
+  const MAX_HOSP_MARKERS = 80;
   const SAVED_RESERVATIONS_KEY = 'pharma_my_reservations';
 
   // ── DOM References ─────────────────────────────────────
@@ -73,6 +73,7 @@ const App = (() => {
   let pharmacyMarkers = [];
   let labMarkers = [];
   let hospitalMarkers = [];
+  let focusedTempMarker = null;
   let lastDisplayedPharmacies = [];
   let filterGardeOnly = false;
 
@@ -266,7 +267,9 @@ const App = (() => {
     const badgeText = isGuard ? '🌙 Pharmacie de Garde 24h' : '✚ Pharmacie';
     const srcTag = p.isRegistered
       ? '<span style="display:inline-block;margin-left:4px;font-size:10px;font-weight:800;color:#047857;">✓ Partenaire</span>'
-      : '<span style="display:inline-block;margin-left:4px;font-size:10px;color:#64748b;">OpenStreetMap</span>';
+      : (p.source === 'directory'
+        ? '<span style="display:inline-block;margin-left:4px;font-size:10px;color:#0369a1;font-weight:700;">🗺️ Annuaire Cameroun</span>'
+        : '<span style="display:inline-block;margin-left:4px;font-size:10px;color:#64748b;">OpenStreetMap</span>');
     return `<div class="pg-map-popup">` +
       `<div class="pg-map-popup__type" style="background:${badgeBg};color:${badgeColor};">${badgeText}</div>${srcTag}` +
       `<div style="font-weight:800;font-size:13px;color:#0f172a;">${escapeHtml(p.name || 'Pharmacie')}</div>` +
@@ -287,7 +290,9 @@ const App = (() => {
       : (f.facility_type === 'clinic' ? '🏥 Clinique / Centre de Santé' : '🏥 Hôpital');
     const srcTag = f.isRegistered
       ? '<span style="display:inline-block;margin-left:4px;font-size:10px;font-weight:800;color:#047857;">✓ Partenaire vérifié</span>'
-      : '<span style="display:inline-block;margin-left:4px;font-size:10px;color:#64748b;">OpenStreetMap</span>';
+      : (f.source === 'directory'
+        ? '<span style="display:inline-block;margin-left:4px;font-size:10px;color:#0369a1;font-weight:700;">🗺️ Annuaire Cameroun</span>'
+        : '<span style="display:inline-block;margin-left:4px;font-size:10px;color:#64748b;">OpenStreetMap</span>');
     const urgentBadge = f.emergency_24_7
       ? '<div style="font-size:10.5px;font-weight:800;color:#dc2626;margin-top:2px;">🚨 Urgences 24h/24</div>'
       : '';
@@ -339,6 +344,7 @@ const App = (() => {
         icon,
         zIndexOffset: p.isOnDuty ? 650 : (p.isRegistered ? 420 : 250)
       }).addTo(leafletMap);
+      marker._pgMeta = { id: p.id, lat: Number(p.lat), lng: Number(p.lng), name: p.name || '', actorType: 'pharmacy' };
       marker.bindPopup(buildPharmacyPopupHtml(p));
       if (onClick) marker.on('dblclick', () => onClick(p));
       pharmacyMarkers.push(marker);
@@ -367,6 +373,7 @@ const App = (() => {
           icon,
           zIndexOffset: f.isRegistered ? 520 : 320
         }).addTo(leafletMap);
+        marker._pgMeta = { id: f.id, lat: Number(f.lat), lng: Number(f.lng), name: f.name || '', actorType: 'lab' };
         marker.bindPopup(buildFacilityPopupHtml(f));
         labMarkers.push(marker);
       });
@@ -388,15 +395,26 @@ const App = (() => {
           icon,
           zIndexOffset: f.emergency_24_7 ? 600 : (f.isRegistered ? 510 : 310)
         }).addTo(leafletMap);
+        marker._pgMeta = { id: f.id, lat: Number(f.lat), lng: Number(f.lng), name: f.name || '', actorType: 'hospital' };
         marker.bindPopup(buildFacilityPopupHtml(f));
         hospitalMarkers.push(marker);
       });
     }
   }
 
-  function setMapActorFilter(filter) {
+  function clearFocusedTempMarker() {
+    if (focusedTempMarker && leafletMap) {
+      try { leafletMap.removeLayer(focusedTempMarker); } catch (e) {}
+    }
+    focusedTempMarker = null;
+  }
+
+  function setMapActorFilter(filter, opts) {
+    const o = opts || {};
     const allowed = ['all', 'pharmacy', 'lab', 'hospital'];
     mapActorFilter = allowed.includes(filter) ? filter : 'all';
+    clearFocusedTempMarker();
+
     $$('#map-actor-filters .map-actor-chip').forEach((chip) => {
       const isAct = chip.getAttribute('data-map-filter') === mapActorFilter;
       chip.classList.toggle('active', isAct);
@@ -404,6 +422,110 @@ const App = (() => {
     });
     addPharmacyMarkers(lastDisplayedPharmacies, (p) => openDetail(p));
     addFacilityMarkersOnMap();
+
+    // Synchronisation bidirectionnelle v32.0 : les boutons carte (Pharmacies / Labos / Hôpitaux)
+    // basculent aussi la liste latérale pour afficher les mêmes structures
+    if (!o.fromHubTab && window.PGPatientCare && typeof PGPatientCare.switchMode === 'function') {
+      const targetHub = mapActorFilter === 'lab'
+        ? 'labs'
+        : (mapActorFilter === 'hospital' ? 'hospitals' : (mapActorFilter === 'pharmacy' ? 'pharmacies' : null));
+      if (targetHub && PGPatientCare.getMode && PGPatientCare.getMode() !== targetHub) {
+        PGPatientCare.switchMode(targetHub, { fromMapFilter: true });
+      }
+    }
+
+    if (leafletMap && radiusCircle && !o.skipFit) {
+      fitRadius();
+    }
+
+    if (!o.silent && !o.fromHubTab) {
+      if (mapActorFilter === 'pharmacy') {
+        showToast(lastDisplayedPharmacies.length > 0
+          ? `✚ ${lastDisplayedPharmacies.length} pharmacie(s) localisée(s) dans ${currentRadius} km`
+          : `✚ Aucune pharmacie dans ${currentRadius} km — essayez d'élargir le rayon.`, 'info');
+      } else if (mapActorFilter === 'lab') {
+        showToast(labsInRadius.length > 0
+          ? `🔬 ${labsInRadius.length} laboratoire(s) localisé(s) dans ${currentRadius} km`
+          : `🔬 Aucun laboratoire dans ${currentRadius} km — élargissez le rayon ou cliquez « 📍 Localiser ».`, 'info');
+      } else if (mapActorFilter === 'hospital') {
+        showToast(hospitalsInRadius.length > 0
+          ? `🏥 ${hospitalsInRadius.length} hôpital(aux) & clinique(s) localisé(s) dans ${currentRadius} km`
+          : `🏥 Aucun hôpital dans ${currentRadius} km — élargissez le rayon ou cliquez « 📍 Localiser ».`, 'info');
+      } else {
+        showToast(`🗺️ Carte complète : ${lastDisplayedPharmacies.length} pharm. · ${labsInRadius.length} labo(s) · ${hospitalsInRadius.length} hôp.`, 'info');
+      }
+    }
+  }
+
+  function focusActorOnMap(lat, lng, name, actorType) {
+    const la = Number(lat), lo = Number(lng);
+    if (!leafletMap || !isFinite(la) || !isFinite(lo)) return false;
+    const type = (actorType === 'lab' || actorType === 'hospital' || actorType === 'pharmacy') ? actorType : 'pharmacy';
+
+    // S'assurer que la couche correspondante est affichée sur la carte
+    if (mapActorFilter !== 'all' && mapActorFilter !== type) {
+      setMapActorFilter(type, { fromHubTab: true, silent: true, skipFit: true });
+    }
+
+    const pool = type === 'lab' ? labMarkers : (type === 'hospital' ? hospitalMarkers : pharmacyMarkers);
+    const normName = String(name || '').trim().toLowerCase();
+    const match = pool.find((m) => m && m._pgMeta && (
+      (Math.abs(m._pgMeta.lat - la) < 0.0006 && Math.abs(m._pgMeta.lng - lo) < 0.0006) ||
+      (normName && String(m._pgMeta.name || '').trim().toLowerCase() === normName)
+    ));
+
+    // Replier le bottom-sheet sur mobile pour voir immédiatement le marqueur
+    if (window.innerWidth < 768) {
+      const sheet = $('#bottom-sheet');
+      if (sheet) { sheet.classList.remove('expanded'); sheet.classList.add('collapsed'); }
+    }
+
+    leafletMap.setView([la, lo], Math.max(leafletMap.getZoom() || 14, 15), { animate: true });
+
+    if (match) {
+      clearFocusedTempMarker();
+      try { match.openPopup(); } catch (e) {}
+      return true;
+    }
+
+    // Si hors rayon actuel, poser un marqueur focalisé temporaire avec popup
+    clearFocusedTempMarker();
+    const pinCls = type === 'lab'
+      ? 'pg-actor-pin pg-actor-pin--lab'
+      : (type === 'hospital' ? 'pg-actor-pin pg-actor-pin--hospital' : 'pg-actor-pin pg-actor-pin--pharmacy');
+    const symbol = type === 'lab' ? '🔬' : (type === 'hospital' ? '🏥' : '✚');
+    const icon = L.divIcon({
+      className: 'focused-actor-marker',
+      html: `<div class="${pinCls}" aria-label="${escapeHtml(name || 'Établissement')}">${symbol}</div>`,
+      iconSize: [30, 30],
+      iconAnchor: [15, 15]
+    });
+    focusedTempMarker = L.marker([la, lo], { icon, zIndexOffset: 900 }).addTo(leafletMap);
+    const titleLabel = type === 'lab' ? '🔬 Laboratoire d\'Analyses' : (type === 'hospital' ? '🏥 Hôpital / Clinique' : '✚ Pharmacie');
+    const popupHtml = `<div class="pg-map-popup">` +
+      `<div class="pg-map-popup__type" style="background:#e0f2fe;color:#0369a1;">${titleLabel}</div>` +
+      `<div style="font-weight:800;font-size:13px;color:#0f172a;">${escapeHtml(name || 'Établissement')}</div>` +
+      `<div class="pg-map-popup__actions">` +
+      `<button type="button" class="pg-map-popup__btn pg-map-popup__btn--primary" data-map-route="1" data-lat="${escapeHtml(la)}" data-lng="${escapeHtml(lo)}" data-name="${escapeHtml(name || 'Établissement')}">🧭 Y aller</button>` +
+      `</div></div>`;
+    focusedTempMarker.bindPopup(popupHtml).openPopup();
+    return true;
+  }
+
+  function setRadiusManual(km) {
+    const val = parseInt(km, 10);
+    if (!isFinite(val) || val <= 0) return;
+    autoRadiusMode = false;
+    currentRadius = val;
+    $$('.radius-pill').forEach((p) => p.classList.toggle('active', String(p.dataset.radius) === String(val)));
+    updateAutoPillUI();
+    const pos = Geolocation.getPosition();
+    if (pos && leafletMap) {
+      drawRadiusCircle(pos, currentRadius, true);
+      fitRadius();
+      if (window.PGLocation) PGLocation.showAreaLabels(leafletMap, pos, currentRadius);
+    }
+    updatePharmacies();
   }
 
   function recenterOnUser() {
@@ -549,11 +671,11 @@ const App = (() => {
         if (!document.querySelector('link[href*="admin-portal.css"]')) {
           const l = document.createElement('link');
           l.rel = 'stylesheet';
-          l.href = 'css/admin-portal.css?v=31.0';
+          l.href = 'css/admin-portal.css?v=32.0';
           document.head.appendChild(l);
         }
         const s = document.createElement('script');
-        s.src = 'js/shared/admin-portal.js?v=31.0';
+        s.src = 'js/shared/admin-portal.js?v=32.0';
         s.onload = () => resolve(window.PGAdmin || null);
         s.onerror = () => { adminPortalPromise = null; resolve(null); };
         document.head.appendChild(s);
@@ -1537,6 +1659,10 @@ const App = (() => {
         if (p) getRoute(p.lat, p.lng, p.name);
         return;
       }
+      if (action === 'focus-ph') {
+        if (p) focusActorOnMap(p.lat, p.lng, p.name, 'pharmacy');
+        return;
+      }
       if (action === 'route-pid') {
         getRouteToPharmacy(actionEl.getAttribute('data-pid'));
         return;
@@ -1683,6 +1809,7 @@ const App = (() => {
     <div style="font-size:12px; color:#94a3b8; display:flex; align-items:center; gap:4px;">${ICON_CLOCK} ${escapeHtml(p.hours || 'Horaires non renseignés')}</div>
   </div>
   <div style="display:flex; gap:8px; flex-wrap:wrap;">
+    <button type="button" class="pharma-btn" data-action="focus-ph" style="background:rgba(16,185,129,0.14); border:1px solid rgba(52,211,153,0.45); color:#6ee7b7;">📍 Localiser</button>
     <button type="button" class="pharma-btn btn-call" data-action="call">${ICON_CALL} Appeler</button>
     <button type="button" class="pharma-btn btn-whatsapp" data-action="whatsapp">${ICON_WA} WhatsApp</button>
     <button type="button" class="pharma-btn btn-route" data-action="route">${ICON_ROUTE} Y aller</button>
@@ -3431,6 +3558,8 @@ const App = (() => {
     getMap: () => leafletMap,
     getRadius: () => currentRadius,
     setMapActorFilter,
+    focusActorOnMap,
+    setRadiusManual,
     refreshFacilityMarkers: addFacilityMarkersOnMap,
     getLoadedHealthActors: () => ({
       pharmacies: pharmaciesInRadius.slice(),
