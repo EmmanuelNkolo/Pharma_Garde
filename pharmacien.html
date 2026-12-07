@@ -10,7 +10,7 @@
   <title>Pharma-Garde — Espace Pharmacie</title>
 
   <!-- PWA & Mobile App Icons -->
-  <link rel="manifest" href="manifest.json?v=33.0">
+  <link rel="manifest" href="manifest.json?v=34.0">
   <link rel="icon" type="image/png" sizes="64x64" href="favicon.png">
   <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
   <link rel="icon" type="image/svg+xml" href="icon.svg">
@@ -33,14 +33,14 @@
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha384-sHL9NAb7lN7rfvG5lfHpm643Xkcjzp4jFvuavGOndn6pjVqS6ny56CAt3nsEVT4H" crossorigin="anonymous">
-  <link rel="stylesheet" href="css/design-system.css?v=33.0">
-  <link rel="stylesheet" href="css/pro.css?v=33.0">
-  <link rel="stylesheet" href="css/pharma-auth.css?v=33.0">
-  <link rel="stylesheet" href="css/pg-connect.css?v=33.0">
-  <link rel="stylesheet" href="css/pg-share.css?v=33.0">
-  <link rel="stylesheet" href="css/espace-pharmacie-v2.css?v=33.0">
-  <link rel="stylesheet" href="css/wellness-v12.css?v=33.0">
-  <link rel="stylesheet" href="css/pro-polish-v15.css?v=33.0">
+  <link rel="stylesheet" href="css/design-system.css?v=34.0">
+  <link rel="stylesheet" href="css/pro.css?v=34.0">
+  <link rel="stylesheet" href="css/pharma-auth.css?v=34.0">
+  <link rel="stylesheet" href="css/pg-connect.css?v=34.0">
+  <link rel="stylesheet" href="css/pg-share.css?v=34.0">
+  <link rel="stylesheet" href="css/espace-pharmacie-v2.css?v=34.0">
+  <link rel="stylesheet" href="css/wellness-v12.css?v=34.0">
+  <link rel="stylesheet" href="css/pro-polish-v15.css?v=34.0">
 </head>
 <body>
   <div class="app-container">
@@ -53,9 +53,12 @@
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="15 18 9 12 15 6"/></svg>
             <span data-i18n="back">Retour</span>
           </a>
-          <div class="lang-switch">
-            <button type="button" class="lang-switch__btn active" data-lang="fr">FR</button>
-            <button type="button" class="lang-switch__btn" data-lang="en">EN</button>
+          <div style="display:flex;align-items:center;gap:8px;">
+            <button type="button" class="pg-guide-btn" data-pgux-open-guide="pharmacy" data-pg-allow-readonly="1" title="Guide de démarrage Officine"><span class="pg-guide-btn__mark" aria-hidden="true">?</span><span>Guide</span></button>
+            <div class="lang-switch">
+              <button type="button" class="lang-switch__btn active" data-lang="fr">FR</button>
+              <button type="button" class="lang-switch__btn" data-lang="en">EN</button>
+            </div>
           </div>
         </div>
 
@@ -360,6 +363,7 @@
             💬
             <span data-pgm-unread-badge="1" style="display:none;position:absolute;top:-4px;right:-4px;min-width:16px;height:16px;padding:0 4px;border-radius:999px;background:#10b981;color:#052e16;font-size:10px;font-weight:900;align-items:center;justify-content:center;"></span>
           </button>
+          <button type="button" class="pg-guide-btn" data-pgux-open-guide="pharmacy" data-pg-allow-readonly="1" title="Guide de démarrage Officine"><span class="pg-guide-btn__mark" aria-hidden="true">?</span><span>Guide</span></button>
                     <button type="button" class="pg-icon-btn" id="btn-dev-support-header" title="Assistance Développeur" aria-label="Assistance Développeur" data-ph-action="open-support">
             🛟
           </button>
@@ -1267,21 +1271,22 @@
   <!-- Scripts (SRI SHA-384 sur CDN critiques ; Chart.js, html2pdf, grossiste/*, patient-dmp & admin-portal chargés à la demande) -->
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha384-cxOPjt7s7Iz04uaHJceBmS+qpjv2JkIHNVcuOrM+YHwZOmJGBXI00mdUXEq65HTH" crossorigin="anonymous"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js" integrity="sha384-GFr3yTh5lJznCbZfpTtXnwboFsxqtTQoeTZCRHhE0579KrRmlCzen5AA8ohaB5ug" crossorigin="anonymous"></script>
-  <script src="js/data/medicines.js?v=33.0"></script>
-  <script src="js/core/supabaseClient.js?v=33.0"></script>
-  <script src="js/core/core.js?v=33.0"></script>
-  <script src="js/core/i18n.js?v=33.0"></script>
-  <script src="js/core/geolocation.js?v=33.0"></script>
-  <script src="js/shared/pg-connect.js?v=33.0"></script>
-  <script src="js/shared/pg-share.js?v=33.0"></script>
-  <script src="js/shared/network.js?v=33.0"></script>
-  <script src="js/shared/subscription.js?v=33.0"></script>
-  <script src="js/shared/pro-geolocation.js?v=33.0"></script>
-  <script src="js/shared/push-notifications.js?v=33.0"></script>
-  <script src="js/shared/pg-messaging.js?v=33.0"></script>
-  <script src="js/pharmacie/pharmacien.js?v=33.0"></script>
-  <script src="js/pharmacie/pharmacie-spaces-controller.js?v=33.0"></script>
-  <script src="js/pharmacie/pharmacy-pro.js?v=33.0"></script>
-  <script src="js/pharmacie/pharmacy-erp.js?v=33.0"></script>
+  <script src="js/data/medicines.js?v=34.0"></script>
+  <script src="js/core/supabaseClient.js?v=34.0"></script>
+  <script src="js/shared/pg-ux-polish.js?v=34.0"></script>
+  <script src="js/core/core.js?v=34.0"></script>
+  <script src="js/core/i18n.js?v=34.0"></script>
+  <script src="js/core/geolocation.js?v=34.0"></script>
+  <script src="js/shared/pg-connect.js?v=34.0"></script>
+  <script src="js/shared/pg-share.js?v=34.0"></script>
+  <script src="js/shared/network.js?v=34.0"></script>
+  <script src="js/shared/subscription.js?v=34.0"></script>
+  <script src="js/shared/pro-geolocation.js?v=34.0"></script>
+  <script src="js/shared/push-notifications.js?v=34.0"></script>
+  <script src="js/shared/pg-messaging.js?v=34.0"></script>
+  <script src="js/pharmacie/pharmacien.js?v=34.0"></script>
+  <script src="js/pharmacie/pharmacie-spaces-controller.js?v=34.0"></script>
+  <script src="js/pharmacie/pharmacy-pro.js?v=34.0"></script>
+  <script src="js/pharmacie/pharmacy-erp.js?v=34.0"></script>
 </body>
 </html>

@@ -75,21 +75,21 @@
     : loadScriptOnce(
         'https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js',
         'sha384-NrKB+u6Ts6AtkIhwPixiKTzgSKNblyhlk0Sohlgar9UHUBzai/sgnNNWWd291xqt'
-      ).then(() => loadScriptOnce('js/shared/charts.js?v=33.0')));
+      ).then(() => loadScriptOnce('js/shared/charts.js?v=34.0')));
 
   window.PGLoadReports = () => (window.PGReports
     ? Promise.resolve(true)
-    : loadScriptOnce('js/shared/reports.js?v=33.0'));
+    : loadScriptOnce('js/shared/reports.js?v=34.0'));
 
   function loadAdminPortalOnDemand() {
     if (window.PGAdmin) return Promise.resolve(true);
     if (!document.querySelector('link[href*="admin-portal.css"]')) {
       const l = document.createElement('link');
       l.rel = 'stylesheet';
-      l.href = 'css/admin-portal.css?v=33.0';
+      l.href = 'css/admin-portal.css?v=34.0';
       document.head.appendChild(l);
     }
-    return loadScriptOnce('js/shared/admin-portal.js?v=33.0');
+    return loadScriptOnce('js/shared/admin-portal.js?v=34.0');
   }
 
   // v33.0 : Point d'entrée Admin isolé sur admin.html (chargé ici uniquement si session déjà ouverte)
@@ -2682,14 +2682,11 @@
           }
         ]
       });
-      showToast('📄 Rapport PDF généré avec succès !', 'success');
+      showToast('Rapport PDF généré.', 'success');
     };
 
-    if (window.PGSubscription) {
-      window.PGSubscription.enforcePaywall(currentDelegate, 'delegate', 'l\'export PDF certifié des rapports d\'activité', runExport);
-    } else {
-      runExport();
-    }
+    // v34.0 : Mode lecture seule — l'export PDF de l'historique reste accessible même après expiration
+    runExport();
   }
 
   function exportDelegateStatsCSV() {
@@ -2697,7 +2694,7 @@
       try {
         await window.PGLoadReports();
       } catch (e) {
-        showToast('❌ Impossible de charger le module CSV.', 'error');
+        showToast('Impossible de charger le module CSV.', 'error');
         return;
       }
       if (!window.PGReports) return;
@@ -2730,14 +2727,11 @@
         headers: ['Type', 'Date', 'Produit_ou_Pharmacie', 'Laboratoire', 'Details', 'Statut_ou_Resultat'],
         rows
       });
-      showToast('📥 Fichier CSV exporté avec succès !', 'success');
+      showToast('Fichier CSV exporté.', 'success');
     };
 
-    if (window.PGSubscription) {
-      window.PGSubscription.enforcePaywall(currentDelegate, 'delegate', 'l\'export CSV des statistiques', runCsv);
-    } else {
-      runCsv();
-    }
+    // v34.0 : Mode lecture seule — l'export CSV de l'historique reste accessible même après expiration
+    runCsv();
   }
 
   // ═══════════════════════════════════════════════════════
@@ -3215,9 +3209,11 @@
     const msgEl = document.getElementById('toast-message');
     if (!toast || !msgEl) return;
     toast.className = 'toast toast--' + type;
-    msgEl.textContent = (window.I18n && typeof I18n.translateText === 'function')
+    let txt = (window.I18n && typeof I18n.translateText === 'function')
       ? I18n.translateText(String(message || ''))
-      : message;
+      : String(message || '');
+    if (window.PGUx && typeof window.PGUx.cleanMessage === 'function') txt = window.PGUx.cleanMessage(txt);
+    msgEl.textContent = txt;
     toast.classList.add('show');
     clearTimeout(toast._timer);
     toast._timer = setTimeout(() => toast.classList.remove('show'), 3500);

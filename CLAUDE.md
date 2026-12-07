@@ -1,4 +1,4 @@
-# CLAUDE.md — Règles permanentes pour l'agent (Pharma-Garde v33.0)
+# CLAUDE.md — Règles permanentes pour l'agent (Pharma-Garde v34.0)
 
 Ce fichier est lu à chaque session. Il décrit le projet, la stack, les conventions, la base de données Supabase et la procédure de déploiement. **En cas de conflit entre une demande ponctuelle et ce fichier, signale le conflit avant d'agir.**
 
@@ -23,8 +23,9 @@ Langue du produit : **français** (avec bascule FR / EN via `js/core/i18n.js`). 
 
 ## 2. Stack technique
 
-- **Front-end** : HTML / CSS / JavaScript « vanilla » sans framework ; script de build de production `scripts/build-prod.mjs` (minification `terser`/`clean-css`, copie de `connecteur/` dans `dist/connecteur/`) et suite CI automatisée `node tests/run-all.mjs` (**23 suites**).
-- **PWA** : `manifest.json`, `sw.js` (Service Worker `pharma-garde-v33.0`, stratégie Network-First + précache intégral `Promise.allSettled`).
+- **Front-end** : HTML / CSS / JavaScript « vanilla » sans framework ; script de build de production `scripts/build-prod.mjs` (minification `terser`/`clean-css`, copie de `connecteur/` dans `dist/connecteur/`) et suite CI automatisée `node tests/run-all.mjs` (**24 suites**).
+- **PWA** : `manifest.json`, `sw.js` (Service Worker `pharma-garde-v34.0`, stratégie Network-First + précache intégral `Promise.allSettled`).
+- **UX sobre & continuité** : module `js/shared/pg-ux-polish.js` (charte « zéro émoji / zéro ! » sur tous les toasts et notifications, guide contextuel `? Guide` par espace) et mode **lecture seule** non bloquant à l'expiration d'abonnement Pro (`PGSubscription.applyReadOnlyMode`).
 - **Cartographie / géo** : Leaflet 1.9.4 (SRI SHA-384) + OpenStreetMap, Nominatim (`zoom=18` quartier exact), Overpass unifié multi-acteurs (`fetchOsmUnified`), OSRM (itinéraires), référentiel national embarqué `js/data/health-facilities-cm.js` (1 644 pharmacies, laboratoires et hôpitaux/cliniques vérifiés sur les 10 régions), plus base hors-ligne des **58 départements camerounais** (`js/shared/pro-geolocation.js`).
 - **Backend** : Supabase (PostgreSQL 17 + RLS + `pg_cron` + Realtime + 8 Edge Functions Deno, dont `pharmacy-stock-webhook` PUSH HTTPS). Projet unique : `Pharma_Garde` (`kcbcvdinuhckrpotngbw`, région `eu-west-1`).
 - **Paiements** : Mobile Money (MTN MoMo / Orange Money) via **NotchPay** (`notchpay-payment`, `notchpay-webhook`, `subscription-payment`, `doctor-consultation-payment`). Les anciennes fonctions Campay ne sont plus utilisées.

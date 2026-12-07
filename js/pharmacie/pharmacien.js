@@ -48,29 +48,29 @@
     : loadScriptOnce(
         'https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js',
         'sha384-NrKB+u6Ts6AtkIhwPixiKTzgSKNblyhlk0Sohlgar9UHUBzai/sgnNNWWd291xqt'
-      ).then(() => loadScriptOnce('js/shared/charts.js?v=33.0')));
+      ).then(() => loadScriptOnce('js/shared/charts.js?v=34.0')));
   window.PGLoadReports = () => (window.PGReports
     ? Promise.resolve(true)
-    : window.PGLoadHtml2Pdf().then(() => loadScriptOnce('js/shared/reports.js?v=33.0')));
+    : window.PGLoadHtml2Pdf().then(() => loadScriptOnce('js/shared/reports.js?v=34.0')));
   window.PGLoadWholesalerModules = () => (window.GrossisteCatalog && window.GrossisteOrders
     ? Promise.resolve(true)
-    : loadScriptOnce('js/grossiste/auth.js?v=33.0')
-        .then(() => loadScriptOnce('js/grossiste/catalog.js?v=33.0'))
-        .then(() => loadScriptOnce('js/grossiste/orders.js?v=33.0'))
-        .then(() => loadScriptOnce('js/grossiste/campaigns.js?v=33.0')));
+    : loadScriptOnce('js/grossiste/auth.js?v=34.0')
+        .then(() => loadScriptOnce('js/grossiste/catalog.js?v=34.0'))
+        .then(() => loadScriptOnce('js/grossiste/orders.js?v=34.0'))
+        .then(() => loadScriptOnce('js/grossiste/campaigns.js?v=34.0')));
   window.PGLoadPatientDmp = () => (window.PGPatientDMP
     ? Promise.resolve(true)
-    : loadScriptOnce('js/shared/patient-dmp.js?v=33.0'));
+    : loadScriptOnce('js/shared/patient-dmp.js?v=34.0'));
 
   function loadAdminPortalOnDemand() {
     if (window.PGAdmin) return Promise.resolve(true);
     if (!document.querySelector('link[href*="admin-portal.css"]')) {
       const l = document.createElement('link');
       l.rel = 'stylesheet';
-      l.href = 'css/admin-portal.css?v=33.0';
+      l.href = 'css/admin-portal.css?v=34.0';
       document.head.appendChild(l);
     }
-    return loadScriptOnce('js/shared/admin-portal.js?v=33.0');
+    return loadScriptOnce('js/shared/admin-portal.js?v=34.0');
   }
   // v33.0 : Point d'entrée Admin isolé sur admin.html (chargé ici uniquement si session déjà ouverte)
   try {
@@ -1051,7 +1051,9 @@
     const msgEl = document.getElementById('toast-message');
     if (!toast || !msgEl) return;
     toast.className = 'toast toast--' + type;
-    msgEl.textContent = (window.I18n && typeof I18n.translateText === 'function') ? I18n.translateText(String(message || '')) : message;
+    let txt = (window.I18n && typeof I18n.translateText === 'function') ? I18n.translateText(String(message || '')) : String(message || '');
+    if (window.PGUx && typeof window.PGUx.cleanMessage === 'function') txt = window.PGUx.cleanMessage(txt);
+    msgEl.textContent = txt;
     toast.classList.add('show');
     clearTimeout(toast._timer);
     toast._timer = setTimeout(() => toast.classList.remove('show'), 3800);

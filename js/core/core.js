@@ -86,7 +86,8 @@
     }
     const el = document.createElement('div');
     el.className = 'pg-toast pg-toast--' + (type || 'success');
-    const txt = (window.I18n && typeof I18n.translateText === 'function') ? I18n.translateText(String(message || '')) : message;
+    let txt = (window.I18n && typeof I18n.translateText === 'function') ? I18n.translateText(String(message || '')) : String(message || '');
+    if (window.PGUx && typeof window.PGUx.cleanMessage === 'function') txt = window.PGUx.cleanMessage(txt);
     el.textContent = txt;
     stack.appendChild(el);
     while (stack.children.length > 3) stack.removeChild(stack.firstChild);

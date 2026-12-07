@@ -48,7 +48,7 @@
     }
     if (Notification.permission === 'denied') {
       if (!silent && window.PG && typeof PG.toast === 'function') {
-        PG.toast('🔕 Notifications bloquées dans les réglages du navigateur.', 'warning');
+        PG.toast('Notifications bloquées dans les réglages du navigateur.', 'warning');
       }
       return 'denied';
     }
@@ -57,7 +57,7 @@
       if (res === 'granted') {
         setMuted(false);
         if (!silent && window.PG && typeof PG.toast === 'function') {
-          PG.toast('🔔 Alertes temps réel activées sur cet appareil !', 'success');
+          PG.toast('Alertes temps réel activées sur cet appareil.', 'success');
         }
       }
       refreshPills();
@@ -81,9 +81,12 @@
     const isHidden = typeof document !== 'undefined' && (document.hidden || document.visibilityState === 'hidden');
     if (!isHidden && !o.force) return false;
 
-    const notifTitle = String(title || 'Pharma-Garde Cameroun');
+    const rawTitle = String(title || 'Pharma-Garde Cameroun');
+    const rawBody = String(o.body || '');
+    const clean = (window.PGUx && typeof window.PGUx.cleanMessage === 'function') ? window.PGUx.cleanMessage : (s) => s;
+    const notifTitle = clean(rawTitle) || 'Pharma-Garde Cameroun';
     const payload = {
-      body: String(o.body || ''),
+      body: clean(rawBody),
       icon: o.icon || '/icon-192.png',
       badge: o.badge || '/icon-192.png',
       tag: o.tag || ('pg_' + Date.now()),
@@ -211,7 +214,10 @@
     if (originalTitle === null) originalTitle = document.title;
     if (flashTimer) { clearInterval(flashTimer); flashTimer = null; }
     let toggle = false;
-    const msg = '🔔 ' + String(label || 'Alerte Pharma-Garde');
+    const cleanLbl = (window.PGUx && typeof window.PGUx.cleanMessage === 'function')
+      ? window.PGUx.cleanMessage(String(label || 'Alerte Pharma-Garde'))
+      : String(label || 'Alerte Pharma-Garde');
+    const msg = '• ' + (cleanLbl || 'Alerte Pharma-Garde');
     flashTimer = setInterval(() => {
       if (!document.hidden) { stopTitleFlash(); return; }
       toggle = !toggle;

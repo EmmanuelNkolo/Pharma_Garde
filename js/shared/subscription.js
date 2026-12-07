@@ -188,6 +188,7 @@
     return {
       isActive,
       isTrial,
+      isReadOnly: !isActive,
       status: isActive ? (isTrial ? 'trial' : 'active') : 'expired',
       planId: sub.planId || 'trial',
       planLabel: sub.planLabel || (isTrial ? 'Essai Gratuit' : 'Abonnement Pro'),
@@ -198,6 +199,104 @@
       reference: sub.reference || '',
       amount: sub.amount || 0
     };
+  }
+
+  let readOnlyContext = null;
+  let readOnlyGuardBound = false;
+
+  function isReadOnly(userOrRole, roleOrUser) {
+    const { user, role } = normalizeUserAndRole(userOrRole, roleOrUser);
+    return !getStatusInfo(user, role).isActive;
+  }
+
+  function isAllowedFormInReadOnly(formEl) {
+    if (!formEl) return true;
+    if (formEl.closest('[data-pg-allow-readonly="1"], #pg-paywall-modal, #pg-guide-modal, #pg-support-modal, #login-screen, #g-login-screen, #doc-login-screen, #fac-login-screen')) {
+      return true;
+    }
+    const fid = String(formEl.id || '').toLowerCase();
+    return /login|register|reset|recovery|password|search|filter/.test(fid);
+  }
+
+  function bindReadOnlyGuardOnce() {
+    if (readOnlyGuardBound || typeof document === 'undefined') return;
+    readOnlyGuardBound = true;
+
+    const triggerReadOnlyNotice = (actionLabel) => {
+      const ctx = readOnlyContext;
+      const msg = 'Mode lecture seule : renouvelez votre abonnement pour enregistrer des modifications.';
+      if (window.PG && typeof window.PG.toast === 'function') {
+        window.PG.toast(msg, 'warning');
+      } else {
+        const t = document.getElementById('toast');
+        const m = document.getElementById('toast-message');
+        if (t && m) {
+          t.className = 'toast toast--warning show';
+          m.textContent = msg;
+          clearTimeout(t._timer);
+          t._timer = setTimeout(() => t.classList.remove('show'), 3800);
+        }
+      }
+      if (ctx && ctx.user) {
+        openPaywallModal(ctx.user, ctx.role, {
+          blockedFeature: actionLabel || 'l\'enregistrement de nouvelles opérations'
+        });
+      }
+    };
+
+    document.addEventListener('submit', (e) => {
+      if (!document.body || document.body.dataset.pgReadonly !== '1') return;
+      const form = e.target;
+      if (isAllowedFormInReadOnly(form)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      triggerReadOnlyNotice(form.getAttribute('data-pg-write-label') || 'la validation de ce formulaire');
+    }, true);
+
+    document.addEventListener('click', (e) => {
+      if (!document.body || document.body.dataset.pgReadonly !== '1') return;
+      const target = e.target;
+      if (!target || typeof target.closest !== 'function') return;
+      const writeBtn = target.closest('[data-pg-write="1"]');
+      if (!writeBtn) return;
+      if (writeBtn.closest('[data-pg-allow-readonly="1"], #pg-paywall-modal, #pg-guide-modal, #pg-support-modal')) return;
+      e.preventDefault();
+      e.stopPropagation();
+      triggerReadOnlyNotice(writeBtn.getAttribute('data-pg-write-label') || 'cette opération d\'écriture');
+    }, true);
+  }
+
+  /**
+   * Active ou désactive le mode Lecture Seule (abonnement expiré : consultation et exports libres,
+   * créations/modifications bloquées proprement avec lien de renouvellement).
+   */
+  function applyReadOnlyMode(userOrRole, roleOrUser) {
+    if (typeof document === 'undefined' || !document.body) return false;
+    if (!userOrRole && !roleOrUser) {
+      readOnlyContext = null;
+      if (document.body.dataset) delete document.body.dataset.pgReadonly;
+      if (document.body.classList) document.body.classList.remove('pg-readonly-mode');
+      return false;
+    }
+    const { user, role } = normalizeUserAndRole(userOrRole, roleOrUser);
+    if (!user || !user.id) {
+      readOnlyContext = null;
+      if (document.body.dataset) delete document.body.dataset.pgReadonly;
+      if (document.body.classList) document.body.classList.remove('pg-readonly-mode');
+      return false;
+    }
+    const info = getStatusInfo(user, role);
+    if (!info.isActive) {
+      readOnlyContext = { user, role };
+      if (document.body.dataset) document.body.dataset.pgReadonly = '1';
+      if (document.body.classList) document.body.classList.add('pg-readonly-mode');
+      bindReadOnlyGuardOnce();
+      return true;
+    }
+    readOnlyContext = null;
+    if (document.body.dataset) delete document.body.dataset.pgReadonly;
+    if (document.body.classList) document.body.classList.remove('pg-readonly-mode');
+    return false;
   }
 
   /**
@@ -256,32 +355,27 @@
     let bg = 'rgba(16,185,129,0.16)';
     let border = 'rgba(16,185,129,0.45)';
     let color = '#34d399';
-    let icon = '💎';
-    let text = `Pro Actif (${info.daysLeft}j)`;
+    let text = `Pro actif (${info.daysLeft} j)`;
 
     if (!info.isActive) {
-      bg = 'rgba(239,68,68,0.2)';
-      border = 'rgba(239,68,68,0.5)';
-      color = '#f87171';
-      icon = '🔒';
-      text = 'Abonnement Expiré · Renouveler';
+      bg = 'rgba(239,68,68,0.18)';
+      border = 'rgba(239,68,68,0.48)';
+      color = '#fca5a5';
+      text = 'Lecture seule · Renouveler';
     } else if (info.isTrial) {
       bg = 'rgba(251,191,36,0.16)';
       border = 'rgba(251,191,36,0.45)';
       color = '#fbbf24';
-      icon = '⏳';
-      text = `Essai Pro (${info.daysLeft}j)`;
+      text = `Essai Pro (${info.daysLeft} j)`;
     } else if (info.daysLeft <= 7) {
       bg = 'rgba(251,191,36,0.2)';
       border = 'rgba(251,191,36,0.5)';
       color = '#fbbf24';
-      icon = '⚠️';
-      text = `Expire dans ${info.daysLeft}j`;
+      text = `Expire dans ${info.daysLeft} j`;
     }
 
     container.innerHTML = `
-      <button type="button" class="pg-sub-header-btn" style="display:inline-flex;align-items:center;gap:6px;padding:5px 11px;border-radius:999px;background:${bg};border:1px solid ${border};color:${color};font-size:11.5px;font-weight:800;cursor:pointer;white-space:nowrap;transition:all 0.2s;" title="Gérer mon abonnement Pharma-Garde Pro (Échéance : ${esc(info.expiresFormatted)})">
-        <span>${icon}</span>
+      <button type="button" class="pg-sub-header-btn" data-pg-allow-readonly="1" style="display:inline-flex;align-items:center;gap:6px;padding:5px 11px;border-radius:999px;background:${bg};border:1px solid ${border};color:${color};font-size:11.5px;font-weight:800;cursor:pointer;white-space:nowrap;transition:all 0.2s;" title="Gérer mon abonnement Pharma-Garde Pro (Échéance : ${esc(info.expiresFormatted)})">
         <span>${esc(text)}</span>
       </button>
     `;
@@ -293,40 +387,54 @@
   }
 
   /**
-   * Vérifie les rappels J-7, J-3, J-1 et affiche une bannière non-intrusive
+   * Vérifie les rappels J-7, J-3, J-1, active le mode lecture seule si expiré
+   * et affiche une bannière sobre non-intrusive
    */
   function checkAndShowReminders(userOrRole, roleOrUser, targetBannerContainerId) {
     const { user, role } = normalizeUserAndRole(userOrRole, roleOrUser);
     const info = getStatusInfo(user, role);
-    if (!info.reminderLevel) return info;
+    applyReadOnlyMode(user, role);
 
     const container = targetBannerContainerId ? document.getElementById(targetBannerContainerId) : null;
+    if (!info.reminderLevel) {
+      if (container) container.innerHTML = '';
+      return info;
+    }
+
     if (container) {
       const isExpired = info.reminderLevel === 'EXPIRED';
-      const bg = isExpired
-        ? 'linear-gradient(135deg, rgba(239,68,68,0.18), rgba(185,28,28,0.1))'
-        : 'linear-gradient(135deg, rgba(245,158,11,0.16), rgba(217,119,6,0.08))';
-      const borderColor = isExpired ? 'rgba(239,68,68,0.45)' : 'rgba(251,191,36,0.4)';
-      const titleColor = isExpired ? '#f87171' : '#fbbf24';
-
-      container.innerHTML = `
-        <div style="background:${bg};border:1px solid ${borderColor};border-radius:12px;padding:12px 16px;margin-bottom:14px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
-          <div style="display:flex;align-items:center;gap:10px;">
-            <span style="font-size:20px;">${isExpired ? '🔒' : '⏰'}</span>
+      if (isExpired) {
+        container.innerHTML = `
+          <div class="pg-readonly-banner" data-pg-allow-readonly="1">
             <div>
-              <div style="font-size:13px;font-weight:800;color:${titleColor};">
-                ${isExpired ? 'Abonnement Pro arrivé à échéance' : `Rappel ${info.reminderLevel} : Votre ${esc(info.planLabel)} expire dans ${info.daysLeft} jour(s)`}
-              </div>
-              <div style="font-size:11.5px;color:#cbd5e1;">
-                ${isExpired ? 'Renouvelez maintenant par Orange Money ou MTN MoMo pour débloquer toutes les fonctionnalités Pro.' : `Échéance le ${esc(info.expiresFormatted)}. Renouvelez en 1 clic sans perte de jours.`}
+              <div class="pg-readonly-banner__tag">Mode lecture seule</div>
+              <div class="pg-readonly-banner__title">Abonnement Pro arrivé à échéance</div>
+              <div class="pg-readonly-banner__desc">
+                Vous conservez l'accès en consultation et l'export de vos données (PDF et CSV). Renouvelez votre abonnement par Orange Money ou MTN MoMo pour réactiver les créations et validations.
               </div>
             </div>
+            <button type="button" class="btn btn--primary btn--sm" id="pg-sub-reminder-cta" data-pg-allow-readonly="1" style="background:linear-gradient(135deg,#fbbf24,#d97706);color:#0f172a;font-weight:800;border:none;white-space:nowrap;">
+              Renouveler l'abonnement
+            </button>
           </div>
-          <button type="button" class="btn btn--primary btn--sm" id="pg-sub-reminder-cta" style="background:linear-gradient(135deg,#fbbf24,#d97706);color:#0f172a;font-weight:800;border:none;white-space:nowrap;">
-            ⚡ ${isExpired ? 'Activer mon Pass Pro' : 'Renouveler'}
-          </button>
-        </div>
-      `;
+        `;
+      } else {
+        container.innerHTML = `
+          <div data-pg-allow-readonly="1" style="background:linear-gradient(135deg, rgba(245,158,11,0.14), rgba(217,119,6,0.06));border:1px solid rgba(251,191,36,0.38);border-radius:12px;padding:12px 16px;margin-bottom:14px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+            <div>
+              <div style="font-size:13px;font-weight:800;color:#fbbf24;">
+                Rappel ${esc(info.reminderLevel)} : votre ${esc(info.planLabel)} expire dans ${info.daysLeft} jour(s)
+              </div>
+              <div style="font-size:11.5px;color:#cbd5e1;margin-top:2px;">
+                Échéance le ${esc(info.expiresFormatted)}. Renouvelez sans perte de jours restants.
+              </div>
+            </div>
+            <button type="button" class="btn btn--primary btn--sm" id="pg-sub-reminder-cta" data-pg-allow-readonly="1" style="background:linear-gradient(135deg,#fbbf24,#d97706);color:#0f172a;font-weight:800;border:none;white-space:nowrap;">
+              Renouveler
+            </button>
+          </div>
+        `;
+      }
       const cta = container.querySelector('#pg-sub-reminder-cta');
       if (cta) cta.addEventListener('click', () => openPaywallModal(user, role));
     }
@@ -335,7 +443,8 @@
   }
 
   /**
-   * Gatekeeper Paywall : exécute `onAllowed()` si l'abonnement est actif, sinon ouvre la modale Paywall
+   * Gatekeeper écriture : exécute `onAllowed()` si l'abonnement est actif,
+   * sinon conserve la lecture seule et ouvre la modale de renouvellement.
    */
   function enforcePaywall(userOrRole, roleOrUser, featureName, onAllowed) {
     const { user, role } = normalizeUserAndRole(userOrRole, roleOrUser);
@@ -344,11 +453,16 @@
       if (typeof onAllowed === 'function') onAllowed(info);
       return true;
     }
+    applyReadOnlyMode(user, role);
     openPaywallModal(user, role, {
-      blockedFeature: featureName || 'cette fonctionnalité professionnelle',
+      blockedFeature: featureName || 'cette opération professionnelle',
       onSuccess: onAllowed
     });
     return false;
+  }
+
+  function guardWriteAction(userOrRole, roleOrUser, actionLabel, onAllowed) {
+    return enforcePaywall(userOrRole, roleOrUser, actionLabel, onAllowed);
   }
 
   /**
@@ -377,7 +491,7 @@
         <div class="modal-header" style="background:linear-gradient(135deg,rgba(16,185,129,0.2),rgba(251,191,36,0.12));padding:16px 20px;border-bottom:1px solid rgba(255,255,255,0.08);display:flex;justify-content:space-between;align-items:flex-start;gap:12px;">
           <div>
             <div style="display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:999px;background:rgba(251,191,36,0.18);color:#fbbf24;font-size:11px;font-weight:800;margin-bottom:6px;">
-              💎 PHARMA-GARDE PRO · CAMEROUN
+              PHARMA-GARDE PRO · CAMEROUN
             </div>
             <h3 style="font-size:17px;font-weight:900;color:#fff;margin:0;line-height:1.25;">${esc(roleConfig.title)}</h3>
             <p style="font-size:12px;color:#94a3b8;margin:4px 0 0;line-height:1.4;">${esc(roleConfig.subtitle)}</p>
@@ -388,7 +502,7 @@
         <div class="modal-body" style="padding:18px 20px 28px;">
           ${opts.blockedFeature ? `
             <div style="background:rgba(239,68,68,0.14);border:1px solid rgba(239,68,68,0.4);border-radius:10px;padding:10px 14px;margin-bottom:16px;font-size:12.5px;color:#fca5a5;">
-              🔒 <strong>Accès réservé aux comptes actifs :</strong> Souscrivez ou renouvelez votre abonnement pour utiliser <em>${esc(opts.blockedFeature)}</em>.
+              <strong>Mode lecture seule :</strong> vos données restent consultables et exportables. Renouvelez votre abonnement pour réactiver <em>${esc(opts.blockedFeature)}</em>.
             </div>
           ` : ''}
 
@@ -396,14 +510,14 @@
           <div style="display:flex;justify-content:space-between;align-items:center;background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.08);border-radius:12px;padding:12px 14px;margin-bottom:16px;flex-wrap:wrap;gap:8px;">
             <div>
               <div style="font-size:11px;color:#94a3b8;text-transform:uppercase;font-weight:700;">Statut actuel du compte</div>
-              <div style="font-size:14px;font-weight:800;color:${info.isActive ? '#34d399' : '#f87171'};">
-                ${info.isActive ? `✅ ${esc(info.planLabel)} (${info.daysLeft} jours restants)` : '❌ Abonnement Expiré'}
+              <div style="font-size:14px;font-weight:800;color:${info.isActive ? '#34d399' : '#fca5a5'};">
+                ${info.isActive ? `${esc(info.planLabel)} (${info.daysLeft} jours restants)` : 'Abonnement expiré (mode lecture seule)'}
               </div>
               <div style="font-size:11.5px;color:#64748b;">Échéance : ${esc(info.expiresFormatted)}</div>
             </div>
             ${info.reference && !info.reference.startsWith('TRIAL_') ? `
               <button type="button" id="pg-sub-download-receipt" class="btn btn--secondary btn--sm" style="font-size:11.5px;">
-                🧾 Télécharger Reçu PDF
+                Télécharger reçu PDF
               </button>
             ` : ''}
           </div>
@@ -437,7 +551,7 @@
             2. Paiement Mobile Money Direct (NotchPay Sécurisé)
           </div>
           <div style="font-size:11.5px;color:#94a3b8;margin-bottom:10px;padding:8px 11px;border-radius:10px;background:rgba(16,185,129,0.08);border:1px solid rgba(52,211,153,0.28);">
-            🏦 Votre abonnement (mensuel ou annuel) est encaissé <strong>directement sur le compte officiel NotchPay Pharma-Garde</strong> et active votre compte automatiquement dès confirmation Mobile Money.
+            Votre abonnement (mensuel ou annuel) est encaissé <strong>directement sur le compte officiel NotchPay Pharma-Garde</strong> et active votre compte automatiquement dès confirmation Mobile Money.
           </div>
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:14px;">
             <button type="button" class="pg-op-btn active" data-op="om" style="min-height:44px;padding:10px 12px;border-radius:11px;border:2px solid #f97316;background:rgba(249,115,22,0.16);color:#fff;font-weight:800;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:8px;">
@@ -458,7 +572,7 @@
           <div id="pg-sub-feedback" style="display:none;padding:12px;border-radius:10px;margin-bottom:14px;font-size:12.5px;line-height:1.45;"></div>
 
           <button type="button" id="pg-sub-pay-btn" class="btn btn--primary btn--block btn--lg" style="font-weight:900;">
-            🔐 Payer ${defaultPlan.amount.toLocaleString('fr-FR')} FCFA via NotchPay &amp; Activer
+            Payer ${defaultPlan.amount.toLocaleString('fr-FR')} FCFA via NotchPay et activer
           </button>
         </div>
       </div>
@@ -499,7 +613,7 @@
           const r = c.querySelector('input[type="radio"]');
           if (r) r.checked = active;
         });
-        payBtn.innerHTML = `🔐 Payer ${selectedPlan.amount.toLocaleString('fr-FR')} FCFA via NotchPay &amp; Activer`;
+        payBtn.textContent = `Payer ${selectedPlan.amount.toLocaleString('fr-FR')} FCFA via NotchPay et activer`;
       });
     });
 
@@ -530,16 +644,16 @@
         feedbackEl.style.display = 'block';
         feedbackEl.style.background = 'rgba(239,68,68,0.15)';
         feedbackEl.style.color = '#fca5a5';
-        feedbackEl.textContent = '❌ Veuillez saisir un numéro Mobile Money camerounais valide à 9 chiffres.';
+        feedbackEl.textContent = 'Veuillez saisir un numéro Mobile Money camerounais valide à 9 chiffres.';
         return;
       }
 
       payBtn.disabled = true;
-      payBtn.textContent = '⏳ Connexion NotchPay Pharma-Garde...';
+      payBtn.textContent = 'Connexion NotchPay Pharma-Garde...';
       feedbackEl.style.display = 'block';
       feedbackEl.style.background = 'rgba(59,130,246,0.15)';
       feedbackEl.style.color = '#93c5fd';
-      feedbackEl.textContent = '📲 Initialisation de l\'encaissement sécurisé sur le compte NotchPay Pharma-Garde...';
+      feedbackEl.textContent = 'Initialisation de l\'encaissement sécurisé sur le compte NotchPay Pharma-Garde...';
 
       const activateConfirmedSub = (confirmedRef) => {
         if (!user || !user.id) return;
@@ -563,10 +677,12 @@
         };
 
         saveLocalSubscription(String(user.id), effectiveRole, newSub);
+        applyReadOnlyMode(user, effectiveRole);
+        document.querySelectorAll('.pg-readonly-banner').forEach((b) => b.remove());
 
         feedbackEl.style.background = 'rgba(16,185,129,0.2)';
         feedbackEl.style.color = '#6ee7b7';
-        feedbackEl.innerHTML = `✅ <strong>Paiement NotchPay confirmé ! Abonnement ${esc(selectedPlan.label)} activé.</strong><br>Nouvelle échéance : ${new Date(newExpMs).toLocaleDateString('fr-FR')}.`;
+        feedbackEl.innerHTML = `<strong>Paiement NotchPay confirmé. Abonnement ${esc(selectedPlan.label)} activé.</strong><br>Nouvelle échéance : ${new Date(newExpMs).toLocaleDateString('fr-FR')}.`;
 
         document.querySelectorAll('[data-pg-sub-badge]').forEach(el => {
           renderHeaderBadge(el, user, effectiveRole);
@@ -585,7 +701,7 @@
 
         // Si une transaction NotchPay est déjà en attente de validation PIN, vérifier son statut sans recréer de débit
         if (pendingNotchCheck) {
-          payBtn.textContent = '⏳ Vérification NotchPay...';
+          payBtn.textContent = 'Vérification NotchPay...';
           const { data: stCheck, error: stErr } = await window.supabase.functions.invoke('subscription-payment', {
             body: {
               action: 'status',
@@ -602,17 +718,17 @@
           if (stCheck && stCheck.status === 'FAILED') {
             pendingNotchCheck = null;
             payBtn.disabled = false;
-            payBtn.innerHTML = `🔐 Réessayer (${selectedPlan.amount.toLocaleString('fr-FR')} FCFA via NotchPay)`;
+            payBtn.textContent = `Réessayer (${selectedPlan.amount.toLocaleString('fr-FR')} FCFA via NotchPay)`;
             feedbackEl.style.background = 'rgba(239,68,68,0.18)';
             feedbackEl.style.color = '#fca5a5';
-            feedbackEl.textContent = '❌ Paiement refusé ou expiré côté NotchPay. Vous pouvez réessayer.';
+            feedbackEl.textContent = 'Paiement refusé ou expiré côté NotchPay. Vous pouvez réessayer.';
             return;
           }
           payBtn.disabled = false;
-          payBtn.innerHTML = '🔄 Revérifier mon paiement NotchPay';
+          payBtn.textContent = 'Revérifier mon paiement NotchPay';
           feedbackEl.style.background = 'rgba(245,158,11,0.16)';
           feedbackEl.style.color = '#fde68a';
-          feedbackEl.textContent = '⏳ Transaction toujours en attente sur NotchPay. Validez votre code PIN sur votre téléphone puis recliquez.';
+          feedbackEl.textContent = 'Transaction toujours en attente sur NotchPay. Validez votre code PIN sur votre téléphone puis recliquez.';
           return;
         }
 
@@ -645,15 +761,15 @@
 
         if (data.authorization_url && data.direct_charge === false) {
           feedbackEl.innerHTML = `
-            <div style="margin-bottom:8px;">💳 <strong>Finalisez votre paiement sécurisé sur NotchPay :</strong></div>
+            <div style="margin-bottom:8px;"><strong>Finalisez votre paiement sécurisé sur NotchPay :</strong></div>
             <a href="${esc(data.authorization_url)}" target="_blank" rel="noopener" class="btn btn--primary btn--sm btn--block" style="margin-bottom:8px;">
-              🔐 Ouvrir la page sécurisée NotchPay (${selectedPlan.amount.toLocaleString('fr-FR')} FCFA)
+              Ouvrir la page sécurisée NotchPay (${selectedPlan.amount.toLocaleString('fr-FR')} FCFA)
             </a>
-            <div style="font-size:11.5px;color:#cbd5e1;">⏳ Vérification automatique en cours dès validation...</div>
+            <div style="font-size:11.5px;color:#cbd5e1;">Vérification automatique en cours dès validation...</div>
           `;
           try { window.open(data.authorization_url, '_blank', 'noopener'); } catch (e) { }
         } else {
-          feedbackEl.textContent = data.message || '📲 Push USSD NotchPay envoyé ! Confirmez avec votre code PIN Mobile Money...';
+          feedbackEl.textContent = data.message || 'Demande USSD NotchPay envoyée. Confirmez avec votre code PIN Mobile Money.';
         }
 
         // Polling strict jusqu'à confirmation réelle NotchPay (interrompu si la modale est fermée)
@@ -685,16 +801,16 @@
         // Si le client n'a pas encore validé son code PIN au bout de 60s : proposer un bouton de vérification directe sans double débit
         pendingNotchCheck = { notchRef, internalRef };
         payBtn.disabled = false;
-        payBtn.innerHTML = '🔄 J\'ai validé sur mon téléphone — Vérifier NotchPay';
+        payBtn.textContent = 'J\'ai validé sur mon téléphone — Vérifier NotchPay';
         feedbackEl.style.background = 'rgba(245,158,11,0.16)';
         feedbackEl.style.color = '#fde68a';
-        feedbackEl.innerHTML = `⏳ <strong>Paiement toujours en attente de validation PIN</strong> (Réf. <code>${esc(notchRef)}</code>). Validez sur votre téléphone puis cliquez sur le bouton ci-dessous pour activer immédiatement.`;
+        feedbackEl.innerHTML = `<strong>Paiement en attente de validation PIN</strong> (Réf. <code>${esc(notchRef)}</code>). Validez sur votre téléphone puis cliquez sur le bouton ci-dessous pour activer immédiatement.`;
       } catch (err) {
         payBtn.disabled = false;
-        payBtn.innerHTML = `🔐 Réessayer (${selectedPlan.amount.toLocaleString('fr-FR')} FCFA via NotchPay)`;
+        payBtn.textContent = `Réessayer (${selectedPlan.amount.toLocaleString('fr-FR')} FCFA via NotchPay)`;
         feedbackEl.style.background = 'rgba(239,68,68,0.18)';
         feedbackEl.style.color = '#fca5a5';
-        feedbackEl.textContent = '❌ ' + (err.message || 'Erreur lors de la validation du paiement NotchPay.');
+        feedbackEl.textContent = err.message || 'Erreur lors de la validation du paiement NotchPay.';
       }
     });
   }
@@ -743,6 +859,7 @@
   let reminderBroadcastChannel = null;
 
   function unsubscribeReminders() {
+    applyReadOnlyMode(null);
     if (reminderBroadcastChannel) {
       try {
         if (window.supabase && typeof window.supabase.removeChannel === 'function') {
@@ -768,16 +885,17 @@
           const data = (payload && payload.payload) || {};
           await syncWithSupabase(user, role).catch(() => { });
           if (bannerId) checkAndShowReminders(user, role, bannerId);
+          else applyReadOnlyMode(user, role);
           const msg = data.message || `Rappel abonnement Pharma-Garde (${data.stage || 'échéance proche'}).`;
           if (window.PGNotify && typeof window.PGNotify.alert === 'function') {
-            window.PGNotify.alert('💎 Rappel Abonnement Pro', {
+            window.PGNotify.alert('Rappel Abonnement Pro', {
               body: msg,
               tag: 'pg_sub_rem_' + (data.stage || 'alert'),
               force: true,
               critical: data.stage === 'expired' || data.stage === 'j1'
             });
           } else if (window.PG && typeof window.PG.toast === 'function') {
-            window.PG.toast('💎 ' + msg, 'warning');
+            window.PG.toast(msg, 'warning');
           }
         })
         .subscribe();
@@ -788,6 +906,9 @@
   window.PGSubscription = {
     PLANS_BY_ROLE,
     getStatusInfo,
+    isReadOnly,
+    applyReadOnlyMode,
+    guardWriteAction,
     syncWithSupabase,
     renderHeaderBadge,
     checkAndShowReminders,

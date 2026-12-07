@@ -127,7 +127,9 @@
     const m = document.getElementById('toast-message');
     if (!t || !m) return;
     t.className = 'toast toast--' + (type || 'success');
-    m.textContent = msg;
+    let txt = String(msg || '');
+    if (window.PGUx && typeof window.PGUx.cleanMessage === 'function') txt = window.PGUx.cleanMessage(txt);
+    m.textContent = txt;
     t.classList.add('show');
     clearTimeout(t._pgTimer);
     t._pgTimer = setTimeout(() => t.classList.remove('show'), 3600);

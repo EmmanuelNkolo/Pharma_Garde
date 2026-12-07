@@ -10,7 +10,7 @@
   <title>Pharma-Garde — Espace Grossiste-Répartiteur B2B</title>
 
   <!-- PWA & Mobile App Icons -->
-  <link rel="manifest" href="manifest.json?v=33.0">
+  <link rel="manifest" href="manifest.json?v=34.0">
   <link rel="icon" type="image/png" sizes="64x64" href="favicon.png">
   <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
   <link rel="icon" type="image/svg+xml" href="icon.svg">
@@ -29,15 +29,15 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/design-system.css?v=33.0">
-  <link rel="stylesheet" href="css/pro.css?v=33.0">
-  <link rel="stylesheet" href="css/pharma-auth.css?v=33.0">
-  <link rel="stylesheet" href="css/espace-pharmacie-v2.css?v=33.0">
-  <link rel="stylesheet" href="css/pg-connect.css?v=33.0">
-  <link rel="stylesheet" href="css/pg-share.css?v=33.0">
-  <link rel="stylesheet" href="css/grossiste.css?v=33.0">
-  <link rel="stylesheet" href="css/wellness-v12.css?v=33.0">
-  <link rel="stylesheet" href="css/pro-polish-v15.css?v=33.0">
+  <link rel="stylesheet" href="css/design-system.css?v=34.0">
+  <link rel="stylesheet" href="css/pro.css?v=34.0">
+  <link rel="stylesheet" href="css/pharma-auth.css?v=34.0">
+  <link rel="stylesheet" href="css/espace-pharmacie-v2.css?v=34.0">
+  <link rel="stylesheet" href="css/pg-connect.css?v=34.0">
+  <link rel="stylesheet" href="css/pg-share.css?v=34.0">
+  <link rel="stylesheet" href="css/grossiste.css?v=34.0">
+  <link rel="stylesheet" href="css/wellness-v12.css?v=34.0">
+  <link rel="stylesheet" href="css/pro-polish-v15.css?v=34.0">
 </head>
 <body>
   <div class="app-container">
@@ -50,9 +50,12 @@
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="15 18 9 12 15 6"/></svg>
             <span data-i18n="back">Retour à l'accueil</span>
           </a>
-          <div class="lang-switch">
-            <button type="button" class="lang-switch__btn active" data-lang="fr">FR</button>
-            <button type="button" class="lang-switch__btn" data-lang="en">EN</button>
+          <div style="display:flex;align-items:center;gap:8px;">
+            <button type="button" class="pg-guide-btn" data-pgux-open-guide="wholesaler" data-pg-allow-readonly="1" title="Guide de démarrage Grossiste"><span class="pg-guide-btn__mark" aria-hidden="true">?</span><span>Guide</span></button>
+            <div class="lang-switch">
+              <button type="button" class="lang-switch__btn active" data-lang="fr">FR</button>
+              <button type="button" class="lang-switch__btn" data-lang="en">EN</button>
+            </div>
           </div>
         </div>
 
@@ -360,6 +363,7 @@
           <button type="button" class="btn btn--secondary btn--sm" data-pgm-open-inbox="1" data-my-role="wholesaler" style="position:relative; border-color:rgba(56,189,248,0.45); color:#7dd3fc; font-weight:800;">
             💬 Messagerie B2B <span data-pgm-unread-badge="1" style="display:none; margin-left:4px; padding:0 6px; border-radius:999px; background:#10b981; color:#052e16; font-size:10px; font-weight:900;"></span>
           </button>
+          <button type="button" class="pg-guide-btn" data-pgux-open-guide="wholesaler" data-pg-allow-readonly="1" title="Guide de démarrage Grossiste"><span class="pg-guide-btn__mark" aria-hidden="true">?</span><span>Guide</span></button>
           <div id="grossiste-sub-badge-slot" data-pg-sub-badge="true"></div>
           <div class="lang-switch">
             <button type="button" class="lang-switch__btn active" data-lang="fr">FR</button>
@@ -951,23 +955,24 @@
 
   <!-- Scripts (Supabase SRI SHA-384 + Modules Grossiste ; Leaflet / Chart.js / html2pdf / reports / admin-portal lazy-loadés) -->
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js" integrity="sha384-GFr3yTh5lJznCbZfpTtXnwboFsxqtTQoeTZCRHhE0579KrRmlCzen5AA8ohaB5ug" crossorigin="anonymous"></script>
-  <script src="js/core/supabaseClient.js?v=33.0"></script>
-  <script src="js/core/core.js?v=33.0"></script>
-  <script src="js/core/i18n.js?v=33.0"></script>
-  <script src="js/shared/network.js?v=33.0"></script>
-  <script src="js/shared/subscription.js?v=33.0"></script>
-  <script src="js/shared/pro-geolocation.js?v=33.0"></script>
-  <script src="js/client/location-intel.js?v=33.0"></script>
-  <script src="js/shared/pg-connect.js?v=33.0"></script>
-  <script src="js/shared/pg-share.js?v=33.0"></script>
-  <script src="js/grossiste/auth.js?v=33.0"></script>
-  <script src="js/grossiste/catalog.js?v=33.0"></script>
-  <script src="js/grossiste/orders.js?v=33.0"></script>
-  <script src="js/grossiste/campaigns.js?v=33.0"></script>
-  <script src="js/grossiste/stats.js?v=33.0"></script>
-  <script src="js/shared/push-notifications.js?v=33.0"></script>
-  <script src="js/shared/pg-messaging.js?v=33.0"></script>
-  <script src="js/grossiste/app.js?v=33.0"></script>
-  <script src="js/grossiste/wholesaler-pro.js?v=33.0"></script>
+  <script src="js/core/supabaseClient.js?v=34.0"></script>
+  <script src="js/shared/pg-ux-polish.js?v=34.0"></script>
+  <script src="js/core/core.js?v=34.0"></script>
+  <script src="js/core/i18n.js?v=34.0"></script>
+  <script src="js/shared/network.js?v=34.0"></script>
+  <script src="js/shared/subscription.js?v=34.0"></script>
+  <script src="js/shared/pro-geolocation.js?v=34.0"></script>
+  <script src="js/client/location-intel.js?v=34.0"></script>
+  <script src="js/shared/pg-connect.js?v=34.0"></script>
+  <script src="js/shared/pg-share.js?v=34.0"></script>
+  <script src="js/grossiste/auth.js?v=34.0"></script>
+  <script src="js/grossiste/catalog.js?v=34.0"></script>
+  <script src="js/grossiste/orders.js?v=34.0"></script>
+  <script src="js/grossiste/campaigns.js?v=34.0"></script>
+  <script src="js/grossiste/stats.js?v=34.0"></script>
+  <script src="js/shared/push-notifications.js?v=34.0"></script>
+  <script src="js/shared/pg-messaging.js?v=34.0"></script>
+  <script src="js/grossiste/app.js?v=34.0"></script>
+  <script src="js/grossiste/wholesaler-pro.js?v=34.0"></script>
 </body>
 </html>

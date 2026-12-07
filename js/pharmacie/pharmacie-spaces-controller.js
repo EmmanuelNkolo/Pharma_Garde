@@ -1053,14 +1053,12 @@
 
   async function exportStatsCSV() {
     const pharm = getActivePharmacyProfile();
-    if (window.PGSubscription && typeof window.PGSubscription.enforcePaywall === 'function') {
-      if (!window.PGSubscription.enforcePaywall(pharm, 'pharmacy', () => exportStatsCSV())) return;
-    }
+    // v34.0 : Mode lecture seule — l'export des propres données officine reste toujours accessible
     try { if (window.PGLoadReports) await window.PGLoadReports(); } catch (e) {}
-    if (!window.PGReports) { notify('❌ Module d\'export indisponible.', 'error'); return; }
+    if (!window.PGReports) { notify('Module d\'export indisponible.', 'error'); return; }
     const stock = getStockList();
     if (stock.length === 0) {
-      notify('⚠️ Votre inventaire est vide — aucun produit à exporter.', 'warning');
+      notify('Votre inventaire est vide — aucun produit à exporter.', 'warning');
       return;
     }
     const headers = ['Médicament', 'Statut Stock', 'Prix Public Saisi (FCFA)', 'Officine'];
@@ -1079,11 +1077,9 @@
 
   async function exportStatsPDF() {
     const pharm = getActivePharmacyProfile();
-    if (window.PGSubscription && typeof window.PGSubscription.enforcePaywall === 'function') {
-      if (!window.PGSubscription.enforcePaywall(pharm, 'pharmacy', () => exportStatsPDF())) return;
-    }
+    // v34.0 : Mode lecture seule — l'export PDF des rapports officine reste toujours accessible
     try { if (window.PGLoadReports) await window.PGLoadReports(); } catch (e) {}
-    if (!window.PGReports) { notify('❌ Module PDF indisponible.', 'error'); return; }
+    if (!window.PGReports) { notify('Module PDF indisponible.', 'error'); return; }
     const stats = (window.PharmDash && PharmDash.getLastStats && PharmDash.getLastStats()) || {};
     const stock = getStockList();
     const topMeds = Array.isArray(stats.top_medicines) ? stats.top_medicines : [];

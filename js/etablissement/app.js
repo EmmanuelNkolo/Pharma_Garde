@@ -24,7 +24,9 @@
     const t = document.getElementById('toast'), m = document.getElementById('toast-message');
     if (!t || !m) return;
     t.className = 'toast toast--' + (type || 'success');
-    m.textContent = (window.I18n && I18n.translateText) ? I18n.translateText(String(msg || '')) : msg;
+    let txt = (window.I18n && I18n.translateText) ? I18n.translateText(String(msg || '')) : String(msg || '');
+    if (window.PGUx && typeof window.PGUx.cleanMessage === 'function') txt = window.PGUx.cleanMessage(txt);
+    m.textContent = txt;
     t.classList.add('show');
     clearTimeout(t._timer);
     t._timer = setTimeout(() => t.classList.remove('show'), 4000);
@@ -61,7 +63,7 @@
 
   async function ensureDmpLoaded() {
     if (window.PGPatientDMP) return window.PGPatientDMP;
-    await loadScriptOnce('js/shared/patient-dmp.js?v=33.0');
+    await loadScriptOnce('js/shared/patient-dmp.js?v=34.0');
     return window.PGPatientDMP || null;
   }
 
@@ -70,10 +72,10 @@
     if (!document.querySelector('link[href*="admin-portal.css"]')) {
       const l = document.createElement('link');
       l.rel = 'stylesheet';
-      l.href = 'css/admin-portal.css?v=33.0';
+      l.href = 'css/admin-portal.css?v=34.0';
       document.head.appendChild(l);
     }
-    return loadScriptOnce('js/shared/admin-portal.js?v=33.0');
+    return loadScriptOnce('js/shared/admin-portal.js?v=34.0');
   }
 
   // v33.0 : Point d'entrée Admin isolé sur admin.html (chargé ici uniquement si session déjà ouverte)

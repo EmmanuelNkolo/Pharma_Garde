@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Pharma-Garde v33.0 — Suite de Tests Automatisés Complète (23 Suites, Zéro Dépendance)
+ * Pharma-Garde v34.0 — Suite de Tests Automatisés Complète (24 Suites, Zéro Dépendance)
  * ────────────────────────────────────────────────────────────────────────────────────
  * Exécutable localement (`node tests/run-all.mjs`) et dans GitHub Actions CI.
  */
@@ -117,7 +117,7 @@ function makeSandbox(extra = {}) {
   return vm.createContext(win);
 }
 
-console.log('🧪 Pharma-Garde v33.0 — Suite de Tests Automatisés (23 Suites)\n');
+console.log('🧪 Pharma-Garde v34.0 — Suite de Tests Automatisés (24 Suites)\n');
 
 // ════════════════════════════════════════════════════════════════
 // SUITE 1 — Syntaxe JS de tous les scripts du dépôt
@@ -608,10 +608,10 @@ console.log('▶ Suite 8 : Rotation PWA, Anti-Coupure UI & Connexions Comptes (6
 // ════════════════════════════════════════════════════════════════
 console.log('▶ Suite 9 : Audit Sécurité v19.0 (RLS SQL, CSPRNG, Edge Functions, CSP & SW)');
 {
-  // 1. Service Worker v33.0 : couverture 100% CSS + JS, allSettled, fallback HTML strict
+  // 1. Service Worker v34.0 : couverture 100% CSS + JS, allSettled, fallback HTML strict
   const swText = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
-  assert(swText.includes('Service Worker v33.0') && !swText.includes('Service Worker v6'), 'sw.js header version matches v33.0 (no stale v6 comment)');
-  assert(swText.includes("const CACHE_NAME = 'pharma-garde-v33.0'"), 'sw.js CACHE_NAME is pharma-garde-v33.0');
+  assert(swText.includes('Service Worker v34.0') && !swText.includes('Service Worker v6'), 'sw.js header version matches v34.0 (no stale v6 comment)');
+  assert(swText.includes("const CACHE_NAME = 'pharma-garde-v34.0'"), 'sw.js CACHE_NAME is pharma-garde-v34.0');
   assert(swText.includes('Promise.allSettled('), 'sw.js uses Promise.allSettled for resilient precaching');
   assert(swText.includes('isNavigation') && swText.includes('status: 503'), 'sw.js restricts /index.html offline fallback to HTML navigations only');
 
@@ -1404,7 +1404,7 @@ console.log('▶ Suite 17 : Audit v27.0 (Interconnexions, Alertes Realtime, Géo
   assert(!delJs17.includes('zoom=10') && delJs17.includes('PGLocation.reverse') && delJs17.includes('CAMEROON_DEPARTMENT_HUBS'), 'delegue.js uses exact quarter reverse geocoding and 58 Cameroon departments');
   assert(wsStatV27.includes('lookupCityHub') && phJs.includes('lookupCityHub'), 'grossiste/stats.js & pharmacien.js resolve all 58 Cameroon department hubs via PGProGeo');
   assert(coreV27.includes('coarseWait') && coreV27.includes('zoom=18'), 'core.js implements 2-stage GPS (fast coarse + GNSS) and zoom=18 quarter reverse');
-  assert(swV27.includes("CACHE_NAME = 'pharma-garde-v33.0'"), 'sw.js CACHE_NAME bumped to pharma-garde-v33.0');
+  assert(swV27.includes("CACHE_NAME = 'pharma-garde-v34.0'"), 'sw.js CACHE_NAME bumped to pharma-garde-v34.0');
 }
 
 // ════════════════════════════════════════════════════════════════
@@ -1548,9 +1548,9 @@ console.log('▶ Suite 19 : Audit v29.0 (Messagerie Unifiée, Tickets Support & 
   // 4. All 6 HTML pages mount pg-messaging.js, inbox button, and zero stale query strings
   for (const htmlFile of ['index.html', 'pharmacien.html', 'medecin.html', 'etablissement.html', 'delegue.html', 'grossiste.html']) {
     const htmlTxt = fs.readFileSync(path.join(ROOT, htmlFile), 'utf8');
-    assert(htmlTxt.includes('js/shared/pg-messaging.js?v=33.0'), `${htmlFile} loads js/shared/pg-messaging.js?v=33.0`);
+    assert(htmlTxt.includes('js/shared/pg-messaging.js?v=34.0'), `${htmlFile} loads js/shared/pg-messaging.js?v=34.0`);
     assert(htmlTxt.includes('data-pgm-open-inbox'), `${htmlFile} mounts unified messaging inbox button`);
-    assert(!htmlTxt.includes('?v=28.0') && !htmlTxt.includes('?v=29.0') && !htmlTxt.includes('?v=30.0') && !htmlTxt.includes('?v=31.0') && !htmlTxt.includes('?v=32.0'), `${htmlFile} has zero stale ?v=28.0..32.0 asset query strings`);
+    assert(!htmlTxt.includes('?v=28.0') && !htmlTxt.includes('?v=29.0') && !htmlTxt.includes('?v=30.0') && !htmlTxt.includes('?v=31.0') && !htmlTxt.includes('?v=32.0') && !htmlTxt.includes('?v=33.0'), `${htmlFile} has zero stale ?v=28.0..33.0 asset query strings`);
   }
 
   // 5. Chain 1 (ORD-* Ordonnance Sécurisée + Anti-Double-Dispensation + Chat Médecin)
@@ -1678,9 +1678,9 @@ console.log('▶ Suite 20 : Audit v30.0 (ERP Pharmacie POS/FEFO/Z/Ordonnancier/R
   const facApp20 = stripC(fs.readFileSync(path.join(ROOT, 'js/etablissement/app.js'), 'utf8'));
   const sw20 = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
 
-  assert(phHtml20.includes('id="tab-space-erp"') && phHtml20.includes('id="space-erp"') && phHtml20.includes('js/pharmacie/pharmacy-erp.js?v=33.0'), 'pharmacien.html mounts ERP space & loads pharmacy-erp.js?v=33.0');
+  assert(phHtml20.includes('id="tab-space-erp"') && phHtml20.includes('id="space-erp"') && phHtml20.includes('js/pharmacie/pharmacy-erp.js?v=34.0'), 'pharmacien.html mounts ERP space & loads pharmacy-erp.js?v=34.0');
   assert(phSp20.includes("spaceName === 'erp'") && phJs20.includes('PGPharmacyERP.cleanup'), 'Pharmacy space controller mounts ERP & logout cleans up ERP state');
-  assert(facHtml20.includes('id="ftab-sil"') && facHtml20.includes('id="ftab-billing"') && facHtml20.includes('js/etablissement/lab-sil-pro.js?v=33.0'), 'etablissement.html mounts SIL & Billing tabs and loads lab-sil-pro.js?v=33.0');
+  assert(facHtml20.includes('id="ftab-sil"') && facHtml20.includes('id="ftab-billing"') && facHtml20.includes('js/etablissement/lab-sil-pro.js?v=34.0'), 'etablissement.html mounts SIL & Billing tabs and loads lab-sil-pro.js?v=34.0');
   assert(facApp20.includes('PGLabSIL.mountSilTab') && facApp20.includes('PGLabSIL.mountBillingTab') && facApp20.includes('PGLabSIL.cleanup'), 'Facility controller wires SIL/Billing tabs & logout cleanup');
   assert(sw20.includes("'/js/pharmacie/pharmacy-erp.js'") && sw20.includes("'/js/etablissement/lab-sil-pro.js'"), 'sw.js precaches pharmacy-erp.js and lab-sil-pro.js');
 }
@@ -1763,11 +1763,11 @@ console.log('▶ Suite 21 : Audit v31.0 (Mini-SIH Hôpital ADT/Lits/DPI/PUI/Quit
   const patCare21 = stripC(fs.readFileSync(path.join(ROOT, 'js/client/patient-care.js'), 'utf8'));
   const sw21 = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
 
-  assert(facHtml21.includes('id="ftab-sih"') && facHtml21.includes('id="fpanel-sih"') && facHtml21.includes('js/etablissement/hospital-sih.js?v=33.0'), 'etablissement.html mounts Mini-SIH tab & loads hospital-sih.js?v=33.0');
+  assert(facHtml21.includes('id="ftab-sih"') && facHtml21.includes('id="fpanel-sih"') && facHtml21.includes('js/etablissement/hospital-sih.js?v=34.0'), 'etablissement.html mounts Mini-SIH tab & loads hospital-sih.js?v=34.0');
   assert(facApp21.includes('PGHospitalSIH.mountSihTab') && facApp21.includes('PGHospitalSIH.cleanup'), 'etablissement/app.js wires Mini-SIH tab & logout cleanup');
-  assert(medHtml21.includes('id="dtab-dpi"') && medHtml21.includes('id="dpanel-dpi"') && medHtml21.includes('js/medecin/doctor-dpi.js?v=33.0') && medHtml21.includes('js/shared/pg-webrtc.js?v=33.0'), 'medecin.html mounts DPI tab & loads doctor-dpi.js + pg-webrtc.js');
+  assert(medHtml21.includes('id="dtab-dpi"') && medHtml21.includes('id="dpanel-dpi"') && medHtml21.includes('js/medecin/doctor-dpi.js?v=34.0') && medHtml21.includes('js/shared/pg-webrtc.js?v=34.0'), 'medecin.html mounts DPI tab & loads doctor-dpi.js + pg-webrtc.js');
   assert(medApp21.includes('PGDoctorDPI.mountDpiTab') && medApp21.includes('PGDoctorDPI.cleanup') && medApp21.includes('PGTeleconsultRTC.openRoom') && medApp21.includes('PGTeleconsultRTC.hangup'), 'medecin/app.js wires DPI tab, WebRTC launch & logout cleanup');
-  assert(idxHtml21.includes('js/shared/pg-webrtc.js?v=33.0') && patCare21.includes('PGTeleconsultRTC.openRoom') && medStore21.includes('doctor_book_slot_safe'), 'Patient side wires WebRTC teleconsultation & anti-conflict slot booking');
+  assert(idxHtml21.includes('js/shared/pg-webrtc.js?v=34.0') && patCare21.includes('PGTeleconsultRTC.openRoom') && medStore21.includes('doctor_book_slot_safe'), 'Patient side wires WebRTC teleconsultation & anti-conflict slot booking');
   assert(sw21.includes("'/js/shared/pg-webrtc.js'") && sw21.includes("'/js/medecin/doctor-dpi.js'") && sw21.includes("'/js/etablissement/hospital-sih.js'"), 'sw.js precaches pg-webrtc.js, doctor-dpi.js & hospital-sih.js');
 }
 
@@ -1850,7 +1850,7 @@ console.log('▶ Suite 22 : Audit v32.0 (Référentiel National Cameroun, Overpa
 
   assert(appCode22.includes('PGPatientCare.switchMode(targetHub') && appCode22.includes('function focusActorOnMap') && appCode22.includes('function setRadiusManual') && appCode22.includes('data-action="focus-ph"'), 'app.js syncs map filter chips with left panel and exposes focusActorOnMap / setRadiusManual');
   assert(careCode22.includes('App.setMapActorFilter') && careCode22.includes('data-care-action="focus-fac"') && careCode22.includes('data-care-action="expand-radius"'), 'patient-care.js syncs left panel tabs with map filter and adds Localiser & Élargir le rayon buttons');
-  assert(idxHtml22.includes('js/data/health-facilities-cm.js?v=33.0') && sw22.includes("'/js/data/health-facilities-cm.js'") && sw22.includes("CACHE_NAME = 'pharma-garde-v33.0'"), 'index.html & sw.js load and precache health-facilities-cm.js under v33.0');
+  assert(idxHtml22.includes('js/data/health-facilities-cm.js?v=34.0') && sw22.includes("'/js/data/health-facilities-cm.js'") && sw22.includes("CACHE_NAME = 'pharma-garde-v34.0'"), 'index.html & sw.js load and precache health-facilities-cm.js under v34.0');
 }
 
 // ════════════════════════════════════════════════════════════════
@@ -1955,6 +1955,95 @@ console.log('▶ Suite 23 : Audit v33.0 (11 Correctifs Sécurité, Clinique, CSP
   assert(phSp23.includes("rpc('pharmacy_update_my_conventions'") && !phSp23.includes('sauvegardées en local') && !phSp23.includes('Toutes les alertes ont été marquées comme lues'), 'pharmacie-spaces-controller.js removes fake offline convention save & redundant alert toast');
   assert(phHtml23.includes('id="btn-generate-push-key"') && phSp23.includes('generatePushConnectorKey') && daemon23.includes('pushStockToCloud') && daemon23.includes('pharmacy-stock-webhook'), 'PUSH HTTPS stock synchronization UI & daemon v3.0 are wired end-to-end');
   assert(!subJs23.includes("'demo_user'"), 'subscription.js removes dead demo_user fallback');
+}
+
+// ════════════════════════════════════════════════════════════════
+// SUITE 24 — v34.0 : Lot B (Charte Sobre Zéro Émoji / Zéro !,
+//            Guide Contextuel ? par Espace & Mode Lecture Seule)
+// ════════════════════════════════════════════════════════════════
+console.log('▶ Suite 24 : Audit v34.0 (Charte Sobre Zéro Bruit, Guide par Espace & Lecture Seule Abonnement Expiré)');
+{
+  const stripC = (s) => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*/g, '');
+
+  // 1. Module js/shared/pg-ux-polish.js : présent, zéro onclick, précache SW v34.0
+  const uxPath = path.join(ROOT, 'js/shared/pg-ux-polish.js');
+  assert(fs.existsSync(uxPath), 'js/shared/pg-ux-polish.js exists');
+  const uxRaw = fs.readFileSync(uxPath, 'utf8');
+  assert(!/\sonclick\s*=\s*["']/i.test(stripC(uxRaw)), 'js/shared/pg-ux-polish.js has ZERO inline onclick handlers');
+  const sw24 = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
+  assert(sw24.includes("'/js/shared/pg-ux-polish.js'") && sw24.includes("CACHE_NAME = 'pharma-garde-v34.0'"), 'sw.js precaches pg-ux-polish.js under pharma-garde-v34.0');
+
+  // 2. Exécution VM : PGUx.cleanMessage (charte zéro émoji / zéro !) + SPACES_GUIDE 6 espaces
+  const uxCtx = makeSandbox();
+  vm.runInContext(uxRaw, uxCtx);
+  assert(uxCtx.PGUx && typeof uxCtx.PGUx.cleanMessage === 'function' && typeof uxCtx.PGUx.openGuide === 'function', 'PGUx loads cleanly in VM runtime');
+  assert(uxCtx.PGUx.cleanMessage('✅ Paiement confirmé ! Pass 24h activé !') === 'Paiement confirmé. Pass 24h activé.', 'PGUx.cleanMessage strips emojis & replaces exclamation marks cleanly');
+  assert(uxCtx.PGUx.cleanMessage('⚠️ Veuillez remplir tous les champs !') === 'Veuillez remplir tous les champs.', 'PGUx.cleanMessage cleans warning toast');
+  assert(uxCtx.PGUx.cleanMessage('🔔 Alertes temps réel activées sur cet appareil !') === 'Alertes temps réel activées sur cet appareil.', 'PGUx.cleanMessage cleans push toast');
+  assert(uxCtx.PGUx.cleanMessage('❌ Erreur : impossible de contacter le serveur.') === 'Erreur : impossible de contacter le serveur.', 'PGUx.cleanMessage preserves colon & trailing period');
+  assert(uxCtx.PGUx.cleanMessage('💎 100 FCFA — +237 699 00 11 22 (80%)') === '100 FCFA — +237 699 00 11 22 (80%)', 'PGUx.cleanMessage preserves FCFA, phone & percentages');
+  assert(uxCtx.PGUx.cleanMessage('Connexion en cours...') === 'Connexion en cours...', 'PGUx.cleanMessage preserves ellipsis');
+  assert(uxCtx.PGUx.cleanMessage('Mot de passe oublié ?') === 'Mot de passe oublié ?', 'PGUx.cleanMessage preserves question mark');
+
+  const guides = uxCtx.PGUx.SPACES_GUIDE;
+  const emojiCheckRe = /[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}]/u;
+  for (const spKey of ['patient', 'pharmacy', 'doctor', 'facility', 'delegate', 'wholesaler']) {
+    const g = guides[spKey];
+    assert(g && Array.isArray(g.steps) && g.steps.length >= 4, `PGUx.SPACES_GUIDE.${spKey} defines 4 onboarding steps`);
+    const allText = [g.spaceLabel, g.summary, ...g.steps.map((x) => `${x.title} ${x.detail}`)].join(' ');
+    assert(!emojiCheckRe.test(allText) && !allText.includes('!'), `PGUx.SPACES_GUIDE.${spKey} obeys sober zero-emoji / zero-! charter`);
+  }
+
+  // 3. Tous les 6 espaces HTML montent pg-ux-polish.js?v=34.0 et le bouton ? Guide
+  for (const htmlFile of ['index.html', 'pharmacien.html', 'medecin.html', 'etablissement.html', 'delegue.html', 'grossiste.html']) {
+    const htmlTxt = fs.readFileSync(path.join(ROOT, htmlFile), 'utf8');
+    assert(htmlTxt.includes('js/shared/pg-ux-polish.js?v=34.0'), `${htmlFile} loads js/shared/pg-ux-polish.js?v=34.0`);
+    assert(htmlTxt.includes('data-pgux-open-guide='), `${htmlFile} mounts contextual ? Guide button`);
+  }
+
+  // 4. Tous les helpers toast des 6 espaces + modules partagés filtrent via PGUx.cleanMessage
+  for (const toastFile of [
+    'js/core/core.js', 'js/client/app.js', 'js/pharmacie/pharmacien.js',
+    'js/medecin/app.js', 'js/etablissement/app.js', 'js/delegue/delegue.js',
+    'js/grossiste/app.js', 'js/shared/pg-connect.js', 'js/shared/push-notifications.js'
+  ]) {
+    const rawF = fs.readFileSync(path.join(ROOT, toastFile), 'utf8');
+    assert(rawF.includes('PGUx.cleanMessage'), `${toastFile} routes toast/notification copy through PGUx.cleanMessage`);
+  }
+
+  // 5. Mode Lecture Seule à l'expiration d'abonnement Pro (subscription.js) + exports non bloqués
+  const subCtx24 = makeSandbox();
+  const bodyClasses24 = new Set();
+  subCtx24.document.body.dataset = {};
+  subCtx24.document.body.classList = {
+    add: (c) => bodyClasses24.add(c),
+    remove: (c) => bodyClasses24.delete(c),
+    contains: (c) => bodyClasses24.has(c)
+  };
+  const bannerEl = { id: 'sub-banner-test', innerHTML: '', querySelector() { return null; } };
+  const origGetById = subCtx24.document.getElementById;
+  subCtx24.document.getElementById = (id) => (id === 'sub-banner-test' ? bannerEl : origGetById(id));
+  vm.runInContext(fs.readFileSync(path.join(ROOT, 'js/shared/subscription.js'), 'utf8'), subCtx24);
+
+  const expiredUser = { id: 'u-exp-v34', created_at: new Date(Date.now() - 40 * 86400000).toISOString() };
+  const activeUser = { id: 'u-ok-v34', created_at: new Date().toISOString() };
+
+  assert(subCtx24.PGSubscription.isReadOnly(expiredUser, 'pharmacy') === true, 'PGSubscription.isReadOnly returns true for expired pro account');
+  assert(subCtx24.PGSubscription.isReadOnly(activeUser, 'pharmacy') === false, 'PGSubscription.isReadOnly returns false for active pro account');
+  assert(subCtx24.PGSubscription.getStatusInfo(expiredUser, 'pharmacy').isReadOnly === true, 'PGSubscription.getStatusInfo exposes isReadOnly=true when expired');
+
+  subCtx24.PGSubscription.checkAndShowReminders(expiredUser, 'pharmacy', 'sub-banner-test');
+  assert(subCtx24.document.body.dataset.pgReadonly === '1' && subCtx24.document.body.classList.contains('pg-readonly-mode'), 'Expired subscription enables non-blocking read-only mode on document.body');
+  assert(bannerEl.innerHTML.includes('Mode lecture seule') && !emojiCheckRe.test(bannerEl.innerHTML) && !bannerEl.innerHTML.includes('!'), 'Expired reminder banner renders sober read-only message with zero emojis / zero !');
+
+  subCtx24.PGSubscription.unsubscribeReminders();
+  assert(!subCtx24.document.body.dataset.pgReadonly && !subCtx24.document.body.classList.contains('pg-readonly-mode'), 'Logout cleanup clears read-only mode cleanly');
+
+  // Exports CSV/PDF ouverts en lecture seule (zéro rétention des données propres)
+  const phSp24 = fs.readFileSync(path.join(ROOT, 'js/pharmacie/pharmacie-spaces-controller.js'), 'utf8');
+  const del24 = fs.readFileSync(path.join(ROOT, 'js/delegue/delegue.js'), 'utf8');
+  assert(!phSp24.includes('enforcePaywall(pharm, \'pharmacy\', () => exportStatsCSV'), 'Pharmacy CSV/PDF inventory exports remain accessible in read-only mode');
+  assert(!del24.includes('export PDF certifié des rapports') && !del24.includes('export CSV des statistiques'), 'Delegate PDF/CSV activity exports remain accessible in read-only mode');
 }
 
 console.log('\n════════════════════════════════════════════════════════════════');
