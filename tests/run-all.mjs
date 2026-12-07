@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Pharma-Garde v32.0 — Suite de Tests Automatisés Complète (22 Suites, Zéro Dépendance)
+ * Pharma-Garde v33.0 — Suite de Tests Automatisés Complète (23 Suites, Zéro Dépendance)
  * ────────────────────────────────────────────────────────────────────────────────────
  * Exécutable localement (`node tests/run-all.mjs`) et dans GitHub Actions CI.
  */
@@ -117,7 +117,7 @@ function makeSandbox(extra = {}) {
   return vm.createContext(win);
 }
 
-console.log('🧪 Pharma-Garde v32.0 — Suite de Tests Automatisés (22 Suites)\n');
+console.log('🧪 Pharma-Garde v33.0 — Suite de Tests Automatisés (23 Suites)\n');
 
 // ════════════════════════════════════════════════════════════════
 // SUITE 1 — Syntaxe JS de tous les scripts du dépôt
@@ -195,7 +195,8 @@ assert(fs.existsSync(path.join(ROOT, 'dist', 'js', 'shared', 'push-notifications
 // ════════════════════════════════════════════════════════════════
 console.log('▶ Suite 4 : Sécurité, Edge Functions, Cron, SQL & Cleanup');
 const vercel = JSON.parse(fs.readFileSync(path.join(ROOT, 'vercel.json'), 'utf8'));
-const csp = vercel.headers[0].headers.find((h) => h.key === 'Content-Security-Policy')?.value || '';
+const publicCspRule = vercel.headers.find((h) => h.source.includes('?!pharmacien') && h.headers.some((x) => x.key === 'Content-Security-Policy'));
+const csp = publicCspRule?.headers?.find((h) => h.key === 'Content-Security-Policy')?.value || '';
 const permPol = vercel.headers[0].headers.find((h) => h.key === 'Permissions-Policy')?.value || '';
 assert(vercel.buildCommand === 'node scripts/build-prod.mjs', 'vercel.json buildCommand configured');
 assert(vercel.outputDirectory === 'dist', 'vercel.json outputDirectory = dist');
@@ -607,10 +608,10 @@ console.log('▶ Suite 8 : Rotation PWA, Anti-Coupure UI & Connexions Comptes (6
 // ════════════════════════════════════════════════════════════════
 console.log('▶ Suite 9 : Audit Sécurité v19.0 (RLS SQL, CSPRNG, Edge Functions, CSP & SW)');
 {
-  // 1. Service Worker v32.0 : couverture 100% CSS + JS, allSettled, fallback HTML strict
+  // 1. Service Worker v33.0 : couverture 100% CSS + JS, allSettled, fallback HTML strict
   const swText = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
-  assert(swText.includes('Service Worker v32.0') && !swText.includes('Service Worker v6'), 'sw.js header version matches v32.0 (no stale v6 comment)');
-  assert(swText.includes("const CACHE_NAME = 'pharma-garde-v32.0'"), 'sw.js CACHE_NAME is pharma-garde-v32.0');
+  assert(swText.includes('Service Worker v33.0') && !swText.includes('Service Worker v6'), 'sw.js header version matches v33.0 (no stale v6 comment)');
+  assert(swText.includes("const CACHE_NAME = 'pharma-garde-v33.0'"), 'sw.js CACHE_NAME is pharma-garde-v33.0');
   assert(swText.includes('Promise.allSettled('), 'sw.js uses Promise.allSettled for resilient precaching');
   assert(swText.includes('isNavigation') && swText.includes('status: 503'), 'sw.js restricts /index.html offline fallback to HTML navigations only');
 
@@ -620,17 +621,18 @@ console.log('▶ Suite 9 : Audit Sécurité v19.0 (RLS SQL, CSPRNG, Edge Functio
     assert(swText.includes(`'${asset}'`), `sw.js CORE precaches ${asset}`);
   }
 
-  // 2. CSP durcie dans vercel.json
+  // 2. CSP durcie dans vercel.json (v33.0 : routes mutuellement exclusives, zéro unsafe-inline script-src, zéro 192.168.*)
   assert(csp.includes("object-src 'none'"), 'Global CSP sets object-src none');
   assert(csp.includes("base-uri 'self'"), 'Global CSP sets base-uri self');
   assert(csp.includes("form-action 'self'"), 'Global CSP sets form-action self');
   assert(csp.includes("frame-ancestors 'self'"), 'Global CSP sets frame-ancestors self');
   assert(!csp.includes("'unsafe-eval'"), 'Global CSP removes unsafe-eval (keeps wasm-unsafe-eval)');
+  assert(!/script-src[^;]*'unsafe-inline'/.test(csp), 'Global CSP removes unsafe-inline from script-src');
   assert(!csp.includes('localhost') && !csp.includes('192.168'), 'Global CSP removes localhost/LAN from public pages');
 
   const pharmHeaderRule = vercel.headers.find((h) => h.source === '/pharmacien.html');
   const pharmCsp = pharmHeaderRule?.headers?.find((h) => h.key === 'Content-Security-Policy')?.value || '';
-  assert(Boolean(pharmHeaderRule) && pharmCsp.includes('http://localhost:*') && pharmCsp.includes('http://192.168.*:*'), '/pharmacien.html has dedicated CSP allowing local POS daemon');
+  assert(Boolean(pharmHeaderRule) && pharmCsp.includes('http://localhost:*') && pharmCsp.includes('http://127.0.0.1:*') && !pharmCsp.includes('192.168'), '/pharmacien.html has dedicated CSP allowing loopback daemon without invalid 192.168 wildcard');
 
   // 3. Edge Functions : zéro secret hardcodé + comparaison en temps constant + rate-limiting DB
   assert(!adminAuthTs.includes('BOOTSTRAP_SERVER_HASH'), 'admin-auth has ZERO hardcoded BOOTSTRAP_SERVER_HASH');
@@ -1402,7 +1404,7 @@ console.log('▶ Suite 17 : Audit v27.0 (Interconnexions, Alertes Realtime, Géo
   assert(!delJs17.includes('zoom=10') && delJs17.includes('PGLocation.reverse') && delJs17.includes('CAMEROON_DEPARTMENT_HUBS'), 'delegue.js uses exact quarter reverse geocoding and 58 Cameroon departments');
   assert(wsStatV27.includes('lookupCityHub') && phJs.includes('lookupCityHub'), 'grossiste/stats.js & pharmacien.js resolve all 58 Cameroon department hubs via PGProGeo');
   assert(coreV27.includes('coarseWait') && coreV27.includes('zoom=18'), 'core.js implements 2-stage GPS (fast coarse + GNSS) and zoom=18 quarter reverse');
-  assert(swV27.includes("CACHE_NAME = 'pharma-garde-v32.0'"), 'sw.js CACHE_NAME bumped to pharma-garde-v32.0');
+  assert(swV27.includes("CACHE_NAME = 'pharma-garde-v33.0'"), 'sw.js CACHE_NAME bumped to pharma-garde-v33.0');
 }
 
 // ════════════════════════════════════════════════════════════════
@@ -1546,9 +1548,9 @@ console.log('▶ Suite 19 : Audit v29.0 (Messagerie Unifiée, Tickets Support & 
   // 4. All 6 HTML pages mount pg-messaging.js, inbox button, and zero stale query strings
   for (const htmlFile of ['index.html', 'pharmacien.html', 'medecin.html', 'etablissement.html', 'delegue.html', 'grossiste.html']) {
     const htmlTxt = fs.readFileSync(path.join(ROOT, htmlFile), 'utf8');
-    assert(htmlTxt.includes('js/shared/pg-messaging.js?v=32.0'), `${htmlFile} loads js/shared/pg-messaging.js?v=32.0`);
+    assert(htmlTxt.includes('js/shared/pg-messaging.js?v=33.0'), `${htmlFile} loads js/shared/pg-messaging.js?v=33.0`);
     assert(htmlTxt.includes('data-pgm-open-inbox'), `${htmlFile} mounts unified messaging inbox button`);
-    assert(!htmlTxt.includes('?v=28.0') && !htmlTxt.includes('?v=29.0') && !htmlTxt.includes('?v=30.0') && !htmlTxt.includes('?v=31.0'), `${htmlFile} has zero stale ?v=28.0..31.0 asset query strings`);
+    assert(!htmlTxt.includes('?v=28.0') && !htmlTxt.includes('?v=29.0') && !htmlTxt.includes('?v=30.0') && !htmlTxt.includes('?v=31.0') && !htmlTxt.includes('?v=32.0'), `${htmlFile} has zero stale ?v=28.0..32.0 asset query strings`);
   }
 
   // 5. Chain 1 (ORD-* Ordonnance Sécurisée + Anti-Double-Dispensation + Chat Médecin)
@@ -1676,9 +1678,9 @@ console.log('▶ Suite 20 : Audit v30.0 (ERP Pharmacie POS/FEFO/Z/Ordonnancier/R
   const facApp20 = stripC(fs.readFileSync(path.join(ROOT, 'js/etablissement/app.js'), 'utf8'));
   const sw20 = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
 
-  assert(phHtml20.includes('id="tab-space-erp"') && phHtml20.includes('id="space-erp"') && phHtml20.includes('js/pharmacie/pharmacy-erp.js?v=32.0'), 'pharmacien.html mounts ERP space & loads pharmacy-erp.js?v=32.0');
+  assert(phHtml20.includes('id="tab-space-erp"') && phHtml20.includes('id="space-erp"') && phHtml20.includes('js/pharmacie/pharmacy-erp.js?v=33.0'), 'pharmacien.html mounts ERP space & loads pharmacy-erp.js?v=33.0');
   assert(phSp20.includes("spaceName === 'erp'") && phJs20.includes('PGPharmacyERP.cleanup'), 'Pharmacy space controller mounts ERP & logout cleans up ERP state');
-  assert(facHtml20.includes('id="ftab-sil"') && facHtml20.includes('id="ftab-billing"') && facHtml20.includes('js/etablissement/lab-sil-pro.js?v=32.0'), 'etablissement.html mounts SIL & Billing tabs and loads lab-sil-pro.js?v=32.0');
+  assert(facHtml20.includes('id="ftab-sil"') && facHtml20.includes('id="ftab-billing"') && facHtml20.includes('js/etablissement/lab-sil-pro.js?v=33.0'), 'etablissement.html mounts SIL & Billing tabs and loads lab-sil-pro.js?v=33.0');
   assert(facApp20.includes('PGLabSIL.mountSilTab') && facApp20.includes('PGLabSIL.mountBillingTab') && facApp20.includes('PGLabSIL.cleanup'), 'Facility controller wires SIL/Billing tabs & logout cleanup');
   assert(sw20.includes("'/js/pharmacie/pharmacy-erp.js'") && sw20.includes("'/js/etablissement/lab-sil-pro.js'"), 'sw.js precaches pharmacy-erp.js and lab-sil-pro.js');
 }
@@ -1761,11 +1763,11 @@ console.log('▶ Suite 21 : Audit v31.0 (Mini-SIH Hôpital ADT/Lits/DPI/PUI/Quit
   const patCare21 = stripC(fs.readFileSync(path.join(ROOT, 'js/client/patient-care.js'), 'utf8'));
   const sw21 = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
 
-  assert(facHtml21.includes('id="ftab-sih"') && facHtml21.includes('id="fpanel-sih"') && facHtml21.includes('js/etablissement/hospital-sih.js?v=32.0'), 'etablissement.html mounts Mini-SIH tab & loads hospital-sih.js?v=32.0');
+  assert(facHtml21.includes('id="ftab-sih"') && facHtml21.includes('id="fpanel-sih"') && facHtml21.includes('js/etablissement/hospital-sih.js?v=33.0'), 'etablissement.html mounts Mini-SIH tab & loads hospital-sih.js?v=33.0');
   assert(facApp21.includes('PGHospitalSIH.mountSihTab') && facApp21.includes('PGHospitalSIH.cleanup'), 'etablissement/app.js wires Mini-SIH tab & logout cleanup');
-  assert(medHtml21.includes('id="dtab-dpi"') && medHtml21.includes('id="dpanel-dpi"') && medHtml21.includes('js/medecin/doctor-dpi.js?v=32.0') && medHtml21.includes('js/shared/pg-webrtc.js?v=32.0'), 'medecin.html mounts DPI tab & loads doctor-dpi.js + pg-webrtc.js');
+  assert(medHtml21.includes('id="dtab-dpi"') && medHtml21.includes('id="dpanel-dpi"') && medHtml21.includes('js/medecin/doctor-dpi.js?v=33.0') && medHtml21.includes('js/shared/pg-webrtc.js?v=33.0'), 'medecin.html mounts DPI tab & loads doctor-dpi.js + pg-webrtc.js');
   assert(medApp21.includes('PGDoctorDPI.mountDpiTab') && medApp21.includes('PGDoctorDPI.cleanup') && medApp21.includes('PGTeleconsultRTC.openRoom') && medApp21.includes('PGTeleconsultRTC.hangup'), 'medecin/app.js wires DPI tab, WebRTC launch & logout cleanup');
-  assert(idxHtml21.includes('js/shared/pg-webrtc.js?v=32.0') && patCare21.includes('PGTeleconsultRTC.openRoom') && medStore21.includes('doctor_book_slot_safe'), 'Patient side wires WebRTC teleconsultation & anti-conflict slot booking');
+  assert(idxHtml21.includes('js/shared/pg-webrtc.js?v=33.0') && patCare21.includes('PGTeleconsultRTC.openRoom') && medStore21.includes('doctor_book_slot_safe'), 'Patient side wires WebRTC teleconsultation & anti-conflict slot booking');
   assert(sw21.includes("'/js/shared/pg-webrtc.js'") && sw21.includes("'/js/medecin/doctor-dpi.js'") && sw21.includes("'/js/etablissement/hospital-sih.js'"), 'sw.js precaches pg-webrtc.js, doctor-dpi.js & hospital-sih.js');
 }
 
@@ -1848,7 +1850,111 @@ console.log('▶ Suite 22 : Audit v32.0 (Référentiel National Cameroun, Overpa
 
   assert(appCode22.includes('PGPatientCare.switchMode(targetHub') && appCode22.includes('function focusActorOnMap') && appCode22.includes('function setRadiusManual') && appCode22.includes('data-action="focus-ph"'), 'app.js syncs map filter chips with left panel and exposes focusActorOnMap / setRadiusManual');
   assert(careCode22.includes('App.setMapActorFilter') && careCode22.includes('data-care-action="focus-fac"') && careCode22.includes('data-care-action="expand-radius"'), 'patient-care.js syncs left panel tabs with map filter and adds Localiser & Élargir le rayon buttons');
-  assert(idxHtml22.includes('js/data/health-facilities-cm.js?v=32.0') && sw22.includes("'/js/data/health-facilities-cm.js'") && sw22.includes("CACHE_NAME = 'pharma-garde-v32.0'"), 'index.html & sw.js load and precache health-facilities-cm.js under v32.0');
+  assert(idxHtml22.includes('js/data/health-facilities-cm.js?v=33.0') && sw22.includes("'/js/data/health-facilities-cm.js'") && sw22.includes("CACHE_NAME = 'pharma-garde-v33.0'"), 'index.html & sw.js load and precache health-facilities-cm.js under v33.0');
+}
+
+// ════════════════════════════════════════════════════════════════
+// SUITE 23 — v33.0 : Correctifs Audit Sécurité 7 Décembre (11 Points)
+//            (Colonnes Pharmacies, Zéro DMP sur recherche, admin.html isolé,
+//             CSP sans unsafe-inline, sessionStorage PII, PUSH Stock HTTPS,
+//             Drapeaux cliniques anti-négation, Pass lié session, Triggers)
+// ════════════════════════════════════════════════════════════════
+console.log('▶ Suite 23 : Audit v33.0 (11 Correctifs Sécurité, Clinique, CSP, PII, PUSH Stock & Admin Isolé)');
+{
+  const stripC = (s) => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*/g, '');
+
+  // 1. SQL v33.0 + Script Purge pré-lancement
+  const sqlV33Path = path.join(ROOT, 'supabase/sql/supabase_schema_v33_audit_security_push_connector.sql');
+  const purgePath = path.join(ROOT, 'supabase/sql/purge_test_data_prelaunch.sql');
+  assert(fs.existsSync(sqlV33Path), 'SQL v33.0 audit security & PUSH connector migration exists');
+  assert(fs.existsSync(purgePath), 'Pre-launch test data purge SQL script exists');
+  const sqlV33 = fs.readFileSync(sqlV33Path, 'utf8');
+  assert(sqlV33.includes('REVOKE SELECT ON public.pharmacies FROM anon, authenticated'), 'SQL v33.0 revokes broad SELECT on public.pharmacies for anon & authenticated');
+  assert(sqlV33.includes('FUNCTION public.pharmacy_get_my_profile') && sqlV33.includes('FUNCTION public.pharmacy_update_my_conventions'), 'SQL v33.0 defines pharmacy_get_my_profile & pharmacy_update_my_conventions RPCs');
+  assert(sqlV33.includes('FUNCTION public.pharmacy_save_connector_key') && sqlV33.includes('FUNCTION public.pharmacy_get_connector_status') && sqlV33.includes('FUNCTION public.server_push_pharmacy_stock'), 'SQL v33.0 defines PUSH stock connector RPCs');
+  assert(sqlV33.includes('v_phone_norm') && sqlV33.includes('v_recent_phone >= 25') && sqlV33.includes("server_check_rate_limit('req_pass:' || v_pass_ref, 30, 86400, 'fail')"), 'SQL v33.0 strengthens patient_create_request rate limits per phone & per Pass 24h');
+  assert(sqlV33.includes("p.prorettype = 'pg_catalog.trigger'::regtype") && sqlV33.includes('REVOKE ALL ON FUNCTION'), 'SQL v33.0 revokes EXECUTE on all public trigger functions from PUBLIC/anon/authenticated');
+
+  // 2. Sécurité clinique critique (Point 10) : "pas normal" / "non négatif" / "anormal" NE doivent JAMAIS retourner "normal"
+  const labCtx23 = makeSandbox();
+  vm.runInContext(fs.readFileSync(path.join(ROOT, 'js/etablissement/lab-results-module.js'), 'utf8'), labCtx23);
+  assert(labCtx23.PGLabManager.computeAutoFlag('pas normal', 'Normal') === 'high', 'Clinical safety: "pas normal" is flagged high (NEVER normal)');
+  assert(labCtx23.PGLabManager.computeAutoFlag('non normal', 'Normal') === 'high', 'Clinical safety: "non normal" is flagged high (NEVER normal)');
+  assert(labCtx23.PGLabManager.computeAutoFlag('non négatif', 'Négatif') === 'high', 'Clinical safety: "non négatif" is flagged high (NEVER normal)');
+  assert(labCtx23.PGLabManager.computeAutoFlag('anormal', 'Normal') === 'high', 'Clinical safety: "anormal" is flagged high (NEVER normal)');
+  assert(labCtx23.PGLabManager.computeAutoFlag('hors norme', 'Normal') === 'high', 'Clinical safety: "hors norme" is flagged high (NEVER normal)');
+  assert(labCtx23.PGLabManager.computeAutoFlag('Négatif', 'Négatif') === 'normal', 'Clinical safety: exact "Négatif" returns normal');
+  assert(labCtx23.PGLabManager.computeAutoFlag('Non réactif', 'Négatif') === 'normal', 'Clinical safety: exact "Non réactif" returns normal');
+  assert(labCtx23.PGLabManager.computeAutoFlag('Positif +++', 'Négatif') === 'critical', 'Clinical safety: "Positif +++" returns critical');
+
+  const labWhTs = fs.readFileSync(path.join(ROOT, 'supabase/functions/lab-results-webhook/index.ts'), 'utf8');
+  assert(labWhTs.includes('pas\\s+normal') && labWhTs.includes('non[\\s-]+normal') && labWhTs.includes('non[\\s-]+n[ée]gatif') && labWhTs.includes('"uninterpreted"'), 'lab-results-webhook guards negated normality and avoids blind normal fallback');
+
+  // 3. Edge Functions durcies (Points 6 & 11 + préfixes MTN 680-685)
+  const npPay23 = fs.readFileSync(path.join(ROOT, 'supabase/functions/notchpay-payment/index.ts'), 'utf8');
+  const npWh23 = fs.readFileSync(path.join(ROOT, 'supabase/functions/notchpay-webhook/index.ts'), 'utf8');
+  const subPay23 = fs.readFileSync(path.join(ROOT, 'supabase/functions/subscription-payment/index.ts'), 'utf8');
+  const docPay23 = fs.readFileSync(path.join(ROOT, 'supabase/functions/doctor-consultation-payment/index.ts'), 'utf8');
+  const stockWhPath = path.join(ROOT, 'supabase/functions/pharmacy-stock-webhook/index.ts');
+  assert(fs.existsSync(stockWhPath), 'pharmacy-stock-webhook Edge Function exists');
+  const stockWh23 = fs.readFileSync(stockWhPath, 'utf8');
+
+  assert(npPay23.includes('p_mode: "fail"') && npPay23.includes('rl.blocked === true') && npPay23.includes('sidMatches') && npPay23.includes('rowType === "client_pass_24h"'), 'notchpay-payment fixes rate-limit check, binds Pass 24h to session_id/phone & removes silent type fallback');
+  assert(npWh23.includes('resolvedTxType') && !npWh23.includes('metadata?.type || "client_pass_24h"'), 'notchpay-webhook removes blind fallback to client_pass_24h');
+  assert(subPay23.includes('68[0-5]') && docPay23.includes('68[0-5]'), 'subscription-payment & doctor-consultation-payment align MTN prefixes to 68[0-5]');
+  assert(stockWh23.includes('PG_PHARM_KEY_V33::') && stockWh23.includes('server_push_pharmacy_stock') && stockWh23.includes('MAX_BODY_BYTES') && stockWh23.includes('x-pharmacy-key'), 'pharmacy-stock-webhook authenticates SHA-256 key, enforces size/rate limits & pushes stock via RPC');
+
+  // 4. Isolation portail admin (Point 3) + CSP stricte sans inline <script> (Point 4)
+  const adminHtmlPath = path.join(ROOT, 'admin.html');
+  assert(fs.existsSync(adminHtmlPath) && fs.existsSync(path.join(ROOT, 'dist', 'admin.html')), 'Dedicated admin.html exists in source and dist/');
+  const adminHtml = fs.readFileSync(adminHtmlPath, 'utf8');
+  assert(adminHtml.includes('noindex, nofollow') && !/<script(?![^>]*\bsrc=)[^>]*>/i.test(adminHtml) && !/\son[a-z]+\s*=/i.test(adminHtml), 'admin.html sets noindex/nofollow and has ZERO inline script or on* handler');
+
+  const adminHeaderRule = vercel.headers.find((h) => h.source === '/admin.html');
+  const adminCsp = adminHeaderRule?.headers?.find((h) => h.key === 'Content-Security-Policy')?.value || '';
+  const adminRobots = adminHeaderRule?.headers?.find((h) => h.key === 'X-Robots-Tag')?.value || '';
+  assert(Boolean(adminHeaderRule) && adminRobots.includes('noindex') && adminCsp.includes("frame-ancestors 'none'") && !/script-src[^;]*'unsafe-inline'/.test(adminCsp), 'vercel.json enforces strict CSP, frame-ancestors none & X-Robots-Tag noindex on /admin.html');
+  assert(csp.includes('overpass.private.coffee') && csp.includes('maps.mail.ru'), 'vercel.json CSP whitelists Overpass mirrors (overpass.private.coffee, maps.mail.ru)');
+
+  for (const pubFile of ['js/client/app.js', 'js/pharmacie/pharmacien.js', 'js/medecin/app.js', 'js/etablissement/app.js', 'js/delegue/delegue.js', 'js/grossiste/app.js']) {
+    const pubJs = stripC(fs.readFileSync(path.join(ROOT, pubFile), 'utf8'));
+    assert(!pubJs.includes("get('admin') === '1'") && !pubJs.includes('e.key.toLowerCase() === \'a\''), `${pubFile} removes public ?admin=1 and Ctrl+Shift+A admin entrypoints`);
+  }
+  for (const page of ['index.html', 'pharmacien.html', 'medecin.html', 'etablissement.html', 'delegue.html', 'grossiste.html', 'admin.html']) {
+    const html = fs.readFileSync(path.join(ROOT, page), 'utf8');
+    assert(!/<script(?![^>]*\bsrc=)[^>]*>/i.test(html), `${page} has ZERO inline <script> tags (strict CSP compliance)`);
+  }
+  for (const printMod of ['js/etablissement/hospital-sih.js', 'js/etablissement/lab-sil-pro.js', 'js/medecin/doctor-dpi.js', 'js/pharmacie/pharmacy-erp.js', 'js/shared/patient-dmp.js']) {
+    const modTxt = fs.readFileSync(path.join(ROOT, printMod), 'utf8');
+    assert(!/<script[\s>]/i.test(modTxt), `${printMod} has ZERO inline <script> in generated print HTML`);
+  }
+
+  // 5. Zéro DMP sur recherche (Point 2) & PII patient en sessionStorage (Point 5)
+  const cliApp23 = stripC(fs.readFileSync(path.join(ROOT, 'js/client/app.js'), 'utf8'));
+  assert(!cliApp23.includes("category: 'pharmacy_dispensation'"), 'client/app.js no longer writes pharmacy_dispensation to DMP on search');
+  assert(!cliApp23.includes('Carte recentrée'), 'client/app.js removes redundant "Carte recentrée" toast');
+  assert(cliApp23.includes("sessionStorage.setItem('pharma_active_requests'") && cliApp23.includes('sessionStorage.setItem(SAVED_RESERVATIONS_KEY'), 'client/app.js keeps active requests & reservations in sessionStorage');
+
+  const payCtx23 = makeSandbox();
+  vm.runInContext(fs.readFileSync(path.join(ROOT, 'js/client/payment.js'), 'utf8'), payCtx23);
+  payCtx23.Payment.createSession('TX_V33_PII', '699445566');
+  const lsPassRaw = payCtx23.localStorage.getItem('pharmagarde_payment_session') || '';
+  assert(!lsPassRaw.includes('699445566') && payCtx23.localStorage.getItem('pharmagarde_client_phone') === null, 'Payment.createSession stores ZERO plaintext phone PII in localStorage');
+  assert(payCtx23.sessionStorage.getItem('pharmagarde_client_phone') === '699445566' && typeof payCtx23.Payment.clearAllClientData === 'function', 'Payment keeps phone strictly in sessionStorage and exports clearAllClientData()');
+  payCtx23.Payment.clearAllClientData();
+  assert(payCtx23.sessionStorage.getItem('pharmagarde_client_phone') === null && payCtx23.Payment.hasActiveSession() === false, 'Payment.clearAllClientData purges session & phone cleanly');
+
+  // 6. Profil officine via RPC privé (Point 1), PUSH stock daemon & conventions honnêtes (Points 6 & 7) & subscription propre
+  const phRaw23 = fs.readFileSync(path.join(ROOT, 'js/pharmacie/pharmacien.js'), 'utf8');
+  const phSp23 = stripC(fs.readFileSync(path.join(ROOT, 'js/pharmacie/pharmacie-spaces-controller.js'), 'utf8'));
+  const phHtml23 = fs.readFileSync(path.join(ROOT, 'pharmacien.html'), 'utf8');
+  const daemon23 = fs.readFileSync(path.join(ROOT, 'connecteur/pharmagarde-connector-daemon.js'), 'utf8');
+  const subJs23 = stripC(fs.readFileSync(path.join(ROOT, 'js/shared/subscription.js'), 'utf8'));
+
+  assert(phRaw23.includes("supabase.rpc('pharmacy_get_my_profile')"), 'pharmacien.js loads own private pharmacy columns via pharmacy_get_my_profile RPC');
+  assert(phSp23.includes("rpc('pharmacy_update_my_conventions'") && !phSp23.includes('sauvegardées en local') && !phSp23.includes('Toutes les alertes ont été marquées comme lues'), 'pharmacie-spaces-controller.js removes fake offline convention save & redundant alert toast');
+  assert(phHtml23.includes('id="btn-generate-push-key"') && phSp23.includes('generatePushConnectorKey') && daemon23.includes('pushStockToCloud') && daemon23.includes('pharmacy-stock-webhook'), 'PUSH HTTPS stock synchronization UI & daemon v3.0 are wired end-to-end');
+  assert(!subJs23.includes("'demo_user'"), 'subscription.js removes dead demo_user fallback');
 }
 
 console.log('\n════════════════════════════════════════════════════════════════');

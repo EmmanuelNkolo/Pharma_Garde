@@ -314,16 +314,16 @@ Deno.serve(async (req: Request) => {
     }
     const supabase = createClient(supabaseUrl, supabaseServiceKey);
 
-    // Rate-limit persistant par IP (anti-abus / anti-scan de références)
+    // Rate-limit persistant par IP (anti-abus / anti-scan de références — v33.0: mode 'fail' + champ `blocked`)
     const clientIp = getClientIp(req);
     const rlMax = action === "collect" ? 15 : 60;
     const { data: rl } = await supabase.rpc("server_check_rate_limit", {
       p_key: `notch_pass:${action}:${clientIp}`,
       p_max: rlMax,
       p_window_seconds: 300,
-      p_mode: "consume",
+      p_mode: "fail",
     });
-    if (rl && rl.allowed === false) {
+    if (rl && rl.blocked === true) {
       return jsonResp({ success: false, error: "Trop de tentatives. Veuillez patienter quelques minutes." }, 429);
     }
 
@@ -331,20 +331,26 @@ Deno.serve(async (req: Request) => {
       const cleanedPhone = normalizePhone(phone);
       const pendingRef = String(reqData?.pending_reference || reference || "").trim();
 
-      // A. Jeton HMAC signé `pass_token` (vérification cryptographique instantanée)
+      // A. Jeton HMAC signé `pass_token` — v33.0 : lié strictement à `session_id` (et téléphone si fourni)
       if (passToken) {
         const verified = await verifyPassToken(passToken, supabaseServiceKey);
         if (verified && verified.ref) {
-          return jsonResp({
-            success: true,
-            active: true,
-            reference: String(verified.ref),
-            created_at: String(verified.iat_iso || new Date().toISOString()),
-            expires_at: new Date(Number(verified.exp)).toISOString(),
-            phone: String(verified.phone || cleanedPhone),
-            pass_token: passToken,
-            source: "signed_token",
-          }, 200);
+          const tokenSid = String(verified.sid || "").trim();
+          const tokenPhone = normalizePhone(verified.phone || "");
+          const sidMatches = !tokenSid || (sessionId.length >= 20 && timingSafeEqual(tokenSid, sessionId));
+          const phoneMatches = !cleanedPhone || !tokenPhone || timingSafeEqual(tokenPhone, cleanedPhone);
+          if (sidMatches && phoneMatches) {
+            return jsonResp({
+              success: true,
+              active: true,
+              reference: String(verified.ref),
+              created_at: String(verified.iat_iso || new Date().toISOString()),
+              expires_at: new Date(Number(verified.exp)).toISOString(),
+              phone: tokenPhone || cleanedPhone,
+              pass_token: passToken,
+              source: "signed_token",
+            }, 200);
+          }
         }
       }
 
@@ -356,8 +362,11 @@ Deno.serve(async (req: Request) => {
           .eq("reference", pendingRef)
           .maybeSingle();
 
-        const rowType = String(existingRow?.metadata?.type || "client_pass_24h").toLowerCase();
-        if (existingRow && rowType === "client_pass_24h" && isPaidStatus(existingRow.status) && Number(existingRow.amount || 0) >= PASS_24H_AMOUNT_XAF) {
+        // v33.0 : exiger EXPLICITEMENT metadata.type === "client_pass_24h" (zéro fallback sur paiement sans type)
+        const rowType = String(existingRow?.metadata?.type || "").toLowerCase();
+        const rowSid = String(existingRow?.metadata?.session_id || "").trim();
+        const rowSidOk = !rowSid || (sessionId.length >= 20 && timingSafeEqual(rowSid, sessionId));
+        if (existingRow && rowType === "client_pass_24h" && rowSidOk && isPaidStatus(existingRow.status) && Number(existingRow.amount || 0) >= PASS_24H_AMOUNT_XAF) {
           const startMs = getPassStartMs(existingRow);
           const startIso = new Date(startMs).toISOString();
           const expMs = startMs + SESSION_DURATION_MS;
@@ -366,7 +375,7 @@ Deno.serve(async (req: Request) => {
             const signed = await signPassToken({
               ref: existingRow.reference,
               phone: resolvedPhone,
-              sid: sessionId || existingRow.metadata?.session_id || "",
+              sid: sessionId || rowSid || "",
               iat_iso: startIso,
               exp: expMs
             }, supabaseServiceKey);
@@ -384,12 +393,12 @@ Deno.serve(async (req: Request) => {
           }
         }
 
-        if (notchPub && (!existingRow || rowType === "client_pass_24h")) {
+        if (notchPub && existingRow && rowType === "client_pass_24h" && rowSidOk) {
           try {
             const live = await fetchNotchPayStatus(pendingRef, notchPub);
             const liveType = String(live.tx?.metadata?.type || existingRow?.metadata?.type || "").toLowerCase();
-            const isPassTx = !liveType || liveType === "client_pass_24h";
-            if (live.mappedStatus === "SUCCESSFUL" && isPassTx && live.amount >= PASS_24H_AMOUNT_XAF) {
+            const isPassTx = liveType === "client_pass_24h";
+            if (live.mappedStatus === "SUCCESSFUL" && isPassTx && live.amount >= PASS_24H_AMOUNT_XAF && live.currency === "XAF") {
               const resolvedPhone = cleanedPhone || live.phone;
               const confirmedIso = existingRow?.metadata?.confirmed_at || new Date().toISOString();
               const startMs = new Date(confirmedIso).getTime();
@@ -631,9 +640,13 @@ Deno.serve(async (req: Request) => {
         .maybeSingle();
 
       if (existingRow && isPaidStatus(existingRow.status)) {
-        const rowType = String(existingRow.metadata?.type || "client_pass_24h").toLowerCase();
+        const rowType = String(existingRow.metadata?.type || "").toLowerCase();
+        const rowSid = String(existingRow.metadata?.session_id || "").trim();
         if (rowType !== "client_pass_24h" || Number(existingRow.amount || 0) < PASS_24H_AMOUNT_XAF) {
           return jsonResp({ success: false, error: "Transaction non valide pour un Pass 24h." }, 403);
+        }
+        if (rowSid && sessionId.length >= 20 && !timingSafeEqual(rowSid, sessionId)) {
+          return jsonResp({ success: false, error: "Cette transaction est liée à une autre session." }, 403);
         }
         const startMs = getPassStartMs(existingRow);
         const startIso = new Date(startMs).toISOString();
@@ -681,7 +694,7 @@ Deno.serve(async (req: Request) => {
 
       const live = await fetchNotchPayStatus(reference, notchPub);
       const resolvedPhone = cleanedPhone || live.phone || normalizePhone(existingRow?.metadata?.phone);
-      const txType = String(live.tx?.metadata?.type || existingRow?.metadata?.type || "client_pass_24h").toLowerCase();
+      const txType = String(live.tx?.metadata?.type || existingRow?.metadata?.type || "").toLowerCase();
 
       if (live.mappedStatus === "SUCCESSFUL" && (txType !== "client_pass_24h" || live.amount < PASS_24H_AMOUNT_XAF || live.currency !== "XAF")) {
         return jsonResp({ success: false, error: "Montant, devise (XAF) ou type de transaction invalide pour un Pass 24h." }, 403);

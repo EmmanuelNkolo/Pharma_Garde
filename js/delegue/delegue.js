@@ -75,40 +75,29 @@
     : loadScriptOnce(
         'https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js',
         'sha384-NrKB+u6Ts6AtkIhwPixiKTzgSKNblyhlk0Sohlgar9UHUBzai/sgnNNWWd291xqt'
-      ).then(() => loadScriptOnce('js/shared/charts.js?v=32.0')));
+      ).then(() => loadScriptOnce('js/shared/charts.js?v=33.0')));
 
   window.PGLoadReports = () => (window.PGReports
     ? Promise.resolve(true)
-    : loadScriptOnce('js/shared/reports.js?v=32.0'));
+    : loadScriptOnce('js/shared/reports.js?v=33.0'));
 
   function loadAdminPortalOnDemand() {
     if (window.PGAdmin) return Promise.resolve(true);
     if (!document.querySelector('link[href*="admin-portal.css"]')) {
       const l = document.createElement('link');
       l.rel = 'stylesheet';
-      l.href = 'css/admin-portal.css?v=32.0';
+      l.href = 'css/admin-portal.css?v=33.0';
       document.head.appendChild(l);
     }
-    return loadScriptOnce('js/shared/admin-portal.js?v=32.0');
+    return loadScriptOnce('js/shared/admin-portal.js?v=33.0');
   }
 
+  // v33.0 : Point d'entrée Admin isolé sur admin.html (chargé ici uniquement si session déjà ouverte)
   try {
-    if (sessionStorage.getItem('pharmagarde_super_admin_session') || sessionStorage.getItem('pharmagarde_admin_session_v13') || /[?&]admin=1\b/.test(window.location.search)) {
+    if (sessionStorage.getItem('pharmagarde_super_admin_session')) {
       loadAdminPortalOnDemand().catch(() => {});
     }
   } catch (e) {}
-
-  document.addEventListener('keydown', (e) => {
-    if (e.ctrlKey && e.shiftKey && (e.key === 'A' || e.key === 'a')) {
-      loadAdminPortalOnDemand()
-        .then(() => {
-          if (!window.PGAdmin) return;
-          if (PGAdmin.isAdmin && PGAdmin.isAdmin() && PGAdmin.openConsoleModal) PGAdmin.openConsoleModal();
-          else if (PGAdmin.openUnlockModal) PGAdmin.openUnlockModal(PGAdmin.openConsoleModal);
-        })
-        .catch(() => {});
-    }
-  });
 
   // ═══════════════════════════════════════════════════════
   //  INITIALIZATION (Verified JWT Session Only)

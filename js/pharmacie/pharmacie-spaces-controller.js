@@ -324,7 +324,6 @@
     notifications.forEach((n) => { n.unread = false; });
     updateNotifBadge();
     renderNotifications();
-    notify('✅ Toutes les alertes ont été marquées comme lues.', 'info');
   }
 
   function navigateToNotification(notifId) {
@@ -531,23 +530,31 @@
     const p = getActivePharmacyProfile();
     const k = scopedKey('pharmagarde_insurance_conventions');
     if (k) { try { localStorage.setItem(k, JSON.stringify(activeInsurances)); } catch (e) {} }
-    if (p && p.id && window.supabase) {
-      try {
-        const { error } = await window.supabase
+    if (!p || !p.id || !window.supabase) {
+      notify('Modifications non enregistrées en base : connectez-vous à Internet puis réessayez.', 'error');
+      return false;
+    }
+    try {
+      let err = null;
+      if (typeof window.supabase.rpc === 'function') {
+        const res = await window.supabase.rpc('pharmacy_update_my_conventions', { p_conventions: activeInsurances });
+        err = res && res.error ? res.error : null;
+      } else {
+        const res = await window.supabase
           .from('pharmacies')
           .update({ insurance_conventions: activeInsurances })
           .eq('id', p.id);
-        if (error) throw error;
-        p.insurance_conventions = Object.assign({}, activeInsurances);
-        notify('✅ Conventions d\'assurances enregistrées en base.', 'success');
-        return;
-      } catch (e) {
-        console.error('saveInsuranceConventions error:', e);
-        notify('❌ Erreur d\'enregistrement des conventions : ' + (e && e.message ? e.message : 'vérifiez votre connexion'), 'error');
-        return;
+        err = res && res.error ? res.error : null;
       }
+      if (err) throw err;
+      p.insurance_conventions = Object.assign({}, activeInsurances);
+      notify('Conventions d\'assurances enregistrées en base.', 'success');
+      return true;
+    } catch (e) {
+      console.error('saveInsuranceConventions error:', e);
+      notify('Échec de l\'enregistrement des conventions : ' + (e && e.message ? e.message : 'vérifiez votre connexion'), 'error');
+      return false;
     }
-    notify('✅ Conventions d\'assurances enregistrées.', 'success');
   }
 
   // ═════════════════════════════════════════════════════════
@@ -697,16 +704,103 @@
     }
   }
 
+  const PUSH_WEBHOOK_URL = 'https://kcbcvdinuhckrpotngbw.supabase.co/functions/v1/pharmacy-stock-webhook';
+  const CONNECTOR_SYNC_INTERVAL_SEC = 600; // 10 minutes (repli local si mode PUSH serveur non actif)
+
+  async function sha256HexClient(text) {
+    if (!window.crypto || !window.crypto.subtle) {
+      throw new Error('WebCrypto SHA-256 requis (HTTPS).');
+    }
+    const buf = await window.crypto.subtle.digest('SHA-256', new TextEncoder().encode(String(text || '')));
+    return Array.from(new Uint8Array(buf), (b) => b.toString(16).padStart(2, '0')).join('');
+  }
+
+  // v33.0 (Point 6) : Génère une clé PUSH d'officine (`PG-PH-...`), n'enregistre que son empreinte SHA-256 en base
+  async function generatePushConnectorKey() {
+    if (!window.supabase || typeof window.supabase.rpc !== 'function') {
+      notify('Connexion base requise pour générer une clé connecteur PUSH.', 'error');
+      return null;
+    }
+    try {
+      const bytes = new Uint8Array(18);
+      window.crypto.getRandomValues(bytes);
+      const rawKey = 'PG-PH-' + Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('').toUpperCase();
+      const keyHash = await sha256HexClient('PG_PHARM_KEY_V33::' + rawKey);
+      const keyPrefix = rawKey.slice(0, 10) + '••••' + rawKey.slice(-4);
+
+      const { data, error } = await window.supabase.rpc('pharmacy_save_connector_key', {
+        p_key_hash: keyHash,
+        p_key_prefix: keyPrefix,
+        p_source: 'daemon_push'
+      });
+      if (error || !data || !data.ok) throw new Error((error && error.message) || 'Enregistrement clé refusé');
+      logConnectorActivity('info', `Clé PUSH générée (${keyPrefix}). Configurez pharmacy_push_key dans connector-config.json.`);
+      await loadPushConnectorStatus();
+      return { rawKey, keyPrefix, webhookUrl: PUSH_WEBHOOK_URL };
+    } catch (e) {
+      notify('Impossible de générer la clé PUSH : ' + (e && e.message ? e.message : 'erreur serveur'), 'error');
+      return null;
+    }
+  }
+
+  async function loadPushConnectorStatus() {
+    if (!window.supabase || typeof window.supabase.rpc !== 'function') return null;
+    try {
+      const { data, error } = await window.supabase.rpc('pharmacy_get_connector_status');
+      if (error || !data) return null;
+      if (data.last_sync_at) {
+        const ageMin = Math.round((Date.now() - new Date(data.last_sync_at).getTime()) / 60000);
+        const isFresh = ageMin <= 30;
+        const statusEl = document.getElementById('connector-test-status');
+        if (statusEl) {
+          const color = isFresh ? '#34d399' : '#fbbf24';
+          statusEl.innerHTML = `<div style="display:flex;align-items:center;gap:8px;color:${color};font-weight:700;"><span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${color};"></span><span>PUSH HTTPS (${esc(data.key_prefix || 'actif')}) · ${Number(data.last_sync_count || 0)} articles · il y a ${ageMin} min</span></div>`;
+        }
+      }
+      return data;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function bindPushKeyButton() {
+    const btn = document.getElementById('btn-generate-push-key');
+    if (!btn || btn._pgPushBound) return;
+    btn._pgPushBound = true;
+    btn.addEventListener('click', async () => {
+      btn.disabled = true;
+      btn.textContent = 'Génération en cours...';
+      try {
+        const res = await generatePushConnectorKey();
+        const box = document.getElementById('connector-push-key-box');
+        if (res && box) {
+          box.classList.remove('hidden');
+          box.innerHTML = `<div style="font-weight:700;color:#34d399;margin-bottom:4px;">Clé affichée une seule fois (copiez-la maintenant)</div>` +
+            `<div style="font-family:monospace;word-break:break-all;background:rgba(0,0,0,0.45);padding:6px 8px;border-radius:6px;margin-bottom:6px;">${esc(res.rawKey)}</div>` +
+            `<div style="font-size:11px;color:#94a3b8;">Endpoint HTTPS : <code>${esc(res.webhookUrl)}</code></div>`;
+          if (navigator.clipboard) navigator.clipboard.writeText(res.rawKey).catch(() => {});
+          notify('Clé PUSH enregistrée en base et copiée dans le presse-papiers.', 'success');
+        }
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Générer une clé PUSH';
+      }
+    });
+  }
+
   function initConnectorDaemon() {
     if (syncTimer) clearInterval(syncTimer);
+    bindPushKeyButton();
     loadConnectorConfigUI();
-    syncSecondsRemaining = 3600;
+    loadPushConnectorStatus();
+    syncSecondsRemaining = CONNECTOR_SYNC_INTERVAL_SEC;
     syncTimer = setInterval(() => {
       if (document.hidden) return;
       syncSecondsRemaining--;
       if (syncSecondsRemaining <= 0) {
         runConnectorHourlySync();
-        syncSecondsRemaining = 3600;
+        loadPushConnectorStatus();
+        syncSecondsRemaining = CONNECTOR_SYNC_INTERVAL_SEC;
       }
       updateSyncCountdownUI();
     }, 1000);
@@ -775,10 +869,11 @@
   async function triggerImmediateSync() {
     logConnectorActivity('info', 'Synchronisation manuelle demandée...');
     const ok = await runConnectorHourlySync();
-    syncSecondsRemaining = 3600;
+    await loadPushConnectorStatus();
+    syncSecondsRemaining = CONNECTOR_SYNC_INTERVAL_SEC;
     updateSyncCountdownUI();
-    if (ok) notify('🔄 Synchronisation avec le serveur d\'officine réussie !', 'success');
-    else notify('⚠️ Daemon local hors-ligne : aucune donnée synchronisée.', 'error');
+    if (ok) notify('Synchronisation du stock avec le serveur d\'officine terminée.', 'success');
+    else notify('Daemon local hors-ligne : aucune donnée synchronisée localement.', 'error');
   }
 
   // Parseur CSV respectant les guillemets (ex. "Paracétamol, 500mg";10;500)
@@ -1553,6 +1648,8 @@
     setResponseMode,
     triggerImmediateSync,
     testConnectorConnection,
+    generatePushConnectorKey,
+    loadPushConnectorStatus,
     saveConnectorConfigUI,
     loadConnectorConfigUI,
     importStockFromFile,

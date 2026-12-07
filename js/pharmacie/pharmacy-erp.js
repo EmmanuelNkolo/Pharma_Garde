@@ -145,13 +145,21 @@
     try {
       const blob = new Blob([htmlContent], { type: 'text/html;charset=utf-8' });
       const url = URL.createObjectURL(blob);
-      const w = window.open(url, '_blank', 'noopener,noreferrer');
+      const w = window.open(url, '_blank');
       if (!w) {
-        toast('⚠️ Pop-up bloqué : autorisez les fenêtres pour imprimer le document.', 'warning');
+        toast('Fenêtre bloquée : autorisez les fenêtres pop-up pour imprimer le document.', 'warning');
+      } else {
+        w.addEventListener('load', () => {
+          try {
+            w.document.querySelectorAll('[data-pg-print-btn]').forEach((btn) => {
+              btn.addEventListener('click', () => w.print());
+            });
+          } catch (e) {}
+        });
       }
       setTimeout(() => { try { URL.revokeObjectURL(url); } catch (e) {} }, 60000);
     } catch (e) {
-      toast('❌ Impossible de préparer l\'impression.', 'error');
+      toast('Impossible de préparer l\'impression.', 'error');
     }
   }
 
@@ -191,9 +199,8 @@
         @media print{.noprint{display:none!important;}}
       </style></head><body>
       <div class="noprint" style="text-align:right;margin-bottom:10px;">
-        <button type="button" id="pg-print-doc-btn" style="padding:7px 14px;background:#059669;color:#fff;border:none;border-radius:6px;cursor:pointer;font-weight:700;">🖨️ Imprimer / Enregistrer PDF</button>
+        <button type="button" id="pg-print-doc-btn" data-pg-print-btn="1" style="padding:7px 14px;background:#059669;color:#fff;border:none;border-radius:6px;cursor:pointer;font-weight:700;">Imprimer / Enregistrer PDF</button>
       </div>
-      <script>document.getElementById('pg-print-doc-btn')?.addEventListener('click',function(){window.print();});</script>
       <h1>✚ ${esc(p.name || 'Pharmacie')}</h1>
       <div class="center muted">${esc(p.address || '')} ${esc(p.city || 'Cameroun')}${p.phone ? ' · Tél : ' + esc(p.phone) : ''}</div>
       ${p.license_number ? `<div class="center muted">Agrément ONPC : ${esc(p.license_number)}</div>` : ''}
@@ -248,9 +255,8 @@
         @media print{.noprint{display:none!important;}}
       </style></head><body>
       <div class="noprint" style="text-align:right;margin-bottom:10px;">
-        <button type="button" id="pg-print-z-btn" style="padding:8px 16px;background:#059669;color:#fff;border:none;border-radius:6px;cursor:pointer;font-weight:700;">🖨️ Imprimer / PDF Officiel</button>
+        <button type="button" id="pg-print-z-btn" data-pg-print-btn="1" style="padding:8px 16px;background:#059669;color:#fff;border:none;border-radius:6px;cursor:pointer;font-weight:700;">Imprimer / PDF officiel</button>
       </div>
-      <script>document.getElementById('pg-print-z-btn')?.addEventListener('click',function(){window.print();});</script>
       <h1>🔐 RAPPORT DE CLÔTURE Z-JOURNALIER</h1>
       <div style="color:#475569;"><strong>${esc(p.name)}</strong> · ${esc(p.city || 'Cameroun')} · N° Z : <code>${esc(sess.z_report_number || 'EN COURS')}</code></div>
       <div class="grid">
@@ -293,9 +299,8 @@
         @media print{.noprint{display:none!important;}}
       </style></head><body>
       <div class="noprint" style="text-align:right;margin-bottom:10px;">
-        <button type="button" id="pg-print-bd-btn" style="padding:8px 16px;background:#059669;color:#fff;border:none;border-radius:6px;cursor:pointer;font-weight:700;">🖨️ Imprimer / Enregistrer PDF</button>
+        <button type="button" id="pg-print-bd-btn" data-pg-print-btn="1" style="padding:8px 16px;background:#059669;color:#fff;border:none;border-radius:6px;cursor:pointer;font-weight:700;">Imprimer / Enregistrer PDF</button>
       </div>
-      <script>document.getElementById('pg-print-bd-btn')?.addEventListener('click',function(){window.print();});</script>
       <h1>🛡️ BORDEREAU MENSUEL TIERS-PAYANT — ${esc(data.insurer || 'Tous Assureurs')}</h1>
       <div style="color:#475569;margin-bottom:10px;"><strong>${esc(p.name)}</strong> (${esc(p.city || 'Cameroun')}) · Période : <strong>${esc(data.month || '')}</strong> · ${Number(data.count || 0)} dossier(s)</div>
       <table>

@@ -49,14 +49,16 @@ const App = (() => {
   }
 
   function getPatientSessionId() {
+    if (typeof Payment !== 'undefined' && typeof Payment.getClientSessionId === 'function') {
+      return Payment.getClientSessionId();
+    }
     let sid = '';
-    try { sid = localStorage.getItem('pharma_session_id') || sessionStorage.getItem('pharma_session_id') || ''; } catch (e) {}
+    try { sid = sessionStorage.getItem('pharma_session_id') || ''; } catch (e) {}
     if (!sid || sid.length < 24) {
       const b = new Uint8Array(16);
       if (window.crypto && typeof window.crypto.getRandomValues === 'function') window.crypto.getRandomValues(b);
       else for (let i = 0; i < b.length; i++) b[i] = Math.floor(Math.random() * 256);
       sid = 'PGS_' + Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('').toUpperCase();
-      try { localStorage.setItem('pharma_session_id', sid); } catch (e) {}
       try { sessionStorage.setItem('pharma_session_id', sid); } catch (e) {}
     }
     return sid;
@@ -671,11 +673,11 @@ const App = (() => {
         if (!document.querySelector('link[href*="admin-portal.css"]')) {
           const l = document.createElement('link');
           l.rel = 'stylesheet';
-          l.href = 'css/admin-portal.css?v=32.0';
+          l.href = 'css/admin-portal.css?v=33.0';
           document.head.appendChild(l);
         }
         const s = document.createElement('script');
-        s.src = 'js/shared/admin-portal.js?v=32.0';
+        s.src = 'js/shared/admin-portal.js?v=33.0';
         s.onload = () => resolve(window.PGAdmin || null);
         s.onerror = () => { adminPortalPromise = null; resolve(null); };
         document.head.appendChild(s);
@@ -686,24 +688,19 @@ const App = (() => {
 
   // ── Event Bindings ─────────────────────────────────────
   function bindEvents() {
-    // Portail Admin : chargé UNIQUEMENT à la demande (session admin active, ?admin=1 ou Ctrl+Shift+A)
+    // v33.0 (Point 3) : Portail Admin isolé sur admin.html — chargé ici uniquement si session déjà ouverte
     try {
-      const hasAdminSess = !!(sessionStorage.getItem('pharmagarde_super_admin_session') || sessionStorage.getItem('pharmagarde_admin_session_v13'));
-      const wantsAdmin = typeof location !== 'undefined' && /[?&]admin=1\b/.test(location.search || '');
-      if (hasAdminSess || wantsAdmin) loadAdminPortal();
+      if (sessionStorage.getItem('pharmagarde_super_admin_session')) loadAdminPortal();
     } catch (e) {}
-    document.addEventListener('keydown', (e) => {
-      if (e.ctrlKey && e.shiftKey && String(e.key || '').toLowerCase() === 'a') {
-        if (!window.PGAdmin) {
-          e.preventDefault();
-          loadAdminPortal().then((adm) => {
-            if (!adm) return;
-            if (adm.isAdmin && adm.isAdmin() && adm.openConsoleModal) adm.openConsoleModal();
-            else if (typeof adm.openUnlockModal === 'function') adm.openUnlockModal(adm.openConsoleModal);
-          });
-        }
-      }
-    });
+    // v33.0 (Point 5) : Migration / purge des clés patient sensibles hors localStorage persistant
+    try {
+      const oldReqs = localStorage.getItem('pharma_active_requests');
+      if (oldReqs && !sessionStorage.getItem('pharma_active_requests')) sessionStorage.setItem('pharma_active_requests', oldReqs);
+      localStorage.removeItem('pharma_active_requests');
+      const oldRes = localStorage.getItem(SAVED_RESERVATIONS_KEY);
+      if (oldRes && !sessionStorage.getItem(SAVED_RESERVATIONS_KEY)) sessionStorage.setItem(SAVED_RESERVATIONS_KEY, oldRes);
+      localStorage.removeItem(SAVED_RESERVATIONS_KEY);
+    } catch (e) {}
 
     // Liens d'accès aux autres espaces (nettoie proprement l'ancienne session avant navigation)
     $$('[data-clear-session]').forEach((link) => {
@@ -958,7 +955,7 @@ const App = (() => {
       btnCancelSearch.addEventListener('click', async () => {
         const idsToCancel = [...activeRequestIds];
         activeRequestIds = [];
-        try { localStorage.removeItem('pharma_active_requests'); } catch (e) {}
+        try { sessionStorage.removeItem('pharma_active_requests'); localStorage.removeItem('pharma_active_requests'); } catch (e) {}
         if (responsePollTimer) { clearInterval(responsePollTimer); responsePollTimer = null; }
         responseChannels.forEach(ch => { try { supabase.removeChannel(ch); } catch (e) {} });
         responseChannels = [];
@@ -2292,26 +2289,17 @@ const App = (() => {
         return;
       }
 
-      // Sauvegarde privée locale dans le Carnet d'ordonnances + Carnet Médical Numérique Souverain (DMP)
+      // v33.0 (Point 2) : Une recherche de disponibilité n'est PAS une délivrance — jamais inscrite comme `pharmacy_dispensation` dans le DMP.
       if (window.PGPatientPro && typeof PGPatientPro.recordPrescriptionSearch === 'function') {
         PGPatientPro.recordPrescriptionSearch(selectedMedicines, insuranceName);
       }
-      if (window.PGPatientDMP && PGPatientDMP.getCurrentPatient()) {
-        const curPat = PGPatientDMP.getCurrentPatient();
-        PGPatientDMP.pushMedicalRecord({ patient_code: curPat.patient_code }, {
-          category: 'pharmacy_dispensation',
-          title: `Recherche Médicaments en Pharmacie (${selectedMedicines.length})`,
-          summary: selectedMedicines.join(', ') + (insuranceName ? ` · Assurance : ${insuranceName}` : ''),
-          issuer_type: 'pharmacy',
-          issuer_name: 'Réseau Officines Pharma-Garde',
-          content_json: { medicines: selectedMedicines, insurance: insuranceName, radius: currentRadius }
-        });
-      }
 
-      // Store in localStorage
-      let storedIds = JSON.parse(localStorage.getItem('pharma_active_requests') || '[]');
+      // v33.0 (Point 5) : Stockage en sessionStorage uniquement (expiration à la fermeture de session)
+      let storedIds = [];
+      try { storedIds = JSON.parse(sessionStorage.getItem('pharma_active_requests') || '[]'); } catch (e) { storedIds = []; }
+      if (!Array.isArray(storedIds)) storedIds = [];
       storedIds.push(data.id);
-      localStorage.setItem('pharma_active_requests', JSON.stringify(storedIds));
+      try { sessionStorage.setItem('pharma_active_requests', JSON.stringify(storedIds)); } catch (e) {}
       activeRequestIds = storedIds;
 
       // Close modal, show waiting in bottom sheet
@@ -2373,7 +2361,7 @@ const App = (() => {
   async function loadActiveRequests() {
     let storedIds = [];
     try {
-      const parsed = JSON.parse(localStorage.getItem('pharma_active_requests') || '[]');
+      const parsed = JSON.parse(sessionStorage.getItem('pharma_active_requests') || '[]');
       storedIds = Array.isArray(parsed) ? parsed : [];
     } catch (e) {
       storedIds = [];
@@ -2396,7 +2384,7 @@ const App = (() => {
 
       if (validIds.length > 0) {
         activeRequestIds = validIds;
-        localStorage.setItem('pharma_active_requests', JSON.stringify(validIds));
+        try { sessionStorage.setItem('pharma_active_requests', JSON.stringify(validIds)); } catch (e) {}
 
         realResponses = (scoped.responses || []).filter(r => validIds.includes(r.request_id));
         
@@ -2428,7 +2416,7 @@ const App = (() => {
         }
         subscribeToResponses();
       } else {
-        localStorage.removeItem('pharma_active_requests');
+        try { sessionStorage.removeItem('pharma_active_requests'); } catch (e) {}
       }
     } catch (e) {
       console.error('Error loading active requests:', e);
@@ -2679,11 +2667,11 @@ const App = (() => {
   // ── Persistance locale « Mes réservations » (60 min — survit au rechargement) ──
   function getSavedReservations() {
     try {
-      const raw = JSON.parse(localStorage.getItem(SAVED_RESERVATIONS_KEY) || '[]');
+      const raw = JSON.parse(sessionStorage.getItem(SAVED_RESERVATIONS_KEY) || '[]');
       const now = Date.now();
       const active = (Array.isArray(raw) ? raw : []).filter(r => r && r.code && new Date(r.expiresAt).getTime() > now);
       if (active.length !== (Array.isArray(raw) ? raw.length : 0)) {
-        localStorage.setItem(SAVED_RESERVATIONS_KEY, JSON.stringify(active));
+        sessionStorage.setItem(SAVED_RESERVATIONS_KEY, JSON.stringify(active));
       }
       return active;
     } catch (e) { return []; }
@@ -2696,7 +2684,7 @@ const App = (() => {
       if (it && it.code) byKey.set(`${it.pharmacyId}:${it.code}`, it);
     });
     const next = Array.from(byKey.values());
-    try { localStorage.setItem(SAVED_RESERVATIONS_KEY, JSON.stringify(next)); } catch (e) {}
+    try { sessionStorage.setItem(SAVED_RESERVATIONS_KEY, JSON.stringify(next)); } catch (e) {}
     renderSavedReservationsBanner();
   }
 
@@ -2910,7 +2898,7 @@ const App = (() => {
     realResponses = [];
     activeRequestIds = [];
     realtimeSubscribed = false;
-    try { localStorage.removeItem('pharma_active_requests'); } catch (e) {}
+    try { sessionStorage.removeItem('pharma_active_requests'); localStorage.removeItem('pharma_active_requests'); } catch (e) {}
     responseChannels.forEach(ch => { try { supabase.removeChannel(ch); } catch (e) {} });
     responseChannels = [];
     var mainActions = $('#main-actions');
@@ -3450,8 +3438,6 @@ const App = (() => {
 
     const sheet = $('#bottom-sheet');
     if (sheet) sheet.classList.remove('collapsed');
-
-    showToast('🏠 Carte recentrée', 'success');
   }
 
   // ── Bottom Sheet ───────────────────────────────────────

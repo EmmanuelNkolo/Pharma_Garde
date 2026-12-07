@@ -102,11 +102,21 @@
     try {
       const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
       const url = URL.createObjectURL(blob);
-      const w = window.open(url, '_blank', 'noopener,noreferrer');
-      if (!w) toast('⚠️ Autorisez les pop-ups pour imprimer le certificat.', 'warning');
+      const w = window.open(url, '_blank');
+      if (!w) {
+        toast('Autorisez les fenêtres pop-up pour imprimer le certificat.', 'warning');
+      } else {
+        w.addEventListener('load', () => {
+          try {
+            w.document.querySelectorAll('[data-pg-print-btn]').forEach((btn) => {
+              btn.addEventListener('click', () => w.print());
+            });
+          } catch (e) {}
+        });
+      }
       setTimeout(() => { try { URL.revokeObjectURL(url); } catch (e) {} }, 60000);
     } catch (e) {
-      toast('❌ Erreur impression certificat.', 'error');
+      toast('Erreur lors de l\'impression du certificat.', 'error');
     }
   }
 
@@ -126,9 +136,8 @@
         @media print{.noprint{display:none!important;}}
       </style></head><body>
       <div class="noprint" style="text-align:right;margin-bottom:12px;">
-        <button type="button" id="pg-dpi-print-cert" style="padding:8px 16px;background:#0284c7;color:#fff;border:none;border-radius:6px;cursor:pointer;font-weight:700;font-family:Arial,sans-serif;">🖨️ Imprimer / Enregistrer PDF Signé</button>
+        <button type="button" id="pg-dpi-print-cert" data-pg-print-btn="1" style="padding:8px 16px;background:#0284c7;color:#fff;border:none;border-radius:6px;cursor:pointer;font-weight:700;font-family:Arial,sans-serif;">Imprimer / Enregistrer PDF signé</button>
       </div>
-      <script>document.getElementById('pg-dpi-print-cert')?.addEventListener('click',function(){window.print();});</script>
       <div class="hdr">
         <div>
           <strong style="font-size:16px;">${esc(cert.doctor_name)}</strong><br>

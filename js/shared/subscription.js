@@ -70,7 +70,7 @@
       try {
         const j = await error.context.json();
         if (j && j.error) return String(j.error);
-      } catch (e) {}
+      } catch (e) { }
     }
     return (error && error.message) || fallback || 'Erreur serveur NotchPay';
   }
@@ -103,7 +103,7 @@
         const parsed = JSON.parse(saved);
         if (parsed && parsed.expiresAt) return parsed;
       }
-    } catch (e) {}
+    } catch (e) { }
 
     // Initialiser depuis les champs Supabase de l'utilisateur (ne jamais réinitialiser 14j sur un nouvel appareil)
     const now = Date.now();
@@ -151,7 +151,7 @@
     if (!userId) return;
     try {
       localStorage.setItem(getStorageKey(userId, role), JSON.stringify(subData));
-    } catch (e) {}
+    } catch (e) { }
   }
 
   function normalizeUserAndRole(arg1, arg2) {
@@ -238,7 +238,7 @@
           saveLocalSubscription(user.id, role, Object.assign({}, existing, { status: 'expired', expiresAt: Date.now() - 1000 }));
         }
       }
-    } catch (e) {}
+    } catch (e) { }
     return getStatusInfo(user, role);
   }
 
@@ -542,12 +542,13 @@
       feedbackEl.textContent = '📲 Initialisation de l\'encaissement sécurisé sur le compte NotchPay Pharma-Garde...';
 
       const activateConfirmedSub = (confirmedRef) => {
+        if (!user || !user.id) return;
         const currentInfo = getStatusInfo(user, effectiveRole);
         const baseTime = currentInfo.isActive ? new Date(currentInfo.expiresAt).getTime() : Date.now();
         const newExpMs = baseTime + selectedPlan.days * 24 * 60 * 60 * 1000;
 
         const newSub = {
-          subscriberId: (user && user.id) || 'demo_user',
+          subscriberId: String(user.id),
           role: effectiveRole,
           status: 'active',
           planId: selectedPlan.id,
@@ -561,7 +562,7 @@
           merchant: 'NotchPay Pharma-Garde'
         };
 
-        saveLocalSubscription((user && user.id) || 'demo_user', effectiveRole, newSub);
+        saveLocalSubscription(String(user.id), effectiveRole, newSub);
 
         feedbackEl.style.background = 'rgba(16,185,129,0.2)';
         feedbackEl.style.color = '#6ee7b7';
@@ -650,7 +651,7 @@
             </a>
             <div style="font-size:11.5px;color:#cbd5e1;">⏳ Vérification automatique en cours dès validation...</div>
           `;
-          try { window.open(data.authorization_url, '_blank', 'noopener'); } catch (e) {}
+          try { window.open(data.authorization_url, '_blank', 'noopener'); } catch (e) { }
         } else {
           feedbackEl.textContent = data.message || '📲 Push USSD NotchPay envoyé ! Confirmez avec votre code PIN Mobile Money...';
         }
@@ -747,7 +748,7 @@
         if (window.supabase && typeof window.supabase.removeChannel === 'function') {
           window.supabase.removeChannel(reminderBroadcastChannel);
         }
-      } catch (e) {}
+      } catch (e) { }
       reminderBroadcastChannel = null;
     }
   }
@@ -765,7 +766,7 @@
         .channel(channelName)
         .on('broadcast', { event: 'subscription_reminder' }, async (payload) => {
           const data = (payload && payload.payload) || {};
-          await syncWithSupabase(user, role).catch(() => {});
+          await syncWithSupabase(user, role).catch(() => { });
           if (bannerId) checkAndShowReminders(user, role, bannerId);
           const msg = data.message || `Rappel abonnement Pharma-Garde (${data.stage || 'échéance proche'}).`;
           if (window.PGNotify && typeof window.PGNotify.alert === 'function') {
@@ -780,7 +781,7 @@
           }
         })
         .subscribe();
-    } catch (e) {}
+    } catch (e) { }
     return reminderBroadcastChannel;
   }
 

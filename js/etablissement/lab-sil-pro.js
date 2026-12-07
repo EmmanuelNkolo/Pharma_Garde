@@ -148,11 +148,21 @@
     try {
       const blob = new Blob([htmlContent], { type: 'text/html;charset=utf-8' });
       const url = URL.createObjectURL(blob);
-      const w = window.open(url, '_blank', 'noopener,noreferrer');
-      if (!w) toast('⚠️ Autorisez les pop-ups pour imprimer le document.', 'warning');
+      const w = window.open(url, '_blank');
+      if (!w) {
+        toast('Autorisez les fenêtres pop-up pour imprimer le document.', 'warning');
+      } else {
+        w.addEventListener('load', () => {
+          try {
+            w.document.querySelectorAll('[data-pg-print-btn]').forEach((btn) => {
+              btn.addEventListener('click', () => w.print());
+            });
+          } catch (e) {}
+        });
+      }
       setTimeout(() => { try { URL.revokeObjectURL(url); } catch (e) {} }, 60000);
     } catch (e) {
-      toast('❌ Erreur lors de la génération d\'impression.', 'error');
+      toast('Erreur lors de la génération de l\'impression.', 'error');
     }
   }
 
@@ -199,9 +209,8 @@
         @media print{.noprint{display:none!important;} body{background:#fff;padding:0;}}
       </style></head><body>
       <div class="noprint" style="margin-bottom:14px;">
-        <button type="button" id="pg-sil-print-lbl" style="padding:8px 16px;background:#6d28d9;color:#fff;border:none;border-radius:6px;cursor:pointer;font-weight:700;">🖨️ Imprimer ${count} étiquette(s) code-barres</button>
+        <button type="button" id="pg-sil-print-lbl" data-pg-print-btn="1" style="padding:8px 16px;background:#6d28d9;color:#fff;border:none;border-radius:6px;cursor:pointer;font-weight:700;">Imprimer ${count} étiquette(s) code-barres</button>
       </div>
-      <script>document.getElementById('pg-sil-print-lbl')?.addEventListener('click',function(){window.print();});</script>
       <div class="wrap">${labels.join('')}</div>
     </body></html>`;
   }
@@ -226,9 +235,8 @@
         @media print{.noprint{display:none!important;}}
       </style></head><body>
       <div class="noprint" style="text-align:right;margin-bottom:10px;">
-        <button type="button" id="pg-sil-print-rep" style="padding:8px 16px;background:#6d28d9;color:#fff;border:none;border-radius:6px;cursor:pointer;font-weight:700;">🖨️ Imprimer / Enregistrer PDF Officiel</button>
+        <button type="button" id="pg-sil-print-rep" data-pg-print-btn="1" style="padding:8px 16px;background:#6d28d9;color:#fff;border:none;border-radius:6px;cursor:pointer;font-weight:700;">Imprimer / Enregistrer PDF officiel</button>
       </div>
-      <script>document.getElementById('pg-sil-print-rep')?.addEventListener('click',function(){window.print();});</script>
       <div class="hdr">
         <div>
           <h1 style="margin:0;font-size:19px;color:#4c1d95;">🔬 ${esc(f.name)}</h1>
@@ -275,9 +283,8 @@
         @media print{.noprint{display:none!important;}}
       </style></head><body>
       <div class="noprint" style="text-align:right;margin-bottom:10px;">
-        <button type="button" id="pg-sil-print-inv" style="padding:8px 16px;background:#059669;color:#fff;border:none;border-radius:6px;cursor:pointer;font-weight:700;">🖨️ Imprimer Reçu / Facture</button>
+        <button type="button" id="pg-sil-print-inv" data-pg-print-btn="1" style="padding:8px 16px;background:#059669;color:#fff;border:none;border-radius:6px;cursor:pointer;font-weight:700;">Imprimer reçu / facture</button>
       </div>
-      <script>document.getElementById('pg-sil-print-inv')?.addEventListener('click',function(){window.print();});</script>
       <div class="hdr">
         <div>
           <h1 style="margin:0;font-size:19px;color:#065f46;">🧾 REÇU &amp; FACTURE LABORATOIRE</h1>

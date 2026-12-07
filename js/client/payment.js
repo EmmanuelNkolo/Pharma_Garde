@@ -15,12 +15,32 @@ const Payment = (() => {
   const PENDING_TX_KEY = 'pharmagarde_pending_payment_tx';
   const COOKIE_KEY = 'pg_pass_24h';
   const CLIENT_SID_KEY = 'pharma_session_id';
+  const CLIENT_SID_EXP_KEY = 'pharma_session_id_exp';
   const PENDING_TTL = 2 * 60 * 60 * 1000; // 2h window to recover pending USSD/checkout payment
 
-  // Jeton session CSPRNG 128 bits (lie strictement le Pass 24h à cet appareil)
+  // v33.0 (Point 5) : Purge immédiate de toute PII héritée en localStorage (téléphone / tx en attente)
+  try {
+    localStorage.removeItem(PHONE_KEY);
+    localStorage.removeItem(PENDING_TX_KEY);
+  } catch (e) {}
+
+  // Jeton session CSPRNG 128 bits avec expiration stricte 24h (lie le Pass 24h à cet appareil sans durée illimitée)
   function getClientSessionId() {
     let sid = '';
-    try { sid = localStorage.getItem(CLIENT_SID_KEY) || ''; } catch (e) {}
+    let exp = 0;
+    const now = Date.now();
+    try {
+      sid = sessionStorage.getItem(CLIENT_SID_KEY) || localStorage.getItem(CLIENT_SID_KEY) || '';
+      exp = Number(localStorage.getItem(CLIENT_SID_EXP_KEY) || 0);
+    } catch (e) {}
+    if (exp > 0 && exp <= now) {
+      sid = '';
+      try {
+        localStorage.removeItem(CLIENT_SID_KEY);
+        localStorage.removeItem(CLIENT_SID_EXP_KEY);
+        sessionStorage.removeItem(CLIENT_SID_KEY);
+      } catch (e) {}
+    }
     if (!sid || sid.length < 24) {
       const bytes = new Uint8Array(16);
       if (window.crypto && typeof window.crypto.getRandomValues === 'function') {
@@ -29,7 +49,17 @@ const Payment = (() => {
         for (let i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256);
       }
       sid = 'PGS_' + Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
-      try { localStorage.setItem(CLIENT_SID_KEY, sid); } catch (e) {}
+      const nextExp = now + SESSION_DURATION;
+      try {
+        sessionStorage.setItem(CLIENT_SID_KEY, sid);
+        localStorage.setItem(CLIENT_SID_KEY, sid);
+        localStorage.setItem(CLIENT_SID_EXP_KEY, String(nextExp));
+      } catch (e) {}
+    } else if (!exp) {
+      try {
+        sessionStorage.setItem(CLIENT_SID_KEY, sid);
+        localStorage.setItem(CLIENT_SID_EXP_KEY, String(now + SESSION_DURATION));
+      } catch (e) {}
     }
     return sid;
   }
@@ -128,22 +158,19 @@ const Payment = (() => {
   }
 
   /**
-   * Persist client phone safely in both storages (normalized 9 digits)
+   * Persist client phone strictly in sessionStorage (zero persistent PII in localStorage)
    */
   function saveClientPhone(phone) {
     const cleaned = normalizePhone(phone);
     if (!cleaned || cleaned.length !== 9) return '';
-    try { localStorage.setItem(PHONE_KEY, cleaned); } catch (e) {}
+    try { localStorage.removeItem(PHONE_KEY); } catch (e) {}
     try { sessionStorage.setItem(PHONE_KEY, cleaned); } catch (e) {}
     return cleaned;
   }
 
   function getSavedClientPhone() {
     let raw = '';
-    try { raw = localStorage.getItem(PHONE_KEY) || ''; } catch (e) {}
-    if (!raw) {
-      try { raw = sessionStorage.getItem(PHONE_KEY) || ''; } catch (e) {}
-    }
+    try { raw = sessionStorage.getItem(PHONE_KEY) || ''; } catch (e) {}
     if (!raw) {
       const s = getSessionRaw();
       if (s && s.phone) raw = s.phone;
@@ -152,7 +179,7 @@ const Payment = (() => {
   }
 
   /**
-   * Pending transaction persistence (survives USSD lock-screen, tab close, or NotchPay redirect)
+   * Pending transaction persistence (sessionStorage only, strict 2h TTL)
    */
   function savePendingTx(tx) {
     if (!tx || !tx.reference) return;
@@ -165,14 +192,14 @@ const Payment = (() => {
       authorizationUrl: tx.authorizationUrl || '',
       createdAt: Date.now()
     };
-    try { localStorage.setItem(PENDING_TX_KEY, JSON.stringify(payload)); } catch (e) {}
+    try { localStorage.removeItem(PENDING_TX_KEY); } catch (e) {}
     try { sessionStorage.setItem(PENDING_TX_KEY, JSON.stringify(payload)); } catch (e) {}
   }
 
   function getPendingTx() {
     let parsed = null;
     try {
-      const raw = localStorage.getItem(PENDING_TX_KEY) || sessionStorage.getItem(PENDING_TX_KEY);
+      const raw = sessionStorage.getItem(PENDING_TX_KEY);
       if (raw) parsed = JSON.parse(raw);
     } catch (e) {}
     if (!parsed || !parsed.reference) return null;
@@ -234,14 +261,16 @@ const Payment = (() => {
       }
     }
 
-    // Re-mirror valid session across storages if found only in one layer (e.g. cookie or sessionStorage)
+    // Re-mirror valid session across storages WITHOUT persisting PII phone in localStorage (v33.0)
     if (best && best.expiresAt > now) {
       try {
         if (!localStorage.getItem(SESSION_KEY)) {
-          localStorage.setItem(SESSION_KEY, JSON.stringify(best));
+          const safeLocal = Object.assign({}, best);
+          delete safeLocal.phone;
+          localStorage.setItem(SESSION_KEY, JSON.stringify(safeLocal));
         }
-        if (best.phone && !localStorage.getItem(PHONE_KEY)) {
-          localStorage.setItem(PHONE_KEY, normalizePhone(best.phone));
+        if (best.phone && !sessionStorage.getItem(PHONE_KEY)) {
+          sessionStorage.setItem(PHONE_KEY, normalizePhone(best.phone));
         }
       } catch (e) {}
     }
@@ -287,10 +316,13 @@ const Payment = (() => {
       createdAtIso: new Date(now).toISOString(),
     };
 
-    // Mirror across localStorage, sessionStorage, and same-origin cookie for maximum resilience
+    // v33.0 : localStorage conserve le Pass 24h SANS numéro de téléphone (PII uniquement en sessionStorage)
+    const localSessionSafe = Object.assign({}, sessionObj);
+    delete localSessionSafe.phone;
     try {
-      localStorage.setItem(SESSION_KEY, JSON.stringify(sessionObj));
-      if (cleanedPhone) localStorage.setItem(PHONE_KEY, cleanedPhone);
+      localStorage.setItem(SESSION_KEY, JSON.stringify(localSessionSafe));
+      localStorage.removeItem(PHONE_KEY);
+      localStorage.setItem(CLIENT_SID_EXP_KEY, String(sessionObj.expiresAt));
     } catch (e) {}
 
     try {
@@ -311,6 +343,24 @@ const Payment = (() => {
     try { localStorage.removeItem(SESSION_KEY); } catch (e) {}
     try { sessionStorage.removeItem(SESSION_KEY); } catch (e) {}
     clearSessionCookie();
+  }
+
+  function clearAllClientData() {
+    clearSession();
+    clearPendingTx();
+    try {
+      localStorage.removeItem(PHONE_KEY);
+      localStorage.removeItem(CLIENT_SID_KEY);
+      localStorage.removeItem(CLIENT_SID_EXP_KEY);
+      localStorage.removeItem('pharma_active_requests');
+      localStorage.removeItem('pharma_my_reservations');
+    } catch (e) {}
+    try {
+      sessionStorage.removeItem(PHONE_KEY);
+      sessionStorage.removeItem(CLIENT_SID_KEY);
+      sessionStorage.removeItem('pharma_active_requests');
+      sessionStorage.removeItem('pharma_my_reservations');
+    } catch (e) {}
   }
 
   /**
@@ -707,6 +757,8 @@ const Payment = (() => {
     hasActiveSession,
     createSession,
     clearSession,
+    clearAllClientData,
+    getClientSessionId,
     getSessionRaw,
     getSessionInfo,
     getSessionTimeRemaining,

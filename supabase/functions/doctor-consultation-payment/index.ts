@@ -20,7 +20,7 @@ const TOTAL_FEE_XAF = 2600;
 const PLATFORM_FEE_XAF = 100;
 const DOCTOR_PAYOUT_XAF = 2500;
 const SAFE_REF_RE = /^[A-Za-z0-9._-]{6,90}$/;
-const CM_MTN_RE = /^(65[0-4]|67\d|68[0-3])\d{6}$/;
+const CM_MTN_RE = /^(65[0-4]|67\d|68[0-5])\d{6}$/;
 const CM_OM_RE = /^(65[5-9]|69\d|68[6-9])\d{6}$/;
 const FETCH_TIMEOUT_MS = 15_000;
 

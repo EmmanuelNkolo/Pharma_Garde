@@ -95,11 +95,21 @@
     try {
       const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
       const url = URL.createObjectURL(blob);
-      const w = window.open(url, '_blank', 'noopener,noreferrer');
-      if (!w) toast('⚠️ Autorisez les pop-ups pour imprimer le document.', 'warning');
+      const w = window.open(url, '_blank');
+      if (!w) {
+        toast('Autorisez les fenêtres pop-up pour imprimer le document.', 'warning');
+      } else {
+        w.addEventListener('load', () => {
+          try {
+            w.document.querySelectorAll('[data-pg-print-btn]').forEach((btn) => {
+              btn.addEventListener('click', () => w.print());
+            });
+          } catch (e) {}
+        });
+      }
       setTimeout(() => { try { URL.revokeObjectURL(url); } catch (e) {} }, 60000);
     } catch (e) {
-      toast('❌ Erreur génération impression.', 'error');
+      toast('Erreur lors de la génération de l\'impression.', 'error');
     }
   }
 
@@ -117,9 +127,8 @@
         @media print{.noprint{display:none!important;}}
       </style></head><body>
       <div class="noprint" style="text-align:right;margin-bottom:10px;">
-        <button type="button" id="pg-sih-print-crh" style="padding:8px 16px;background:#059669;color:#fff;border:none;border-radius:6px;cursor:pointer;font-weight:700;">🖨️ Imprimer CRH Officiel / PDF</button>
+        <button type="button" id="pg-sih-print-crh" data-pg-print-btn="1" style="padding:8px 16px;background:#059669;color:#fff;border:none;border-radius:6px;cursor:pointer;font-weight:700;">Imprimer CRH officiel / PDF</button>
       </div>
-      <script>document.getElementById('pg-sih-print-crh')?.addEventListener('click',function(){window.print();});</script>
       <h1>🏥 COMPTE-RENDU D'HOSPITALISATION (CRH)</h1>
       <div style="color:#475569;"><strong>${esc(f.name)}</strong> · ${esc(f.city || 'Cameroun')}${f.license_number ? ' · Agrément ' + esc(f.license_number) : ''} · Séjour <code>${esc(adm.admission_code)}</code></div>
       <div class="box">
@@ -158,9 +167,8 @@
         @media print{.noprint{display:none!important;}}
       </style></head><body>
       <div class="noprint" style="text-align:right;margin-bottom:10px;">
-        <button type="button" id="pg-sih-print-inv" style="padding:8px 16px;background:#059669;color:#fff;border:none;border-radius:6px;cursor:pointer;font-weight:700;">🖨️ Imprimer Facture &amp; Quitus</button>
+        <button type="button" id="pg-sih-print-inv" data-pg-print-btn="1" style="padding:8px 16px;background:#059669;color:#fff;border:none;border-radius:6px;cursor:pointer;font-weight:700;">Imprimer facture &amp; quitus</button>
       </div>
-      <script>document.getElementById('pg-sih-print-inv')?.addEventListener('click',function(){window.print();});</script>
       <h1 style="margin:0 0 4px;font-size:19px;">💳 FACTURE DE SÉJOUR HOSPITALIER</h1>
       <div style="color:#475569;"><strong>${esc(f.name)}</strong> · ${esc(f.city || 'Cameroun')} · N° <code>${esc(inv.invoice_number)}</code></div>
       <div style="margin:10px 0;"><strong>Patient :</strong> ${esc(inv.patient_name)}${inv.insurer_name ? ' · PEC ' + esc(inv.insurer_name) + ' (' + Number(inv.coverage_rate || 0) + '%, N° ' + esc(inv.pec_number || '—') + ')' : ''}</div>

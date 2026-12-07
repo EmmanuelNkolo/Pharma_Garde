@@ -28,6 +28,7 @@ const ROOT_FILES = [
   'etablissement.html',
   'delegue.html',
   'grossiste.html',
+  'admin.html',
   'manifest.json',
   'sw.js',
   'icon.svg',

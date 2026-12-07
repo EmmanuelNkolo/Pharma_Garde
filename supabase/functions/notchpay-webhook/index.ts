@@ -132,13 +132,21 @@ Deno.serve(async (req: Request) => {
         }
         const nowIso = new Date().toISOString();
         const confirmedAt = existingPay?.metadata?.confirmed_at || nowIso;
+        const resolvedTxType = isSubPayment
+          ? "subscription"
+          : (txData?.metadata?.type || existingPay?.metadata?.type ||
+            (merchantRef.startsWith("PG_DOC_") || notchRef.startsWith("PG_DOC_")
+              ? "doctor_consultation"
+              : (merchantRef.startsWith("phg_") || notchRef.startsWith("phg_")
+                ? "client_pass_24h"
+                : "unknown")));
         const enrichedMetadata = {
           ...(existingPay?.metadata || {}),
           phone: cleanPhone || existingPay?.metadata?.phone || txData?.metadata?.phone || undefined,
           session_id: existingPay?.metadata?.session_id || txData?.metadata?.session_id || undefined,
           merchant_reference: merchantRef || existingPay?.metadata?.merchant_reference || undefined,
           notch_reference: notchRef || undefined,
-          type: isSubPayment ? "subscription" : (txData?.metadata?.type || existingPay?.metadata?.type || "client_pass_24h"),
+          type: resolvedTxType,
           confirmed_at: confirmedAt,
           raw_status: txStatus
         };

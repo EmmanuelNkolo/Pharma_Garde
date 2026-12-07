@@ -31,6 +31,7 @@
 
   function currentPageSpace() {
     const p = (location.pathname || '').toLowerCase();
+    if (p.includes('admin')) return 'admin';
     if (p.includes('pharmacien')) return 'pharmacy';
     if (p.includes('medecin')) return 'doctor';
     if (p.includes('etablissement')) return 'facility';
@@ -472,11 +473,11 @@
           </div>
           <div style="display:flex; gap:8px; flex-wrap:wrap;">
             <a href="index.html" class="btn btn--sm btn--secondary">👤 Patient</a>
-            <a href="pharmacien.html?admin=1" class="btn btn--sm btn--secondary">🏥 Pharmacie</a>
-            <a href="medecin.html?admin=1" class="btn btn--sm btn--secondary">🩺 Médecin</a>
-            <a href="etablissement.html?admin=1" class="btn btn--sm btn--secondary">🔬 Labo/Hôp.</a>
-            <a href="delegue.html?admin=1" class="btn btn--sm btn--secondary">💼 Délégué</a>
-            <a href="grossiste.html?admin=1" class="btn btn--sm btn--secondary">🏭 Grossiste</a>
+            <a href="pharmacien.html" class="btn btn--sm btn--secondary">🏥 Pharmacie</a>
+            <a href="medecin.html" class="btn btn--sm btn--secondary">🩺 Médecin</a>
+            <a href="etablissement.html" class="btn btn--sm btn--secondary">🔬 Labo/Hôp.</a>
+            <a href="delegue.html" class="btn btn--sm btn--secondary">💼 Délégué</a>
+            <a href="grossiste.html" class="btn btn--sm btn--secondary">🏭 Grossiste</a>
           </div>
         </div>
       `;
@@ -1084,43 +1085,43 @@
 
   function injectTriggers() {
     const space = currentPageSpace();
-    const quick = document.querySelector('.welcome-screen__quick-actions');
-    if (quick && !document.getElementById('btn-welcome-admin')) {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.id = 'btn-welcome-admin';
-      btn.className = 'welcome-quick-btn';
-      btn.style.cssText = 'border-color:rgba(251,191,36,0.55)!important; color:#fbbf24!important; background:rgba(251,191,36,0.10)!important;';
-      btn.innerHTML = '<span>👑</span> <span>Accès Administrateur</span>';
-      btn.addEventListener('click', () => openUnlockModal(openConsoleModal));
-      quick.appendChild(btn);
-    }
-    ['login-form', 'g-login-form', 'doc-login-form', 'fac-login-form'].forEach((id) => {
-      const form = document.getElementById(id);
-      if (form && !form.querySelector('.pg-admin-trigger')) {
-        const b = document.createElement('button');
-        b.type = 'button';
-        b.className = 'pg-admin-trigger';
-        b.textContent = '👑 Accès Privilégié Administrateur';
-        b.addEventListener('click', () => enterCurrentSpaceAsAdmin());
-        form.appendChild(b);
+    // v33.0 : Point d'entrée Administrateur strictement isolé sur admin.html
+    // (aucun bouton ni raccourci injecté dans les pages publiques patient / pro)
+    if (space === 'admin') {
+      const openBtn = document.getElementById('btn-admin-standalone-open');
+      if (openBtn && !openBtn._pgAdminBound) {
+        openBtn._pgAdminBound = true;
+        openBtn.addEventListener('click', () => {
+          if (isAdmin()) openConsoleModal();
+          else openUnlockModal(openConsoleModal);
+        });
       }
-    });
+      if (isAdmin()) {
+        renderFloatingBar();
+        setTimeout(() => openConsoleModal(), 120);
+      } else {
+        setTimeout(() => openUnlockModal(openConsoleModal), 120);
+      }
+      return;
+    }
+
     if (isAdmin()) {
       renderFloatingBar();
       applySpacePrivileges();
-      if (location.search.includes('admin=1') && space !== 'client') setTimeout(() => enterCurrentSpaceAsAdmin(), 250);
+      if (space !== 'client') setTimeout(() => enterCurrentSpaceAsAdmin(), 250);
     }
   }
 
   function init() {
     injectTriggers();
-    document.addEventListener('keydown', (e) => {
-      if (e.ctrlKey && e.shiftKey && (e.key === 'A' || e.key === 'a')) {
-        e.preventDefault();
-        if (isAdmin()) openConsoleModal(); else openUnlockModal(openConsoleModal);
-      }
-    });
+    if (currentPageSpace() === 'admin') {
+      document.addEventListener('keydown', (e) => {
+        if (e.ctrlKey && e.shiftKey && (e.key === 'A' || e.key === 'a')) {
+          e.preventDefault();
+          if (isAdmin()) openConsoleModal(); else openUnlockModal(openConsoleModal);
+        }
+      });
+    }
   }
 
   window.PGAdmin = {

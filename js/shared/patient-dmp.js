@@ -226,7 +226,7 @@
     savePatientSession(profile);
     sessionStorage.setItem(UNLOCK_KEY, profile.patient_code);
     logAuditEntry(profile.patient_code, 'patient', profile.full_name, 'VAULT_CREATED', 'Création du Carnet Médical Numérique');
-    syncCloudData(profile).catch(() => {});
+    syncCloudData(profile).catch(() => { });
     return profile;
   }
 
@@ -249,7 +249,7 @@
               if ('pin_plain_hint' in row) delete row.pin_plain_hint;
               savePatientSession(row);
               sessionStorage.setItem(UNLOCK_KEY, row.patient_code);
-              await syncCloudData(row).catch(() => {});
+              await syncCloudData(row).catch(() => { });
               return row;
             }
           }
@@ -328,8 +328,8 @@
           .update({ is_read: true })
           .eq('patient_code', code)
           .eq('is_read', false)
-          .then(() => {}, () => {});
-      } catch (e) {}
+          .then(() => { }, () => { });
+      } catch (e) { }
     }
   }
 
@@ -799,7 +799,7 @@
 
   async function exportHtmlAsPdf(html, filename) {
     if (typeof window.html2pdf !== 'function' && typeof window.PGLoadHtml2Pdf === 'function') {
-      try { await window.PGLoadHtml2Pdf(); } catch (e) {}
+      try { await window.PGLoadHtml2Pdf(); } catch (e) { }
     }
     if (typeof window.html2pdf === 'function') {
       const box = document.createElement('div');
@@ -815,8 +815,9 @@
     }
     const w = window.open('', '_blank', 'width=840,height=920');
     if (w) {
-      w.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(filename)}</title></head><body>${html}<script>setTimeout(()=>window.print(),300);<\/script></body></html>`);
+      w.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(filename)}</title></head><body>${html}</body></html>`);
       w.document.close();
+      setTimeout(() => { try { w.focus(); w.print(); } catch (e) { } }, 300);
     }
   }
 
@@ -979,7 +980,7 @@
   const existing = getCurrentPatient();
   if (existing) {
     startRealtimeListener(existing);
-    syncCloudData(existing).catch(() => {});
+    syncCloudData(existing).catch(() => { });
   }
 
   window.PGPatientDMP = {

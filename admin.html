@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="theme-color" content="#0a0f1c">
+  <title>Pharma-Garde — Portail Administrateur</title>
+  <link rel="icon" type="image/png" href="favicon.png">
+  <link rel="stylesheet" href="css/design-system.css?v=33.0">
+  <link rel="stylesheet" href="css/admin-portal.css?v=33.0">
+  <link rel="stylesheet" href="css/pro-polish-v15.css?v=33.0">
+</head>
+<body style="min-height:100vh; background:#0a0f1c; color:#e2e8f0; display:flex; align-items:center; justify-content:center; padding:20px;">
+  <main style="width:100%; max-width:520px; text-align:center;">
+    <div style="background:rgba(15,23,42,0.92); border:1px solid rgba(251,191,36,0.35); border-radius:18px; padding:28px 24px; box-shadow:0 20px 50px rgba(0,0,0,0.45);">
+      <div style="font-size:12px; font-weight:800; letter-spacing:1.2px; text-transform:uppercase; color:#fbbf24; margin-bottom:8px;">
+        Administration Plateforme
+      </div>
+      <h1 style="margin:0 0 8px; font-size:22px; font-weight:900; color:#f8fafc;">Portail Super-Administrateur</h1>
+      <p style="margin:0 0 20px; font-size:13px; color:#94a3b8; line-height:1.5;">
+        Accès restreint aux opérateurs autorisés Pharma-Garde. Toutes les actions sont vérifiées côté serveur et journalisées.
+      </p>
+      <div style="display:flex; flex-direction:column; gap:10px;">
+        <button type="button" id="btn-admin-standalone-open" class="btn btn--primary btn--block">
+          Ouvrir la console d'administration
+        </button>
+        <a href="index.html" class="btn btn--secondary btn--block">
+          Retour à la plateforme publique
+        </a>
+      </div>
+    </div>
+  </main>
+
+  <div class="toast-container" aria-live="polite" aria-atomic="true">
+    <div id="toast" class="toast toast--info" role="status"><span id="toast-message"></span></div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js" integrity="sha384-GFr3yTh5lJznCbZfpTtXnwboFsxqtTQoeTZCRHhE0579KrRmlCzen5AA8ohaB5ug" crossorigin="anonymous"></script>
+  <script src="js/core/supabaseClient.js?v=33.0"></script>
+  <script src="js/core/core.js?v=33.0"></script>
+  <script src="js/shared/network.js?v=33.0"></script>
+  <script src="js/shared/admin-portal.js?v=33.0"></script>
+</body>
+</html>

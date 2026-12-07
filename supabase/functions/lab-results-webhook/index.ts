@@ -83,18 +83,28 @@ function computeClinicalFlag(
   }
 
   const textVal = String(rawValue ?? "").trim();
-  const lowerVal = textVal.toLowerCase();
+  const lowerVal = textVal.toLowerCase().replace(/\s+/g, " ");
 
-  // 2. Valeurs qualitatives négatives explicites (vérifier AVANT positif pour éviter "non positif" / "non réactif")
-  if (/\b(n[ée]gatif|negative|non[\s-]?r[ée]actif|non[\s-]?d[ée]tect[ée]|absent|ind[ée]tectable|normal)\b/i.test(lowerVal)) {
+  // 2. Négations de normalité / anomalies explicites AVANT toute détection "normal" (sécurité clinique v33.0)
+  //    Ex. "pas normal", "non normal", "non négatif", "hors norme", "anormal" ne doivent JAMAIS devenir "normal"
+  if (/\b(pas\s+normal|non[\s-]+normal|non[\s-]+n[ée]gatif|pas\s+n[ée]gatif|hors[\s-]+norme|hors[\s-]+r[ée]f[ée]rence|anormal|abnormal|pathologique)\b/i.test(lowerVal)) {
+    return "high";
+  }
+  if (/\b(douteux|douteuse|limite|ind[ée]termin[ée]e?|ininterpr[ée]table|[àa]\s+contr[ôo]ler)\b/i.test(lowerVal)) {
+    return "uninterpreted";
+  }
+
+  // 3. Valeurs qualitatives négatives/normales UNIQUEMENT sur correspondance exacte ancrée
+  //    (zéro correspondance en sous-chaîne sur une phrase libre ambiguë)
+  if (/^(n[ée]gatif|n[ée]gative|negative|neg|non[\s-]+r[ée]actif|non[\s-]+r[ée]active|non[\s-]+d[ée]tect[ée]e?|non[\s-]+positif|absent|absente|absence|ind[ée]tectable|normal|normale|normaux|normales|ras|r\.a\.s\.?|sinusal|sinusal\s+r[ée]gulier)$/i.test(lowerVal)) {
     return "normal";
   }
 
-  // 3. Valeurs qualitatives positives / réactives (cliniquement critiques si +++ ou fortement positif)
+  // 4. Valeurs qualitatives positives / réactives (cliniquement critiques si +++ ou fortement positif)
   if (/\b(fortement\s+positif|tr[èe]s\s+positif|critique|panique)\b/i.test(lowerVal) || /^\+{3,}$/.test(textVal)) {
     return "critical";
   }
-  if (/\b(positif|positive|r[ée]actif|reactive|d[ée]tect[ée]|detected|pr[ée]sent|present|anormal|abnormal)\b/i.test(lowerVal) || /^\+{1,2}$/.test(textVal)) {
+  if (/\b(positif|positive|r[ée]actif|reactive|d[ée]tect[ée]|detected|pr[ée]sent|present)\b/i.test(lowerVal) || /^\+{1,2}$/.test(textVal)) {
     return "high";
   }
 

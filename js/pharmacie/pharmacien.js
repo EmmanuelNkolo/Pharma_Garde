@@ -48,44 +48,57 @@
     : loadScriptOnce(
         'https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js',
         'sha384-NrKB+u6Ts6AtkIhwPixiKTzgSKNblyhlk0Sohlgar9UHUBzai/sgnNNWWd291xqt'
-      ).then(() => loadScriptOnce('js/shared/charts.js?v=32.0')));
+      ).then(() => loadScriptOnce('js/shared/charts.js?v=33.0')));
   window.PGLoadReports = () => (window.PGReports
     ? Promise.resolve(true)
-    : window.PGLoadHtml2Pdf().then(() => loadScriptOnce('js/shared/reports.js?v=32.0')));
+    : window.PGLoadHtml2Pdf().then(() => loadScriptOnce('js/shared/reports.js?v=33.0')));
   window.PGLoadWholesalerModules = () => (window.GrossisteCatalog && window.GrossisteOrders
     ? Promise.resolve(true)
-    : loadScriptOnce('js/grossiste/auth.js?v=32.0')
-        .then(() => loadScriptOnce('js/grossiste/catalog.js?v=32.0'))
-        .then(() => loadScriptOnce('js/grossiste/orders.js?v=32.0'))
-        .then(() => loadScriptOnce('js/grossiste/campaigns.js?v=32.0')));
+    : loadScriptOnce('js/grossiste/auth.js?v=33.0')
+        .then(() => loadScriptOnce('js/grossiste/catalog.js?v=33.0'))
+        .then(() => loadScriptOnce('js/grossiste/orders.js?v=33.0'))
+        .then(() => loadScriptOnce('js/grossiste/campaigns.js?v=33.0')));
   window.PGLoadPatientDmp = () => (window.PGPatientDMP
     ? Promise.resolve(true)
-    : loadScriptOnce('js/shared/patient-dmp.js?v=32.0'));
+    : loadScriptOnce('js/shared/patient-dmp.js?v=33.0'));
 
   function loadAdminPortalOnDemand() {
     if (window.PGAdmin) return Promise.resolve(true);
     if (!document.querySelector('link[href*="admin-portal.css"]')) {
       const l = document.createElement('link');
       l.rel = 'stylesheet';
-      l.href = 'css/admin-portal.css?v=32.0';
+      l.href = 'css/admin-portal.css?v=33.0';
       document.head.appendChild(l);
     }
-    return loadScriptOnce('js/shared/admin-portal.js?v=32.0');
+    return loadScriptOnce('js/shared/admin-portal.js?v=33.0');
   }
+  // v33.0 : Point d'entrée Admin isolé sur admin.html (chargé ici uniquement si session déjà ouverte)
   try {
-    if (sessionStorage.getItem('pharmagarde_super_admin_session') || sessionStorage.getItem('pharmagarde_admin_session_v13') || /[?&]admin=1\b/.test(window.location.search)) {
+    if (sessionStorage.getItem('pharmagarde_super_admin_session')) {
       loadAdminPortalOnDemand().catch(() => {});
     }
   } catch (e) {}
-  document.addEventListener('keydown', (e) => {
-    if (e.ctrlKey && e.shiftKey && (e.key === 'A' || e.key === 'a')) {
-      loadAdminPortalOnDemand().then(() => {
-        if (!window.PGAdmin) return;
-        if (PGAdmin.isAdmin && PGAdmin.isAdmin() && PGAdmin.openConsoleModal) PGAdmin.openConsoleModal();
-        else if (PGAdmin.openUnlockModal) PGAdmin.openUnlockModal(PGAdmin.openConsoleModal);
-      }).catch(() => {});
+
+  const PUBLIC_PHARMACY_COLS = 'id, name, address, city, quarter, phone, whatsapp, lat, lng, status, hours, services, is_open, is_on_duty, rating, landmark, verification_status, created_at';
+
+  // v33.0 (Point 1) : Lit le profil complet du titulaire UNIQUEMENT via la RPC propriétaire `pharmacy_get_my_profile()`
+  async function fetchOwnPharmacyProfile(uid) {
+    if (!window.supabase) return null;
+    try {
+      const { data, error } = await supabase.rpc('pharmacy_get_my_profile');
+      if (!error && data && data.id) return data;
+    } catch (e) {}
+    if (!uid) return null;
+    try {
+      const { data: pub } = await supabase.from('pharmacies')
+        .select(PUBLIC_PHARMACY_COLS)
+        .eq('id', uid)
+        .maybeSingle();
+      return pub || null;
+    } catch (e) {
+      return null;
     }
-  });
+  }
 
   // ── Init (vérification JWT Supabase obligatoire) ────────
   async function init() {
@@ -111,10 +124,7 @@
           showAuthView('login');
           return;
         }
-        const { data: freshProfile } = await supabase.from('pharmacies')
-          .select('id, name, phone, whatsapp, address, city, quarter, lat, lng, hours, status, email, verification_status, subscription_status, subscription_plan, trial_ends_at, subscription_expires_at, insurance_conventions')
-          .eq('id', session.user.id)
-          .maybeSingle();
+        const freshProfile = await fetchOwnPharmacyProfile(session.user.id);
         if (!freshProfile) {
           clearSession();
           showAuthView('login');
@@ -509,7 +519,7 @@
         return;
       }
 
-      let { data: profile } = await supabase.from('pharmacies').select('*').eq('id', authData.user.id).maybeSingle();
+      let profile = await fetchOwnPharmacyProfile(authData.user.id);
 
       // Profile pending (email confirmation was required at sign-up)
       if (!profile) {
@@ -552,11 +562,11 @@
   // Insert profile; if optional columns don't exist yet in DB, retry with base columns only
   async function insertPharmacyProfile(data) {
     const optional = ['manager_name', 'license_number', 'landmark', 'gps_accuracy'];
-    let { data: row, error } = await supabase.from('pharmacies').insert([data]).select().single();
+    let { data: row, error } = await supabase.from('pharmacies').insert([data]).select(PUBLIC_PHARMACY_COLS).single();
     if (error && /column|schema cache/i.test(error.message || '')) {
       const base = Object.assign({}, data);
       optional.forEach(k => delete base[k]);
-      ({ data: row, error } = await supabase.from('pharmacies').insert([base]).select().single());
+      ({ data: row, error } = await supabase.from('pharmacies').insert([base]).select(PUBLIC_PHARMACY_COLS).single());
     }
     if (error) {
       console.error('Profile insertion error:', error);
@@ -565,7 +575,8 @@
       }
       throw new Error('Profil non créé : ' + (error.message || 'erreur inconnue'));
     }
-    return row;
+    const fullOwn = await fetchOwnPharmacyProfile(row && row.id);
+    return fullOwn || Object.assign({}, data, row);
   }
 
   function validateRegisterForm() {
@@ -697,8 +708,8 @@
       }
 
       // 3) Profile
-      const existing = await supabase.from('pharmacies').select('*').eq('id', userId).maybeSingle();
-      const data = existing.data || await insertPharmacyProfile(profileData);
+      const existingProfile = await fetchOwnPharmacyProfile(userId);
+      const data = existingProfile || await insertPharmacyProfile(profileData);
 
       clearPendingProfile();
       showToast('✅ Pharmacie inscrite avec succès !', 'success');

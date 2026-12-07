@@ -1,4 +1,4 @@
-# CLAUDE.md — Règles permanentes pour l'agent (Pharma-Garde v32.0)
+# CLAUDE.md — Règles permanentes pour l'agent (Pharma-Garde v33.0)
 
 Ce fichier est lu à chaque session. Il décrit le projet, la stack, les conventions, la base de données Supabase et la procédure de déploiement. **En cas de conflit entre une demande ponctuelle et ce fichier, signale le conflit avant d'agir.**
 
@@ -23,10 +23,10 @@ Langue du produit : **français** (avec bascule FR / EN via `js/core/i18n.js`). 
 
 ## 2. Stack technique
 
-- **Front-end** : HTML / CSS / JavaScript « vanilla » sans framework ; script de build de production `scripts/build-prod.mjs` (minification `terser`/`clean-css`, copie de `connecteur/` dans `dist/connecteur/`) et suite CI automatisée `node tests/run-all.mjs` (**22 suites**).
-- **PWA** : `manifest.json`, `sw.js` (Service Worker `pharma-garde-v32.0`, stratégie Network-First + précache intégral `Promise.allSettled`).
+- **Front-end** : HTML / CSS / JavaScript « vanilla » sans framework ; script de build de production `scripts/build-prod.mjs` (minification `terser`/`clean-css`, copie de `connecteur/` dans `dist/connecteur/`) et suite CI automatisée `node tests/run-all.mjs` (**23 suites**).
+- **PWA** : `manifest.json`, `sw.js` (Service Worker `pharma-garde-v33.0`, stratégie Network-First + précache intégral `Promise.allSettled`).
 - **Cartographie / géo** : Leaflet 1.9.4 (SRI SHA-384) + OpenStreetMap, Nominatim (`zoom=18` quartier exact), Overpass unifié multi-acteurs (`fetchOsmUnified`), OSRM (itinéraires), référentiel national embarqué `js/data/health-facilities-cm.js` (1 644 pharmacies, laboratoires et hôpitaux/cliniques vérifiés sur les 10 régions), plus base hors-ligne des **58 départements camerounais** (`js/shared/pro-geolocation.js`).
-- **Backend** : Supabase (PostgreSQL 17 + RLS + `pg_cron` + Realtime + 7 Edge Functions Deno). Projet unique : `Pharma_Garde` (`kcbcvdinuhckrpotngbw`, région `eu-west-1`).
+- **Backend** : Supabase (PostgreSQL 17 + RLS + `pg_cron` + Realtime + 8 Edge Functions Deno, dont `pharmacy-stock-webhook` PUSH HTTPS). Projet unique : `Pharma_Garde` (`kcbcvdinuhckrpotngbw`, région `eu-west-1`).
 - **Paiements** : Mobile Money (MTN MoMo / Orange Money) via **NotchPay** (`notchpay-payment`, `notchpay-webhook`, `subscription-payment`, `doctor-consultation-payment`). Les anciennes fonctions Campay ne sont plus utilisées.
 - **Hébergement** : Vercel (`pharma-garde.vercel.app`), déploiement automatique depuis GitHub `EmmanuelNkolo/Pharma_Garde` (`main`).
 
@@ -61,7 +61,7 @@ supabase/sql/                              # schémas SQL versionnés (v1 → v3
   - **Zéro appel tiers pour les QR Codes** : génération SVG ISO/IEC 18004 100 % locale (`js/shared/pg-share.js`, `js/grossiste/wholesaler-pro.js`).
   - Tous les scripts CDN sont figés par version exacte et vérifiés par intégrité **SRI SHA-384** ; tous les `window.open` utilisent `'noopener,noreferrer'`.
   - Exports CSV protégés contre l'injection de formules (CWE-1236) et imports CSV tolérants aux champs entre guillemets.
-- **Vérification avant commit** : `node tests/run-all.mjs` (22 suites, 0 échec) + `node scripts/build-prod.mjs` (0 fallback de minification).
+- **Vérification avant commit** : `node tests/run-all.mjs` (23 suites, 0 échec) + `node scripts/build-prod.mjs` (0 fallback de minification).
 - **Service Worker** : toute mise en production incrémente `CACHE_NAME` dans `sw.js` et `?v=XX.0` dans les 6 pages HTML.
 
 ---
@@ -85,4 +85,4 @@ supabase/sql/                              # schémas SQL versionnés (v1 → v3
 
 - Après validation complète (`node tests/run-all.mjs` + `node scripts/build-prod.mjs`), les lots validés par l'utilisateur sont commités et poussés vers `origin/main` (auto-déploiement Vercel sur `pharma-garde.vercel.app`).
 - **Actions externes recommandées (hors code)** : supprimer le projet Vercel doublon `pharma-garde-2zbt` et activer *Leaked Password Protection* dans Supabase Auth.
-- Dernière mise à jour : **v32.0 — Référentiel National Santé Cameroun (1 644 pharmacies, laboratoires & hôpitaux/cliniques vérifiés sur les 10 régions), requête Overpass unifiée anti-429, synchronisation bidirectionnelle des boutons carte/liste (Pharmacies / Labos / Hôpitaux) & focalisation instantanée sur la carte (« 📍 Localiser »)**.
+- Dernière mise à jour : **v33.0 — Durcissement Audit 7 Décembre (colonnes privées `pharmacies` verrouillées pour `authenticated`, retrait `pharmacy_dispensation` à la recherche, isolation Super-Admin dans `admin.html`, CSP sans `'unsafe-inline'` ni `192.168.*`, `sessionStorage` patient sans PII `localStorage`, correctif clinique `computeClinicalFlag`, liaison Pass 24h↔session + rate-limit `blocked`, plafonds téléphone/Pass sur `patient_create_request`, `REVOKE EXECUTE` sur `trg_*`, et connecteur officine PUSH HTTPS `pharmacy-stock-webhook` 10 min)**.

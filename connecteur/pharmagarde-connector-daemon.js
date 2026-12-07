@@ -13,12 +13,14 @@
  */
 
 const http = require('http');
+const https = require('https');
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
 
 const PORT = process.env.PORT || 8080;
-const SYNC_INTERVAL_MS = 60 * 60 * 1000; // 1 heure
+const DEFAULT_PUSH_WEBHOOK_URL = 'https://kcbcvdinuhckrpotngbw.supabase.co/functions/v1/pharmacy-stock-webhook';
+const SYNC_INTERVAL_MS = 10 * 60 * 1000; // 10 minutes par défaut (v3.0 PUSH HTTPS)
 
 // Fichiers de configuration et de données optionnels
 const CONFIG_FILE = path.join(__dirname, 'connector-config.json');
@@ -27,14 +29,16 @@ const JSON_STOCK_FILE = path.join(__dirname, 'stock_officine.json');
 
 // Configuration par défaut
 let config = {
-  db_type: 'mysql', // mysql, postgres, mssql, sqlite, csv_file, json_file
+  db_type: 'csv_file', // mysql, postgres, mssql, sqlite, csv_file, json_file
   db_host: 'localhost',
   db_port: 3306,
   db_name: 'officine_db',
   db_user: 'root',
   db_password: '',
   stock_table: 'medicaments',
-  auto_sync_interval_minutes: 60,
+  auto_sync_interval_minutes: 10,
+  push_webhook_url: process.env.PG_STOCK_WEBHOOK_URL || DEFAULT_PUSH_WEBHOOK_URL,
+  pharmacy_push_key: process.env.PG_PHARMACY_PUSH_KEY || '',
   secret_token: ''
 };
 
@@ -133,20 +137,95 @@ function reloadStockFromSource() {
   }
 }
 
+let lastCloudPushAt = null;
+let lastCloudPushResult = 'non configuré (renseignez pharmacy_push_key)';
+
+function postJsonHttps(targetUrl, headers, payloadObj) {
+  return new Promise((resolve, reject) => {
+    let parsed;
+    try { parsed = new URL(targetUrl); } catch (e) { return reject(new Error('URL webhook invalide')); }
+    if (parsed.protocol !== 'https:' && parsed.hostname !== '127.0.0.1' && parsed.hostname !== 'localhost') {
+      return reject(new Error('Protocole HTTPS obligatoire pour le PUSH cloud.'));
+    }
+    const body = Buffer.from(JSON.stringify(payloadObj), 'utf8');
+    const mod = parsed.protocol === 'https:' ? https : http;
+    const req = mod.request({
+      hostname: parsed.hostname,
+      port: parsed.port || (parsed.protocol === 'https:' ? 443 : 80),
+      path: parsed.pathname + parsed.search,
+      method: 'POST',
+      timeout: 15000,
+      headers: Object.assign({
+        'Content-Type': 'application/json',
+        'Content-Length': body.length
+      }, headers || {})
+    }, (res) => {
+      let data = '';
+      res.on('data', (chunk) => { data += chunk; });
+      res.on('end', () => {
+        let json = null;
+        try { json = JSON.parse(data); } catch (e) {}
+        if (res.statusCode >= 200 && res.statusCode < 300) resolve(json || { success: true });
+        else reject(new Error((json && json.error) || `HTTP ${res.statusCode}`));
+      });
+    });
+    req.on('timeout', () => { req.destroy(); reject(new Error('Timeout réseau PUSH (15s)')); });
+    req.on('error', reject);
+    req.write(body);
+    req.end();
+  });
+}
+
+async function pushStockToCloud() {
+  const pushKey = String(process.env.PG_PHARMACY_PUSH_KEY || config.pharmacy_push_key || '').trim();
+  const webhookUrl = String(process.env.PG_STOCK_WEBHOOK_URL || config.push_webhook_url || DEFAULT_PUSH_WEBHOOK_URL).trim();
+  if (!pushKey || localInventory.length === 0) return null;
+
+  const CHUNK_SIZE = 500;
+  let totalSynced = 0;
+  try {
+    for (let i = 0; i < localInventory.length; i += CHUNK_SIZE) {
+      const batch = localInventory.slice(i, i + CHUNK_SIZE).map((it) => ({
+        name: String(it.name || '').trim(),
+        quantity: Number.isFinite(Number(it.stock)) ? Number(it.stock) : 0,
+        price: Number.isFinite(Number(it.price)) ? Number(it.price) : 0,
+        in_stock: Number(it.stock) > 0,
+        insured: Array.isArray(it.covered_insurances) ? it.covered_insurances.length > 0 : true,
+        category: it.category || null
+      })).filter((x) => x.name);
+      if (batch.length === 0) continue;
+      const res = await postJsonHttps(webhookUrl, { 'X-Pharmacy-Key': pushKey }, {
+        source: 'daemon_push_v3',
+        items: batch
+      });
+      totalSynced += Number(res.synced || batch.length);
+    }
+    lastCloudPushAt = new Date().toISOString();
+    lastCloudPushResult = `OK (${totalSynced} articles synchronisés)`;
+    console.log(`[PUSH Cloud] ${totalSynced} articles poussés vers Pharma-Garde (${lastCloudPushAt})`);
+    return { ok: true, synced: totalSynced, synced_at: lastCloudPushAt };
+  } catch (err) {
+    lastCloudPushResult = `Erreur : ${err.message}`;
+    console.error(`[PUSH Cloud] Échec de synchronisation : ${err.message}`);
+    return { ok: false, error: err.message };
+  }
+}
+
 function runHourlySync() {
   syncCounter++;
   lastSyncTimestamp = new Date().toISOString();
   reloadStockFromSource();
   const ruptures = localInventory.filter(item => item.stock <= 0);
-  console.log(`[${new Date().toLocaleTimeString()}] 🔄 Synchronisation #${syncCounter} exécutée.`);
+  console.log(`[${new Date().toLocaleTimeString()}] Synchronisation #${syncCounter} exécutée.`);
   console.log(`   - Articles vérifiés : ${localInventory.length}`);
   console.log(`   - Ruptures détectées : ${ruptures.length} (${ruptures.slice(0, 3).map(r => r.name).join(', ')})`);
+  pushStockToCloud().catch(() => {});
 }
 
 // Initialisation
 loadConfig();
 reloadStockFromSource();
-const effectiveSyncMs = Math.max(1, Number(config.auto_sync_interval_minutes || 60)) * 60000;
+const effectiveSyncMs = Math.max(1, Number(config.auto_sync_interval_minutes || 10)) * 60000;
 setInterval(runHourlySync, effectiveSyncMs);
 runHourlySync();
 

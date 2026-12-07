@@ -271,14 +271,22 @@
     const refStr = String(rawRef || '').trim();
     if (!valStr || !refStr) return null;
 
-    // 1. Interprétation qualitative (ex : Négatif vs Positif / Réactif)
-    const vLow = valStr.toLowerCase();
+    // 1. Interprétation qualitative sécurisée (v33.0 : jamais "normal" sur "pas normal" / "non négatif" / texte ambigu)
+    const vLow = valStr.toLowerCase().replace(/\s+/g, ' ');
     const rLow = refStr.toLowerCase();
+    if (/\b(pas\s+normal|non[\s-]+normal|non[\s-]+n[ée]gatif|pas\s+n[ée]gatif|hors[\s-]+norme|anormal|abnormal|pathologique)\b/i.test(vLow)) {
+      return 'high';
+    }
+    if (/\b(douteux|douteuse|limite|ind[ée]termin[ée]e?|ininterpr[ée]table)\b/i.test(vLow)) {
+      return null;
+    }
     if (/n[ée]gatif|absent|non\s*d[ée]tect[ée]|normal|sinusal/.test(rLow)) {
-      if (/positif|pr[ée]sent|r[ée]actif|d[ée]tect[ée]|\+\+/.test(vLow)) {
+      if (/^(n[ée]gatif|n[ée]gative|negative|neg|non[\s-]+r[ée]actif|non[\s-]+d[ée]tect[ée]e?|non[\s-]+positif|absent|absente|ind[ée]tectable|normal|normale|normaux|normales|ras|r\.a\.s\.?|sinusal|sinusal\s+r[ée]gulier)$/i.test(vLow)) {
+        return 'normal';
+      }
+      if (/\b(positif|positive|pr[ée]sent|r[ée]actif|d[ée]tect[ée])\b|\+\+/.test(vLow) || /^\+{1,3}$/.test(valStr)) {
         return /\+\+\+|fortement|critique/.test(vLow) ? 'critical' : 'high';
       }
-      if (/n[ée]gatif|absent|non\s*d[ée]tect[ée]|normal|sinusal/.test(vLow)) return 'normal';
     }
 
     // 2. Interprétation numérique : borne [min - max], < max, <= max, > min, >= min
